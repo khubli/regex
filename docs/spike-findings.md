@@ -52,7 +52,7 @@ Run on 2026-11-14 against the deposits Master Direction page and the three earli
 
 The structure checks, run on every version: paragraphs 1 to 48 with no gaps; children under every parent numbered consecutively from 1, i or a; no duplicate ids; every roman endnote referenced from a paragraph and every reference backed by an endnote; captured text equal to the source text to within 0.05% by character count. The 187 ids break down as 48 paragraphs, 10 schedule items, 94 sub-paragraphs, 30 third-level items and 5 fourth-level items. By eye, 24 ids picked across the levels and the schedule were in the right place.
 
-Diffing the parsed versions against each other by paragraph id gave exactly the changes the three amendments describe, and nothing else: the first changed 27(4) and 32(7); the second changed the same two by a couple of characters (a date); the third changed 7(2) and 7(3) and added 10(4) and 27(3)(iv). This is the apply and verify steps working in reverse on real data.
+Diffing the parsed versions against each other by paragraph id gave exactly the changes the three amendments describe, and nothing else: the June version changed 27(4) and 32(7) (the first amendment); the August version changed the same two by a couple of characters, a date (the third amendment); the October version changed 7(2) and 7(3) and added 10(4) and 27(3)(iv) (the second amendment, issued in July with effect from October). This is the apply and verify steps working in reverse on real data.
 
 How the page is built:
 
