@@ -1,0 +1,110 @@
+# Regex - MVP PRD
+
+Last updated 14 Nov 2026. Living version: https://claude.ai/artifact/4f53EFLSSQMgbXaKx2N5hc
+
+The MVP shows a developer or architect what changed in RBI deposit rules and NPCI UPI rules, by when it must be live, and what it means for their system.
+
+## Goal and users
+
+Regex turns regulatory circulars into change entries a developer can act on. The MVP proves this for two products.
+
+- **Primary user:** developers and architects in banking and payments IT.
+- **Not the target:** compliance teams. They can use it, but it is not built to their audit needs.
+- **Problems solved:** knowing which rules apply to a product, seeing what a new circular changed against what existed, and knowing the deadline.
+
+## Scope
+
+| | In the MVP | Later |
+| --- | --- | --- |
+| Regulators | RBI, NPCI | SEBI, exchanges, depositories, CERT-In; insurance in phase two |
+| Products | Deposits (CASA, term deposits), UPI | Payments beyond UPI, equity and trade flow, order booking |
+| Baseline | RBI Commercial Banks - Interest Rate on Deposits Directions, 2025; NPCI UPI Consolidated Circular v1.0 | Other bank types, other Master Directions |
+| History | Baselines plus every amendment since | Older superseded circulars |
+| Outputs | Landing page, product page, change detail, deadline view | Ask bar, MCP server, weekly digest |
+| Ingestion | Nightly check of the two sources | Draft and consultation tracking |
+
+SEBI waits because its rules cascade through exchange and depository circulars. RBI and NPCI each have one consolidated baseline to diff against.
+
+## Change entry
+
+Every change is one entry with the same fields.
+
+| Field | What it holds |
+| --- | --- |
+| Amends | The baseline document and the paragraphs replaced, added or removed |
+| What changed | Plain-language summary, old rule against new rule |
+| Who must act | By role: bank type for RBI; PSP bank, remitter bank, acquirer or app for NPCI |
+| Timeline | Draft date, final issued, comply by, expires, status |
+| Depends on | Another document that fixes a relative deadline |
+| System impact | Regex's own reading of what a system must do, labelled as interpretation |
+| Products | The products and topics the change maps to |
+| Source | Link to the regulator's original, with circular number |
+
+Rules that follow from the walkthroughs:
+
+- Comply-by dates are stored per change, not per circular, because one circular can phase in.
+- Parallel amendments for different bank types show as one change with an applicability list.
+- A circular that exists but is not public is listed as restricted, not left out.
+- Regulator text and Regex interpretation are always visually separate.
+
+## Screens
+
+The MVP has three screens, all views over the change entries.
+
+| Screen | What it does | MVP |
+| --- | --- | --- |
+| Landing | Product picker, deadlines due in the next 90 days, latest changes as cards | Yes |
+| Product page | Rules in force for one product, grouped by topic (interest, penalties, disclosures), each linked to its source paragraph, plus that product's change history | Yes |
+| Change detail | One entry in full: all fields, old and new text side by side, source link | Yes |
+| Ask bar | Plain-language question, answer cites the clause | Later |
+| Digest sign-up | Weekly email filtered by product | Later |
+| MCP connect | Setup snippet for chat assistants | Later |
+
+The ask bar and the MCP server share one query engine, so they ship together once the entry data is trusted.
+
+## Pipeline
+
+The nightly job runs six steps. Steps 1 to 4 are mechanical; AI is used only in step 5.
+
+1. **Fetch.** Check the RBI notifications list and the NPCI UPI circulars list for new items.
+2. **Store.** Keep the original PDF or page unchanged, with its circular number and dates.
+3. **Parse.** Split the document into numbered paragraphs.
+4. **Link.** Find what it amends: the baseline document and paragraph numbers, or the parent circular from its number (OC 227A points to OC 227).
+5. **Draft the entry.** Generate what changed, who must act, timeline and system impact from the old and new text.
+6. **Publish.** Entries publish automatically, labelled as AI-drafted, with a report-a-correction link.
+
+## Done means
+
+- Both baselines are loaded by paragraph, and every amendment since is an entry.
+- Generated entries for the RBI second amendment and NPCI OC-234 match the hand-written versions on amends, timeline and who must act.
+- A new circular published by RBI or NPCI appears as an entry the next morning.
+- The product page for deposits answers "what are the interest rules for savings accounts" by reading, without search.
+- Every statement on screen links to its source paragraph.
+
+## Build order
+
+1. Load the two baselines by paragraph and check the parse by eye.
+2. Hand-enter the amendments since each baseline as entries, to prove the data model.
+3. Build the three screens over that data.
+4. Automate fetch, parse and link for new circulars.
+5. Add AI drafting of entries, with the AI-drafted label and correction link.
+6. After the MVP: ask bar and MCP server, then the digest, then SEBI.
+
+## Decisions
+
+- **Review:** entries publish automatically, labelled as AI-drafted. Each carries a report-a-correction link that reaches the owner.
+- **Visibility:** the end state is open source. The code and data model are open; regulator text is not redistributed (see source terms).
+- **Restricted circulars:** Regex works only with public information. Restricted circulars are listed as existing, with no content.
+- **Name:** Regex stays, read as regulator explorer.
+- **LLM:** the provider is a setting: Claude API, `claude -p` on a subscription, or OpenRouter.
+
+## Source terms
+
+Both sites carry terms that affect how Regex fetches and shows content. This is a reading of the published terms, not legal advice.
+
+| Source | What the terms say | Design response |
+| --- | --- | --- |
+| RBI | The [disclaimer](https://rbi.org.in/commonman/English/Scripts/Disclaimer.aspx) prohibits caching and framing, asks for permission before linking to internal pages, and reserves the right to block an address. | Show Regex's own summaries with a link to the original. Keep fetched copies private, for diffing only. Fetch once a night at low volume. |
+| NPCI | The [brand centre](https://www.npci.org.in/npci-in-news/brand-centre) terms bar use of copyrighted material from the site without written permission. NPCI can also block an address. | Same approach: summaries and links, no re-hosting of circular PDFs. |
+
+Asking RBI and NPCI for permission is not an option, so the design stays conservative instead: the open-source release is the engine only. Anyone who runs it fetches the circulars themselves; the project ships no regulator content. The hosted site at regex.khubli.in stays private until the terms question is settled.

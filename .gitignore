@@ -1,0 +1,21 @@
+# Secrets and local config
+.env
+.env.*
+!.env.example
+.dev.vars
+
+# Anything fetched from a regulator must never be committed here
+raw/
+downloads/
+*.pdf
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Node / Cloudflare
+node_modules/
+dist/
+.wrangler/
