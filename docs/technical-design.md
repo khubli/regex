@@ -46,7 +46,7 @@ The core idea is that a paragraph has versions with validity dates, and a change
 | Table | Holds | Key fields |
 | --- | --- | --- |
 | `source` | One regulator feed | name, list URL, fetch rules |
-| `document` | One circular or Master Direction as published | circular number, title, issued date, type (baseline, amendment, standalone, draft), source URL, R2 key, content hash, access (public, restricted) |
+| `document` | One circular or Master Direction as published | circular number, title, issued date, type (baseline, amendment, standalone, draft), source URL, R2 key, content hash (of the extracted paragraphs, not the raw file), access (public, restricted) |
 | `paragraph` | One numbered paragraph of a baseline | document, paragraph number, chapter |
 | `paragraph_version` | The text of a paragraph over a period | paragraph, text, valid from, valid to, introduced by (document) |
 | `change` | One change entry | title, what changed, system impact, status, review state, provider, model and prompt version |
@@ -70,7 +70,8 @@ Each source gets a small adapter with the same three jobs: list new items, fetch
 
 | | RBI | NPCI |
 | --- | --- | --- |
-| List page | Notifications and Master Directions indexes | UPI circulars list, read from the site's JSON list endpoint; the public page is a script-rendered shell with no circulars in its HTML (spike 1) |
+| List source | Notifications and Master Directions indexes (HTML) | The JSON endpoint behind the UPI circulars page, queried by year, newest first. The page itself is a script-rendered shell with no circulars in its HTML |
+| Timeout and retry | Default timeout, no retry | 60-second timeout; one retry after a fixed delay of a minute or more on a 5xx or timeout |
 | Format | HTML page per notification, PDF as backup | PDF only |
 | Identifier | RBI/2026-27/214 style number | OC number with letter suffix (227A) |
 | Baseline | Commercial Banks - Interest Rate on Deposits Directions, 2025 | UPI Consolidated Circular v1.0 |
@@ -79,9 +80,9 @@ Each source gets a small adapter with the same three jobs: list new items, fetch
 
 Rules for the job:
 
-- **Idempotent.** A document is identified by circular number and content hash, so a re-run changes nothing.
-- **Polite.** One run a night, a few requests, a fixed delay between them, an honest user agent.
-- **Fail loudly.** If a list page changes shape or a fetch is blocked, the job records the failure and alerts; it never writes partial data.
+- **Idempotent.** A document is identified by circular number and content hash, so a re-run changes nothing. The hash is taken over the extracted paragraphs (number and normalised text), not the raw page: RBI serves the same notification with small byte differences from one fetch to the next, so a raw-file hash would report a change every night.
+- **Polite.** One run a night, a few requests, a fixed delay between them, an honest user agent. No retries, with one exception: an NPCI request that times out or returns a 5xx is tried once more after a fixed delay of at least a minute, because its list endpoint fails intermittently from hosted runners (spike 1). A second failure, or any 4xx or block page, fails the run.
+- **Fail loudly.** If a list page or the NPCI JSON response changes shape, or a fetch is blocked, the job records the failure and alerts; it never writes partial data. The NPCI endpoint is undocumented, so its response is checked against the expected shape on every run. The job logs status and timing for every request.
 - **Originals first.** The raw file goes to R2 before any parsing, so parsing can be redone.
 
 ## Diff and drafting
