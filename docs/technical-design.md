@@ -70,7 +70,7 @@ Each source gets a small adapter with the same three jobs: list new items, fetch
 
 | | RBI | NPCI |
 | --- | --- | --- |
-| List page | Notifications and Master Directions indexes | UPI circulars list |
+| List page | Notifications and Master Directions indexes | UPI circulars list, read from the site's JSON list endpoint; the public page is a script-rendered shell with no circulars in its HTML (spike 1) |
 | Format | HTML page per notification, PDF as backup | PDF only |
 | Identifier | RBI/2026-27/214 style number | OC number with letter suffix (227A) |
 | Baseline | Commercial Banks - Interest Rate on Deposits Directions, 2025 | UPI Consolidated Circular v1.0 |
