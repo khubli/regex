@@ -16,7 +16,7 @@ Planning is done; no code exists yet. Next step is four spikes (see `docs/techni
 4. **Every statement links to its source paragraph.** If an entry cannot cite a paragraph, it is flagged, not published as fact.
 5. **AI reads and writes; code applies and checks.** Models extract amendment operations and draft entries. Applying operations to paragraph versions and verifying the result is plain code.
 6. **The LLM provider is a setting.** Never call a provider SDK directly from job logic; go through the provider interface.
-7. **Fetch politely.** One run a night, few requests, fixed delay, honest user agent. Fail loudly; never write partial data.
+7. **Fetch politely.** One run a night, few requests, fixed delay, honest user agent. No retries, except one: an NPCI request that times out or returns a 5xx may be tried once more after a fixed delay of at least a minute. Fail loudly; never write partial data.
 
 ## MVP scope
 
