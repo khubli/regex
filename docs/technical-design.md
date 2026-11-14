@@ -47,8 +47,8 @@ The core idea is that a paragraph has versions with validity dates, and a change
 | --- | --- | --- |
 | `source` | One regulator feed | name, list URL, fetch rules |
 | `document` | One circular or Master Direction as published | circular number, title, issued date, type (baseline, amendment, standalone, draft), source URL, R2 key, content hash (of the extracted paragraphs, not the raw file), access (public, restricted) |
-| `paragraph` | One numbered paragraph of a baseline | document, paragraph number, chapter |
-| `paragraph_version` | The text of a paragraph over a period | paragraph, text, valid from, valid to, introduced by (document) |
+| `paragraph` | One numbered paragraph of a baseline | document, paragraph id (7(3), 27(3)(iv), 32(2)(i)(a); schedule items carry a schedule prefix), parent, chapter, marker source (printed marker or list position) |
+| `paragraph_version` | The text of a paragraph over a period | paragraph, text (main text, unnumbered continuations, tables and the regulator's footnotes together), content hash, valid from, valid to, introduced by (document), origin (regulator's published version, or operations extracted by the model), verify state (provisional, awaiting updated version, verified, mismatch) |
 | `change` | One change entry | title, what changed, system impact, status, review state, provider, model and prompt version |
 | `change_paragraph` | Which paragraph versions a change touched | change, version before, version after, operation (substitute, insert, delete) |
 | `timeline` | Dates per change | draft, issued, comply by, expires, depends on (document) |
@@ -56,6 +56,8 @@ The core idea is that a paragraph has versions with validity dates, and a change
 | `product`, `topic` | The product taxonomy | name, parent |
 | `change_product` | Product mapping | change, product, topic |
 | `document_link` | Cross-references | from, to, kind (amends, addendum to, refers to, parallel of) |
+
+A paragraph version is the whole paragraph, not just its numbered line. Provisos, notes, explanations, a table and the regulator's own footnotes all belong to the numbered paragraph above them, and an amendment can change only a footnote, so a footnote-only change opens a new version. Superscript markers and the amendment-history endnotes at the foot of an RBI page are stripped before text is stored, hashed or compared: RBI renumbers those endnotes in every version.
 
 What this buys:
 
@@ -72,10 +74,11 @@ Each source gets a small adapter with the same three jobs: list new items, fetch
 | --- | --- | --- |
 | List source | Notifications and Master Directions indexes (HTML) | The JSON endpoint behind the UPI circulars page, queried by year, newest first. The page itself is a script-rendered shell with no circulars in its HTML |
 | Timeout and retry | Default timeout, no retry | 60-second timeout; one retry after a fixed delay of a minute or more on a 5xx or timeout |
-| Format | HTML page per notification, PDF as backup | PDF only |
+| Format | HTML page per notification and per Master Direction version; HTML is the parse source and the PDF is a backup only | PDF only |
+| Published versions | Every version of a Master Direction is kept, each at its own address, from the as-issued text onward. A new version appears when a change takes effect, not when the amendment is issued | None known |
 | Identifier | RBI/2026-27/214 style number | OC number with letter suffix (227A) |
-| Baseline | Commercial Banks - Interest Rate on Deposits Directions, 2025 | UPI Consolidated Circular v1.0 |
-| Paragraph numbering | Chapter, paragraph, sub-paragraph: 7(3), 27(3)(iv) | To confirm from the PDF in a spike |
+| Baseline | Commercial Banks - Interest Rate on Deposits Directions, 2025, loaded from RBI's as-issued version | UPI Consolidated Circular v1.0 |
+| Paragraph numbering | Paragraph, sub-paragraph, item, sub-item: 7(3), 27(3)(iv), 32(2)(i)(a). Rebuilt from each paragraph's leading marker, because the page is a flat run of paragraphs. Some items have no printed marker and take their number from list position | To confirm from the PDF in a spike |
 | Restricted items | None seen | Listed without a document; stored as restricted |
 
 Rules for the job:
@@ -83,23 +86,35 @@ Rules for the job:
 - **Idempotent.** A document is identified by circular number and content hash, so a re-run changes nothing. The hash is taken over the extracted paragraphs (number and normalised text), not the raw page: RBI serves the same notification with small byte differences from one fetch to the next, so a raw-file hash would report a change every night.
 - **Polite.** One run a night, a few requests, a fixed delay between them, an honest user agent. No retries, with one exception: an NPCI request that times out or returns a 5xx is tried once more after a fixed delay of at least a minute, because its list endpoint fails intermittently from hosted runners (spike 1). A second failure, or any 4xx or block page, fails the run.
 - **Fail loudly.** If a list page or the NPCI JSON response changes shape, or a fetch is blocked, the job records the failure and alerts; it never writes partial data. The NPCI endpoint is undocumented, so its response is checked against the expected shape on every run. The job logs status and timing for every request.
+- **Parser checks itself.** Every parse of an RBI document must pass four checks or the run fails: top-level paragraphs numbered with no gaps, children under each parent numbered consecutively, no duplicate ids, and the captured text equal to the source text (nothing dropped). The signature block and the table of contents are excluded by rule, not by accident.
 - **Originals first.** The raw file goes to R2 before any parsing, so parsing can be redone.
 
 ## Diff and drafting
 
-An amendment becomes an entry in four steps. AI reads and writes; code applies and checks.
+For RBI, the regulator's own published versions are the ground truth for what a paragraph says. Diffing two consecutive versions by paragraph id gives the exact set of paragraphs that changed, with their before and after text, and no model is involved. In spike 3 this reproduced all three 2026 deposit amendments exactly.
 
-1. **Extract operations (AI).** The model reads the amendment and returns structured operations: "substitute paragraph 7(3) with this text", "insert 10(4) after 10(3)". Output is JSON against a fixed schema.
-2. **Apply (code).** Each operation closes the current `paragraph_version` and opens a new one, dated from the amendment's effective date. An operation that names a paragraph that does not exist fails the run.
-3. **Verify (code).** RBI republishes the Master Direction "updated as on" a date after amending it. The job compares its own rebuilt text to RBI's updated version; a mismatch flags the entry.
-4. **Draft the entry (AI).** With the before and after text in hand, the model writes what changed, who must act, the timeline and the system impact.
+The catch is timing. RBI publishes the updated version when a change takes effect, not when the amendment is issued, and the gap can be months (issued 30 July 2026, in the updated version from 1 October). Readers need the entry at issue. So the model's extraction covers the gap between issue and effect, and the version diff replaces it once RBI publishes.
+
+An amendment becomes an entry in five steps. AI reads and writes; code applies and checks.
+
+1. **Extract operations (AI).** At issue, the model reads the amendment and returns structured operations: "substitute paragraph 7(3) with this text", "insert 10(4) after 10(3)", each with its effective date. Output is JSON against a fixed schema.
+2. **Apply (code).** Each operation closes the current `paragraph_version` and opens a new one, dated from the operation's effective date, with origin "extracted" and verify state "provisional". An operation that names a paragraph that does not exist fails the run.
+3. **Draft the entry (AI).** With the before and after text in hand, the model writes what changed, who must act, the timeline and the system impact. The entry is published marked as awaiting RBI's updated version.
+4. **Watch for the updated version (code).** Each night the job reads the Master Direction's previous-versions list. A new item there is fetched, parsed and diffed against the last published version by paragraph id.
+5. **Verify and replace (code).** The diff is compared with the provisional versions. Where they agree, the version is marked verified. Where they differ, RBI's text replaces the extracted text, the version's origin becomes "regulator's published version", and the entry is flagged as a mismatch for redrafting. A paragraph that changed in RBI's version with no amendment on file is flagged too: it means an amendment was missed.
+
+Verify states: **provisional** (extracted, nothing to check against yet), **awaiting updated version** (effective date passed, RBI has not published), **verified**, **mismatch**.
+
+The endnotes RBI adds to an updated version say which amendment substituted or inserted each paragraph and from when. They are a second check on the operation type and effective date, matched by the paragraph they hang from, never by their number.
+
+NPCI has no published versions to diff against. There the extracted operations stay the only source and entries stay provisional; this is a known weaker guarantee.
 
 Guardrails on the AI steps:
 
 - The model only sees the regulator's text, and every statement in "what changed" must cite a paragraph.
 - System impact is stored and shown separately, labelled as interpretation.
 - Each entry records the provider, model and prompt version, so entries can be regenerated when prompts improve.
-- Standalone circulars with no paragraph to amend (NPCI OC-234 style) skip steps 1 to 3 and go straight to drafting.
+- Standalone circulars with no paragraph to amend (NPCI OC-234 style) skip extraction, apply and verify and go straight to drafting.
 
 ## LLM provider
 
@@ -146,6 +161,6 @@ Four short spikes come before the build, because each can change the design. The
 | Risk | Effect | Response |
 | --- | --- | --- |
 | A site changes its page layout | Nightly job breaks | Adapter per source, fail loudly, alert |
-| The model misreads an amendment | Wrong rule shown as in force | Apply step rejects unknown paragraphs; verify step compares with RBI's updated text; correction link on every entry |
+| The model misreads an amendment | Wrong rule shown as in force | Apply step rejects unknown paragraphs; the entry is marked provisional until RBI's updated version is published, then the version diff replaces the extracted text; correction link on every entry |
 | An amendment is worded loosely, with no paragraph numbers | Cannot apply mechanically | Entry is drafted as standalone and flagged for a manual link |
 | Site terms | Limits on public hosting | Engine public, data private, summaries and links only |
