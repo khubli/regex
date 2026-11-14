@@ -106,7 +106,7 @@ Across all 27 runs:
 - Set of paragraphs changed equal to RBI's diff: 27 of 27. No invented paragraph ids, no operation rejected by the apply step.
 - Operation type and insert position correct: 27 of 27, matching the hand-written reference entry.
 - Effective date correct: 27 of 27, including "with effect from 1 October" and "with immediate effect".
-- The three models differed very little on the result. They differed in how they expressed it: for the same amendment one chose "replace the paragraph", another "add a footnote", another a mix of phrase replacements. Cost per amendment ran from about a tenth of a US cent to about three cents; time from 5 to 22 seconds.
+- The three models differed very little on the result. They differed in how they expressed it: for the same amendment one chose "replace the paragraph", another "add a footnote", another a mix of phrase replacements. Cost per amendment ran from about a tenth of a US cent on the small model to between one and seven cents on the large one; time from 5 to 22 seconds.
 
 Why one paragraph never matched: it is not a model error. The June amendment says paragraph 32(7) "shall be amended as under" and then prints only the table, without the paragraph's opening sentence, and spells out in full a term that the Master Direction abbreviates. RBI's own updated version keeps the opening sentence and the abbreviation, and changes only the footnote. A model that follows the amendment literally produces a paragraph that RBI never published. Runs that dropped the opening sentence scored 91%; runs that kept it scored 96%.
 
