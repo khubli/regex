@@ -204,7 +204,8 @@ Four spikes ran before the build, in the private repo. All four are done; number
 Still open after the spikes:
 
 - A second LLM provider has not been tested.
-- NPCI has not yet amended the Consolidated Circular, so it is unknown how its amendments are worded, whether they cite clause numbers, and whether a new version renumbers clauses.
+- NPCI has not yet amended the Consolidated Circular, so it is unknown whether a new version renumbers clauses. The eight UPI operating circulars issued between its cut-off and mid-November 2026 cite no clause of it: each refers only to earlier operating circulars by number, so all were entered as standalone changes linked to their parent circular.
+- NPCI's recent circular PDFs are image scans with no text layer, and the list endpoint carries no dates. Reading them needs page images or OCR, and the issue date has to come from the document itself, not the list or the file's metadata.
 - Only one RBI Master Direction and one NPCI document have been parsed. Other documents may be laid out differently.
 - No amendment tested deletes a paragraph, and none is worded loosely without paragraph numbers.
 - Whether NPCI's intermittent failures recur night after night.
