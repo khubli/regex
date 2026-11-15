@@ -180,4 +180,4 @@ So: about 97% of units (everything without a table, less the one footnote case) 
 5. Detect footnotes and headers by character size and position, and strip them before hashing.
 6. Sections that are plain paragraphs with no clause numbers are single units. An amendment that changes one sentence in them will show as a change to the whole section.
 
-Not answered: how NPCI words an amendment to the Consolidated Circular (none has been issued against it yet), and so whether clause numbers are what amendments will cite; whether a later version renumbers clauses; how operating circulars issued as standalone PDFs are laid out. This is one document.
+Not answered: how NPCI words an amendment to the Consolidated Circular (none has been issued against it yet; the operating circulars issued after it, read in build step 2, cite only earlier operating circulars, never its clauses); whether a later version renumbers clauses; how operating circulars issued as standalone PDFs are laid out. This is one document.
