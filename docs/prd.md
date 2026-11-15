@@ -1,6 +1,6 @@
 # Regex - MVP PRD
 
-Last updated 14 Nov 2026. Living version: https://claude.ai/artifact/4f53EFLSSQMgbXaKx2N5hc
+Last updated 15 Nov 2026. Living version: https://claude.ai/artifact/4f53EFLSSQMgbXaKx2N5hc
 
 The MVP shows a developer or architect what changed in RBI deposit rules and NPCI UPI rules, by when it must be live, and what it means for their system.
 
@@ -64,16 +64,16 @@ The ask bar and the MCP server share one query engine, so they ship together onc
 
 ## Pipeline
 
-The nightly job runs six steps. Steps 1 to 4 are mechanical; AI is used only in step 5.
+The nightly job runs six steps. Steps 1 to 3 are mechanical. AI is used in step 4, to read an amendment into structured operations, and in step 5, to draft the entry; applying the operations and checking the result is code.
 
 1. **Fetch.** Check the RBI notifications list and the NPCI UPI circulars list for new items.
 2. **Store.** Keep the original PDF or page unchanged, with its circular number and dates.
 3. **Parse.** Split the document into numbered paragraphs.
-4. **Link.** Find what it amends: the baseline document and paragraph numbers, or the parent circular from its number (OC 227A points to OC 227).
+4. **Link.** Find what it amends: the baseline document and paragraph numbers, or the parent circular from its number (OC 227A points to OC 227). For an amendment, extract the operations it makes on those paragraphs and apply them.
 5. **Draft the entry.** Generate what changed, who must act, timeline and system impact from the old and new text.
 6. **Publish.** Entries publish automatically, labelled as AI-drafted, with a report-a-correction link.
 
-For RBI, an entry is provisional until RBI publishes its own updated version of the Master Direction, which happens when the change takes effect rather than when it is issued. The job then checks the entry's before and after text against RBI's version and marks it verified or flags a mismatch. See the technical design, "Diff and drafting".
+For RBI, an entry is provisional until RBI publishes its own updated version of the Master Direction, which happens when the change takes effect rather than when it is issued. The job then checks the entry's before and after text against RBI's version and marks it verified or flags a mismatch. NPCI has published only one version of the Consolidated Circular so far, so NPCI entries stay provisional until it publishes another. See the technical design, "Diff and drafting".
 
 ## Done means
 
@@ -85,8 +85,9 @@ For RBI, an entry is provisional until RBI publishes its own updated version of 
 
 ## Build order
 
-1. Load the two baselines by paragraph and check the parse by eye.
-2. Hand-enter the amendments since each baseline as entries, to prove the data model.
+0. Done: four spikes on fetching, parsing and extraction (`spike-findings.md`).
+1. Load the two baselines by paragraph and check the parse by eye. The RBI baseline is loaded from RBI's as-issued version.
+2. Enter the amendments since each baseline as entries, to prove the data model. For RBI, the paragraph changes come from diffing RBI's published versions; the entry text is hand-written. For NPCI, hand-enter.
 3. Build the three screens over that data.
 4. Automate fetch, parse and link for new circulars.
 5. Add AI drafting of entries, with the AI-drafted label and correction link.
