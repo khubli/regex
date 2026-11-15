@@ -7,6 +7,9 @@
 # Anything fetched from a regulator must never be committed here
 raw/
 downloads/
+
+# Built by samples/make_meridia_versions.py
+samples/versions/
 *.pdf
 
 # Python

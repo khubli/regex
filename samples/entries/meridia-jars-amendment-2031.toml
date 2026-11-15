@@ -1,0 +1,41 @@
+# Invented. The first amendment: a temporary relaxation, made only by footnote.
+slug = "meridia-jars-amendment-2031"
+title = "Temporary lift of the rate limits on jars held from abroad"
+what_changed = """
+New jars of two years and above held by people living abroad may pay more than like jars held at home (5(3)), \
+and the ceiling on new foreign-coin jars of two years and above is lifted (5(4)). Both run from 1 June 2031 \
+to 30 September 2031. The paragraphs themselves are unchanged; the relaxation sits in a footnote to each.
+"""
+system_impact = """
+Rate validation for these two jar types needs a dated exception: no cap check for jars opened inside the window, \
+the old check again afterwards. Jars opened inside the window keep their rate after it closes.
+"""
+who_must_act = ["lantern banks"]
+products = [{ product = "term deposits", topic = "interest rates" }]
+
+[circular]
+source = "rbi"
+number = "CBM/DOR/2031-32/58"
+title = "Lantern Banks (Interest on Savings Jars) Amendment Directions, 2031"
+issued = 2031-05-28
+url = "https://example.invalid/cbm/58"
+type = "amendment"
+
+[amends]
+baseline = "CBM/DOR/2031-32/41"
+
+[timeline]
+effective = 2031-06-01
+expires = 2031-09-30
+
+[[paragraphs]]
+id = "5(3)"
+operation = "substitute"
+scope = "footnote"
+clause = "2(i)"
+
+[[paragraphs]]
+id = "5(4)"
+operation = "substitute"
+scope = "footnote"
+clause = "2(ii)"

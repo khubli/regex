@@ -1,0 +1,27 @@
+# Invented. A standalone operating circular: it amends no paragraph of the consolidated circular.
+slug = "tidepay-oc-12"
+title = "Mask payer handles on customer-facing screens"
+what_changed = """
+Payer handles and account numbers are masked on every customer-facing screen and message.
+"""
+system_impact = """
+A masking layer across app screens, receipts and notifications; checks that logs and exports do not leak full values.
+"""
+who_must_act = ["member banks", "apps"]
+products = [{ product = "upi", topic = "user information" }]
+
+[circular]
+source = "npci"
+number = "HPC/TIDE/OC-12/2026-27"
+title = "Masking of payer handles"
+issued = 2026-05-06
+url = "https://example.invalid/tidepay/oc-12"
+type = "standalone"
+
+[timeline]
+comply_by = 2026-08-04
+
+[[links]]
+kind = "refers to"
+source = "npci"
+number = "HPC/TIDE/CC/01"

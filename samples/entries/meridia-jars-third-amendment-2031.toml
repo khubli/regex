@@ -1,0 +1,42 @@
+# Invented. The third amendment changes only a date set by the first; it takes effect before the second.
+slug = "meridia-jars-third-amendment-2031"
+title = "Temporary lift of the rate limits ends early"
+what_changed = """
+The window opened by the first amendment now closes on 15 August 2031 instead of 30 September 2031 \
+(footnotes to 5(3) and 5(4)).
+"""
+system_impact = """
+Move the end date of the dated exception. Check for jars already booked for dates after the new end.
+"""
+who_must_act = ["lantern banks"]
+products = [{ product = "term deposits", topic = "interest rates" }]
+
+[circular]
+source = "rbi"
+number = "CBM/DOR/2031-32/83"
+title = "Lantern Banks (Interest on Savings Jars) Third Amendment Directions, 2031"
+issued = 2031-07-20
+url = "https://example.invalid/cbm/83"
+type = "amendment"
+
+[amends]
+baseline = "CBM/DOR/2031-32/41"
+
+[timeline]
+effective = 2031-07-20
+
+[[paragraphs]]
+id = "5(3)"
+operation = "substitute"
+scope = "phrase"
+clause = "2"
+
+[[paragraphs]]
+id = "5(4)"
+operation = "substitute"
+scope = "phrase"
+clause = "2"
+
+[[moves_expiry]]
+change = "meridia-jars-amendment-2031"
+expires = 2031-08-15
