@@ -1,0 +1,96 @@
+"""Checks every parse must pass before anything is written."""
+import re
+
+from .normalise import key
+
+ROMAN = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii", "xiii", "xiv", "xv",
+         "xvi", "xvii", "xviii", "xix", "xx"]
+
+
+class CheckError(Exception):
+    def __init__(self, failures):
+        self.failures = failures
+        super().__init__("parse checks failed:\n  " + "\n  ".join(failures))
+
+
+def _last_marker(uid: str) -> str:
+    m = re.search(r"\(([^()]+)\)$", uid)
+    if m:
+        return m.group(1)
+    return uid.rsplit(".", 1)[-1]
+
+
+def _expected(first: str, n: int):
+    if first.isdigit():
+        return [str(i + 1) for i in range(n)]
+    if first == "i":
+        return ROMAN[:n]
+    if first == "a":
+        return [chr(97 + i) for i in range(n)]
+    if first == "A":
+        return [chr(65 + i) for i in range(n)]
+    return None
+
+
+def structure_failures(doc) -> list:
+    out = []
+    ids = [u.id for u in doc.units]
+    seen = set()
+    for i in ids:
+        if i in seen:
+            out.append("duplicate id %s" % i)
+        seen.add(i)
+    children = {}
+    for u in doc.units:
+        if u.parent is not None and u.parent not in seen:
+            out.append("%s has unknown parent %s" % (u.id, u.parent))
+        children.setdefault(u.parent, []).append(u)
+    for parent, kids in children.items():
+        # top level mixes kinds (parts, numbered sections, annexures); check each kind on its own
+        groups = {}
+        for k in kids:
+            m = _last_marker(k.id)
+            kind = "digit" if m.isdigit() else "upper" if re.fullmatch(r"[A-Z]", m) else "lower" if re.fullmatch(r"[a-z]+", m) else "other"
+            groups.setdefault(kind, []).append(m)
+        for kind, marks in groups.items():
+            if kind == "other":
+                continue
+            want = _expected(marks[0], len(marks))
+            if want is None or marks != want:
+                out.append("children of %s not consecutive: %s" % (parent or "top level", ", ".join(marks[:12])))
+    for u in doc.units:
+        if not u.text and not u.tables and u.marker_source != "implied":
+            out.append("%s is empty" % u.id)
+    return out
+
+
+def conservation_failures(doc) -> list:
+    """Nothing dropped: the letters and digits of the source all end up somewhere."""
+    src, got = doc.stats.get("source_key_chars"), doc.stats.get("captured_key_chars")
+    if src is None:
+        return []
+    return [] if src == got else ["text not conserved: source has %d letters and digits, captured %d" % (src, got)]
+
+
+def contents_failures(doc) -> list:
+    """Every heading in the document's own contents pages is found, with the same title and page."""
+    out = []
+    for uid, (title, page) in doc.contents.items():
+        u = doc.unit(uid)
+        if u is None:
+            out.append("contents lists %s but it was not found" % uid)
+            continue
+        first = u.text.split("\n")[0]
+        if key(title) != key(first):
+            out.append("heading of %s differs from the contents page" % uid)
+        if page is not None and u.page != page:
+            out.append("%s is on page %s, contents says %s" % (uid, u.page, page))
+    return out
+
+
+def run(doc) -> None:
+    failures = structure_failures(doc) + conservation_failures(doc) + contents_failures(doc)
+    if not doc.units:
+        failures.append("no units parsed")
+    if failures:
+        raise CheckError(failures)

@@ -46,8 +46,8 @@ The core idea is that a paragraph has versions with validity dates, and a change
 | Table | Holds | Key fields |
 | --- | --- | --- |
 | `source` | One regulator feed | name, list URL, fetch rules |
-| `document` | One circular or Master Direction as published | circular number, title, issued date, type (baseline, amendment, standalone, draft), source URL, R2 key, content hash (of the extracted paragraphs, not the raw file), access (public, restricted) |
-| `paragraph` | One numbered paragraph of a baseline | document, paragraph id (RBI: 7(3), 27(3)(iv), 32(2)(i)(a), with a schedule prefix for schedule items; NPCI: 12, 12.8, 12.9.1, with a letter for annexures), parent, chapter or part, marker source (printed marker or list position) |
+| `document` | One circular or Master Direction as published | circular number, title, issued date, type (baseline, amendment, standalone, draft), version label (the regulator's own: "as issued", "1.0"), source URL, R2 key, content hash (of the extracted paragraphs, not the raw file), access (public, restricted) |
+| `paragraph` | One numbered paragraph of a baseline | document, paragraph id (RBI: 7(3), 27(3)(iv), 32(2)(i)(a), with a schedule prefix for schedule items; NPCI: 12, 12.8, 12.9.1, with a letter for annexures), parent, level, position in the document, chapter or part, marker source (printed marker, list position, or implied) |
 | `paragraph_version` | The text of a paragraph over a period | paragraph, text (main text and unnumbered continuations), tables (rows and cells), the regulator's footnotes, content hash over all three, valid from, valid to, introduced by (document), origin (regulator's published version, or operations extracted by the model), verify state (provisional, awaiting updated version, verified, mismatch) |
 | `change` | One change entry | title, what changed, system impact, status, review state, provider, model and prompt version |
 | `change_paragraph` | Which paragraph versions a change touched | change, version before, version after, operation (substitute, insert, delete), scope (paragraph, footnote, phrase), source clause of the amendment |
@@ -62,6 +62,8 @@ A paragraph version is the whole paragraph, not just its numbered line. Provisos
 A table is stored as rows and cells, not as flattened text. Tables hold a fifth of the NPCI Consolidated Circular, and plain text extraction scrambles the order of their cells. An annexure is one unit holding one table; whether annexure rows need ids of their own is open.
 
 Text is compared and hashed after normalising to letters and digits only, in lower case. The same paragraph differs in spacing and punctuation between an amendment page and the Master Direction page, so a character-for-character comparison almost never matches (spike 4). The stored text keeps its punctuation; only the comparison ignores it.
+
+NPCI parts are units too (`PART II`), because a part can open with unnumbered introductory paragraphs that need a home. A section whose clauses start with no heading line of its own is stored as an empty unit with marker source "implied", so its clauses have a parent. With those, the Consolidated Circular v1.0 is 324 units; the RBI baseline as issued is 185.
 
 Not every unit is small. Sections with no numbered clauses are stored as one unit, so a one-sentence change there shows as a change to the whole section.
 
@@ -94,6 +96,7 @@ Rules for the job:
 - **Polite.** One run a night, a few requests, a fixed delay between them, an honest user agent. No retries, with one exception: an NPCI request that times out or returns a 5xx is tried once more after a fixed delay of at least a minute, because its list endpoint fails intermittently from hosted runners (spike 1). A second failure, or any 4xx or block page, fails the run.
 - **Fail loudly.** If a list page or the NPCI JSON response changes shape, or a fetch is blocked, the job records the failure and alerts; it never writes partial data. The NPCI endpoint is undocumented, so its response is checked against the expected shape on every run. The job logs status and timing for every request.
 - **Parser checks itself.** Every parse must pass its checks or the run fails. For both sources: top-level units numbered with no gaps, children under each parent numbered consecutively, no duplicate ids. For RBI, also: the captured text equals the source text (nothing dropped), with the signature block and the table of contents excluded by rule, not by accident. For NPCI, also: every section heading matches the document's own contents pages on title and page number.
+- **Check, then write.** A document is parsed and checked in memory; only then is it written, in one transaction. Loading the same content again changes nothing. A baseline with the same number but different content is refused, because new versions arrive through the amendment path, not the baseline loader.
 - **Originals first.** The raw file goes to R2 before any parsing, so parsing can be redone.
 
 ## Diff and drafting
