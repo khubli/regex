@@ -75,10 +75,10 @@ Each source gets a small adapter with the same three jobs: list new items, fetch
 | List source | Notifications and Master Directions indexes (HTML) | The JSON endpoint behind the UPI circulars page, queried by year, newest first. The page itself is a script-rendered shell with no circulars in its HTML |
 | Timeout and retry | Default timeout, no retry | 60-second timeout; one retry after a fixed delay of a minute or more on a 5xx or timeout |
 | Format | HTML page per notification and per Master Direction version; HTML is the parse source and the PDF is a backup only | PDF only |
-| Published versions | Every version of a Master Direction is kept, each at its own address, from the as-issued text onward. A new version appears when a change takes effect, not when the amendment is issued | None known |
+| Published versions | Every version of a Master Direction is kept, each at its own address, from the as-issued text onward. A new version appears when a change takes effect, not when the amendment is issued | None yet. The Consolidated Circular carries a version number and a version history table, so later versions are expected; whether earlier ones stay available is unknown |
 | Identifier | RBI/2026-27/214 style number | OC number with letter suffix (227A) |
 | Baseline | Commercial Banks - Interest Rate on Deposits Directions, 2025, loaded from RBI's as-issued version | UPI Consolidated Circular v1.0 |
-| Paragraph numbering | Paragraph, sub-paragraph, item, sub-item: 7(3), 27(3)(iv), 32(2)(i)(a). Rebuilt from each paragraph's leading marker, because the page is a flat run of paragraphs. Some items have no printed marker and take their number from list position | To confirm from the PDF in a spike |
+| Paragraph numbering | Paragraph, sub-paragraph, item, sub-item: 7(3), 27(3)(iv), 32(2)(i)(a). Rebuilt from each paragraph's leading marker, because the page is a flat run of paragraphs. Some items have no printed marker and take their number from list position | Part, section, clause, sub-clause: 12, 12.8, 12.9.1; annexures A to G. Split from the extracted text on the leading number, accepting a marker only when it is the next in sequence (spike 2) |
 | Restricted items | None seen | Listed without a document; stored as restricted |
 
 Rules for the job:
@@ -107,7 +107,7 @@ Verify states: **provisional** (extracted, nothing to check against yet), **awai
 
 The endnotes RBI adds to an updated version say which amendment substituted or inserted each paragraph and from when. They are a second check on the operation type and effective date, matched by the paragraph they hang from, never by their number.
 
-NPCI has no published versions to diff against. There the extracted operations stay the only source and entries stay provisional; this is a known weaker guarantee.
+NPCI has no second published version to diff against yet. Until it publishes a new version of the Consolidated Circular, the extracted operations are the only source and NPCI entries stay provisional; this is a known weaker guarantee. If later versions appear and can be fetched, the same version diff applies.
 
 Guardrails on the AI steps:
 
