@@ -49,13 +49,20 @@ The core idea is that a paragraph has versions with validity dates, and a change
 | `document` | One circular or Master Direction as published | circular number, title, issued date, type (baseline, amendment, standalone, draft), version label (the regulator's own: "as issued", "1.0"), source URL, R2 key, content hash (of the extracted paragraphs, not the raw file), access (public, restricted) |
 | `paragraph` | One numbered paragraph of a baseline | document, paragraph id (RBI: 7(3), 27(3)(iv), 32(2)(i)(a), with a schedule prefix for schedule items; NPCI: 12, 12.8, 12.9.1, with a letter for annexures), parent, level, position in the document, chapter or part, marker source (printed marker, list position, or implied) |
 | `paragraph_version` | The text of a paragraph over a period | paragraph, text (main text and unnumbered continuations), tables (rows and cells), the regulator's footnotes, content hash over all three, valid from, valid to, introduced by (document), origin (regulator's published version, or operations extracted by the model), verify state (provisional, awaiting updated version, verified, mismatch) |
-| `change` | One change entry | title, what changed, system impact, status, review state, provider, model and prompt version |
-| `change_paragraph` | Which paragraph versions a change touched | change, version before, version after, operation (substitute, insert, delete), scope (paragraph, footnote, phrase), source clause of the amendment |
-| `timeline` | Dates per change | draft, issued, effective, comply by, expires (the date a temporary provision stops applying; moved, not cleared, by a later amendment that changes it), depends on (document) |
+| `document_version` | One version of a baseline that the regulator published and the job applied | document, the regulator's label, published date, source URL, R2 key, content hash |
+| `change` | One change entry | slug, the circular that made it, title, what changed, system impact, review state (hand-written, AI-drafted, corrected), provider, model and prompt version |
+| `change_paragraph` | Which paragraph versions a change touched | change, paragraph, version before (empty for an insert), version after (empty for a delete), operation (substitute, insert, delete), scope (paragraph, footnote, phrase), source clause of the amendment |
+| `timeline` | Dates per change | draft, comments until, issued, effective, comply by, expires (the date a temporary provision stops applying; moved, not cleared, by a later amendment that changes it, and the row records which change moved it), depends on (document) |
 | `applicability` | Who must act | change, role |
-| `product`, `topic` | The product taxonomy | name, parent |
+| `product`, `topic` | The product taxonomy | name, parent. Products are fixed by the schema; a topic is added the first time an entry names it |
 | `change_product` | Product mapping | change, product, topic |
 | `document_link` | Cross-references | from, to, kind (amends, addendum to, refers to, parallel of) |
+
+A change's status (draft, upcoming, in force, expired) is not stored. It follows from the timeline dates and today's date, so it cannot go stale.
+
+A version's validity runs from its valid-from date up to, but not including, its valid-to date; the next version starts on that same date. A new version's valid-from is the change's effective date, not the amendment's issue date or the date the regulator's page was updated.
+
+An amendment, a standalone circular or a document another entry depends on is a `document` row with no paragraphs. Each version of a baseline that the regulator publishes is a `document_version` row; the loaded baseline is recorded as the first one when a later version is first applied.
 
 A paragraph version is the whole paragraph, not just its numbered line. Provisos, notes, explanations, a table and the regulator's own footnotes all belong to the numbered paragraph above them, and an amendment can change only a footnote, so a footnote-only change opens a new version. Superscript markers and the amendment-history endnotes at the foot of an RBI page are stripped before text is stored, hashed or compared: RBI renumbers those endnotes in every version.
 
@@ -113,6 +120,18 @@ An amendment becomes an entry in five steps. AI reads and writes; code applies a
 4. **Watch for the updated version (code).** Each night the job reads the Master Direction's previous-versions list. A new item there is fetched, parsed and diffed against the last published version by paragraph id.
 5. **Verify and replace (code).** The diff is compared with the provisional versions. Where they agree, the version is marked verified. Where they differ, RBI's text replaces the extracted text, the version's origin becomes "regulator's published version", and the entry is flagged as a mismatch for redrafting. A paragraph that changed in RBI's version with no amendment on file is flagged too: it means an amendment was missed.
 
+### Hand-entered changes
+
+Until the AI steps exist (build step 2), an entry is a hand-written TOML file and the paragraph changes come only from the regulator's published versions. One command, `regex_job.amend`, takes the entries and the next published version:
+
+1. The version is parsed and passes the parser checks.
+2. It is compared by paragraph id with what is in force in the database.
+3. The difference must equal the paragraphs the entries name, with the same operation (and a footnote-only claim must hold). A paragraph that changed with no entry naming it, or the reverse, stops the run with nothing written.
+4. Changed paragraphs get a new version from the regulator's text (origin regulator, verified), dated from the entry's effective date; the entry is linked to the version before and after.
+5. The regulator's amendment endnotes are checked as a second opinion: a changed paragraph with no endnote, or with endnote dates that differ from the entry, is reported as a warning.
+
+Several entries can share one published version, since two amendments can take effect between two versions. A standalone or restricted circular is entered without a version. Running the command again refreshes an entry's text and leaves applied versions alone. The file format is described in `job/regex_job/entry.py`.
+
 Each operation has a type (substitute, insert, delete) and a scope:
 
 | Scope | Meaning | Carries |
@@ -166,7 +185,7 @@ The engine repo (`khubli/regex`, public later) holds no regulator content. The p
 | --- | --- | --- |
 | Code | Source adapters, parser, apply and verify logic, prompts, screens, MCP server | The nightly workflow that checks out and runs the engine |
 | Schema | D1 migrations, product taxonomy | Nothing |
-| Data | Invented sample circulars for tests and the demo | Hand-written entries, spike outputs; the D1 database and R2 bucket hold the real documents |
+| Data | Invented sample circulars and sample entries for tests and the demo | Hand-written entries (TOML), spike outputs; the D1 database and R2 bucket hold the real documents |
 | Config | Example config | API keys, tokens, the deployed Worker's secrets |
 
 Anyone who deploys the engine runs their own nightly fetch into their own database.

@@ -6,7 +6,7 @@ This repo is the **engine**. It is private now and will be made public later. Th
 
 ## Status
 
-Planning and the four spikes are done. Build step 1 is done: both baselines load by paragraph (`job/regex_job/`, `schema/0001_baselines.sql`), into a local SQLite file for now; D1 runs the same schema. Next is build step 2 in `docs/prd.md`: enter the amendments since each baseline. Not built yet: fetch adapters, R2, amendments and version diffs, LLM calls, the app. Throwaway spike code lives in `regex-data/spikes/`; rewrite anything worth keeping here, against invented samples.
+Planning and the four spikes are done. Build step 1 is done: both baselines load by paragraph (`job/regex_job/`, `schema/0001_baselines.sql`), into a local SQLite file for now; D1 runs the same schema. Build step 2's engine side is done: hand-written entries (TOML) are entered and a regulator's newly published version is applied by paragraph diff (`regex_job.amend`, `schema/0002_changes.sql`); entering the real amendments is done from `regex-data`. After that comes build step 3 in `docs/prd.md`: the three screens. Not built yet: fetch adapters, R2, operation extraction and the verify step for extracted text, LLM calls, the app. Throwaway spike code lives in `regex-data/spikes/`; rewrite anything worth keeping here, against invented samples.
 
 ## Hard rules
 
@@ -64,6 +64,7 @@ A baseline document is split into numbered paragraphs (RBI: 7(3), 27(3)(iv); NPC
 - Prefer small, plain modules over frameworks. This is a one-person project.
 - Write tests against `samples/` for parser, apply and verify logic. Run them with `cd job && python -m unittest` (standard library runner; dependencies are in `job/requirements.txt`). The PDF sample is built by `samples/make_tidepay_pdf.py` at test time, since `*.pdf` is ignored here.
 - Parsers return a `ParsedDocument`; nothing is written until `checks.run` passes. Command output and logs carry ids and counts, never document text.
+- A change's status is derived from its timeline dates, never stored. A paragraph version's valid-to date is exclusive.
 - Compare and hash paragraph text after normalising to lower-case letters and digits; store the text as published.
 
 ## Docs

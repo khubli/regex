@@ -21,3 +21,14 @@ def npci_sample() -> pathlib.Path:
         spec.loader.exec_module(module)
         module.make(_tmp.name)
     return pathlib.Path(_tmp.name) / "tidepay-consolidated-circular.pdf"
+
+SCHEMAS = "".join(p.read_text() for p in sorted(SCHEMA.parent.glob("0*.sql")))
+ENTRIES = SAMPLES / "entries"
+
+
+def rbi_versions() -> dict:
+    """Label -> page bytes for the four versions of the invented Meridia page, oldest first."""
+    spec = importlib.util.spec_from_file_location("make_meridia_versions", SAMPLES / "make_meridia_versions.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.versions()

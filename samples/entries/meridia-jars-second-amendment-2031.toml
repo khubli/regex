@@ -1,0 +1,45 @@
+# Invented. Issued in July, in effect from September: the published version appears only then.
+slug = "meridia-jars-second-amendment-2031"
+title = "Published rates bind every branch; bulk jars may be priced by run-off weight"
+what_changed = """
+Rates must be shown on the bank's website before a jar is opened, as well as being the same at every branch (4(2), \
+replaced). A bank may pay a different rate on a bulk jar that carries a higher run-off weight (5(2)(iii), new).
+"""
+system_impact = """
+Jar opening validates the rate against the published schedule. Run-off weight becomes a pricing input for bulk jars.
+"""
+who_must_act = ["lantern banks"]
+products = [{ product = "term deposits", topic = "interest rates" }, { product = "term deposits", topic = "disclosures" }]
+
+[circular]
+source = "rbi"
+number = "CBM/DOR/2031-32/77"
+title = "Lantern Banks (Interest on Savings Jars) Second Amendment Directions, 2031"
+issued = 2031-07-10
+url = "https://example.invalid/cbm/77"
+type = "amendment"
+
+[amends]
+baseline = "CBM/DOR/2031-32/41"
+
+[timeline]
+draft = 2031-05-02
+comments_until = 2031-05-20
+effective = 2031-09-01
+comply_by = 2031-09-01
+
+[depends_on]
+source = "rbi"
+number = "CBM/DOR/2031-32/12"
+title = "Lantern Banks (Liquidity) Directions, 2031"
+type = "baseline"
+
+[[paragraphs]]
+id = "4(2)"
+operation = "substitute"
+clause = "2(i)"
+
+[[paragraphs]]
+id = "5(2)(iii)"
+operation = "insert"
+clause = "2(ii)"
