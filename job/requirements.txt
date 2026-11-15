@@ -1,0 +1,5 @@
+beautifulsoup4
+lxml
+pdfplumber
+# builds the invented PDF sample; needed by the tests
+reportlab

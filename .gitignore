@@ -19,3 +19,7 @@ __pycache__/
 node_modules/
 dist/
 .wrangler/
+
+# Local databases
+*.sqlite
+*.sqlite-journal
