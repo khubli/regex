@@ -5,7 +5,7 @@ Spikes run in the private `regex-data` repo because they touch real regulator do
 | # | Question | Answer | Effect on design |
 | --- | --- | --- | --- |
 | 1 | Can a GitHub Actions runner fetch the RBI and NPCI list pages and documents reliably? | Yes for RBI. Yes for NPCI, but its list endpoint failed on 2 of 3 runs. Details below. | Stay on hosted runners. NPCI adapter reads a JSON endpoint, not the HTML page, and needs one delayed retry. |
-| 2 | Can the NPCI UPI Consolidated Circular PDF be split into numbered paragraphs with a Python PDF library? | Not run yet | |
+| 2 | Can the NPCI UPI Consolidated Circular PDF be split into numbered paragraphs with a Python PDF library? | Yes for the numbered clauses: 322 units, numbering unbroken, same result from two Python libraries. Tables (a fifth of the text) and the one footnote need geometry, not plain text. Details below. | Use pdfplumber. Clause ids are dotted numbers. Tables and footnotes are handled from layout data. A paragraph version must be able to hold a table. |
 | 3 | Does the RBI Master Direction HTML split cleanly into paragraphs, including nested ones and footnotes? | Yes. All six paragraphs the 2026 amendments name, and the two they insert, resolve to exactly one parsed paragraph. Details below. | HTML is the parse source for RBI. RBI's own previous versions can seed the baseline and feed the verify step. A few parser rules are needed that the design did not list. |
 | 4 | Can the LLM turn the three 2026 deposit amendments into correct operations? | Mostly. Targets, operation types and effective dates were right in 27 of 27 runs. Applied text matched RBI's own next version for 7 of 8 paragraphs; the eighth cannot match, because the amendment as issued differs from RBI's consolidated text. Only one provider was tested. Details below. | Extraction is good enough to publish provisionally at issue. It confirms that RBI's version diff, not the extraction, must be the final text. The operation schema needs three scopes and a clearer expiry field. |
 
@@ -128,3 +128,56 @@ What this means:
 8. **Do not rely on bare JSON.** Extract the object from the response before validating.
 
 Not answered: a second provider; amendments worded loosely with no paragraph numbers; deletions (none of the three deletes anything); amendments to documents other than this one. The sample is three short amendments by one author.
+
+## Spike 2: NPCI PDF to paragraphs
+
+Run on 2026-11-15 against the UPI Consolidated Circular v1.0: four requests (three list pages and the PDF), five seconds apart. The PDF is 54 pages, text-based (exported from a word processor, not scanned), tagged, unencrypted.
+
+**The numbering scheme**
+
+| Level | Form | Count |
+| --- | --- | --- |
+| Part | PART I to PART VII | 7 |
+| Section | 1 to 35, numbered through the whole document, not restarted per part | 33 with a heading; 34 and 35 have clauses but no heading line of their own |
+| Clause | 12.8 | 232 |
+| Sub-clause | 12.9.1 | 43 |
+| Annexure | A to G | 7 |
+
+Below sub-clause level there are a few lettered and roman items, with and without brackets; they were left inside their clause. Five sections have no numbered clauses at all, only plain paragraphs, and are kept as one unit each; the largest is about 2,600 characters. Several parts and sections open with unnumbered introductory paragraphs, which attach to the part or section. In the last part each clause is a title line followed by unnumbered body paragraphs.
+
+**Libraries**
+
+| Extraction | Units found | Numbering | Notes |
+| --- | --- | --- | --- |
+| pdfplumber (plain and layout modes) | 322 | Complete, in order | Also gives character sizes and table positions |
+| pypdf (plain and layout modes) | 322 | Complete, in order | Text differs from pdfplumber only in 5 or 6 units, all containing tables. About 2.5 times faster |
+| pdftotext (command-line tool, for reference) | 322 | Complete, in order | Differs in 1 unit, a table |
+| pdfminer, default settings | 236 | Broken: 51 clause numbers out of sequence | Separates clause numbers from their text and reorders annexures. Not usable as is |
+
+**How well it splits**
+
+- **Structure: complete.** All 33 section headings match the document's own contents pages on title and page number. Clauses are numbered consecutively within every section and sub-clauses within every clause, with no gaps and no duplicates. Page headers and footers were removed from all 54 pages.
+- **The splitter trusts sequence, not pattern.** A line is taken as a clause start only if its number is the next one expected. With that rule there were no false starts in five of the six extractions, even though table rows and wrapped lines often begin with something that looks like a number.
+- **By eye: 24 of 25 correct.** Four pages were rendered as images and compared with the parsed units: 25 units covering a part heading, sections with introductory text, clauses, sub-clauses, a page break inside a clause, title-plus-body clauses and two tables. One unit was wrong: the last clause on a page had the page's footnote appended to it. One more was right at its boundaries but had the footnote marker stuck to the preceding word. The annexures were checked against the extracted text and table data only, not against images.
+- **Tables are the weak spot.** 29 table fragments on 24 pages hold 20% of the document's characters, concentrated in about ten units: one long clause and the seven annexures above all. In plain text extraction the cells of a row interleave, so the words are all present but the reading order inside a table is wrong. pdfplumber's table finder locates every table and returns the right rows, but with empty filler columns that have to be dropped, and a table running over several pages comes back as one piece per page that must be joined.
+- **Footnotes: one in the whole document.** It can be told from body text by character size (the marker and the note are smaller), which needs layout data.
+
+So: about 97% of units (everything without a table, less the one footnote case) split correctly from plain text alone; the remaining units need the table and footnote handling described above.
+
+**Other things learned**
+
+- The Consolidated Circular has its own document number and a version history table (v1.0 only so far). Later versions are therefore likely. That would give NPCI the same "diff two published versions" check as RBI, if earlier versions stay available.
+- The file's creation date is about four weeks after the issue date printed on it, with the version still 1.0. A file can be replaced without a version change, so the content hash is needed to notice.
+- The list endpoint is messier than spike 1 showed: "newest first" is only approximately in order, at least one circular appears twice under different ids, the Consolidated Circular's title carries no circular number, and an item from another product sits in the UPI list. The adapter should key on its own parsed circular number plus the file path, not on list position or the list's ids.
+- A reference entry's open question was settled: the requirement from OC 234 is present as a clause, but OC 234 is not in the annexure of withdrawn circulars, whose highest entry is OC 187.
+
+**Effect on the design**
+
+1. Use pdfplumber for NPCI. It matches pypdf on text and adds the layout data that tables and footnotes need.
+2. NPCI paragraph ids are dotted: 12, 12.8, 12.9.1, with a letter for annexures. Lettered items below that stay inside the clause for now.
+3. The splitter accepts a marker only when it is next in sequence, checks section headings against the contents pages, and fails the run on a gap. These are the NPCI counterpart of the RBI parser checks.
+4. A `paragraph_version` must be able to hold a table as rows and cells, for both sources. An annexure is one unit holding one table; whether annexure rows need their own ids (to say "row 44 added") is open.
+5. Detect footnotes and headers by character size and position, and strip them before hashing.
+6. Sections that are plain paragraphs with no clause numbers are single units. An amendment that changes one sentence in them will show as a change to the whole section.
+
+Not answered: how NPCI words an amendment to the Consolidated Circular (none has been issued against it yet), and so whether clause numbers are what amendments will cite; whether a later version renumbers clauses; how operating circulars issued as standalone PDFs are laid out. This is one document.
