@@ -73,6 +73,8 @@ The nightly job runs six steps. Steps 1 to 4 are mechanical; AI is used only in 
 5. **Draft the entry.** Generate what changed, who must act, timeline and system impact from the old and new text.
 6. **Publish.** Entries publish automatically, labelled as AI-drafted, with a report-a-correction link.
 
+For RBI, an entry is provisional until RBI publishes its own updated version of the Master Direction, which happens when the change takes effect rather than when it is issued. The job then checks the entry's before and after text against RBI's version and marks it verified or flags a mismatch. See the technical design, "Diff and drafting".
+
 ## Done means
 
 - Both baselines are loaded by paragraph, and every amendment since is an entry.

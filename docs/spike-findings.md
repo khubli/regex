@@ -7,7 +7,7 @@ Spikes run in the private `regex-data` repo because they touch real regulator do
 | 1 | Can a GitHub Actions runner fetch the RBI and NPCI list pages and documents reliably? | Yes for RBI. Yes for NPCI, but its list endpoint failed on 2 of 3 runs. Details below. | Stay on hosted runners. NPCI adapter reads a JSON endpoint, not the HTML page, and needs one delayed retry. |
 | 2 | Can the NPCI UPI Consolidated Circular PDF be split into numbered paragraphs with a Python PDF library? | Not run yet | |
 | 3 | Does the RBI Master Direction HTML split cleanly into paragraphs, including nested ones and footnotes? | Yes. All six paragraphs the 2026 amendments name, and the two they insert, resolve to exactly one parsed paragraph. Details below. | HTML is the parse source for RBI. RBI's own previous versions can seed the baseline and feed the verify step. A few parser rules are needed that the design did not list. |
-| 4 | Can the LLM turn the three 2026 deposit amendments into correct operations? | Not run yet | |
+| 4 | Can the LLM turn the three 2026 deposit amendments into correct operations? | Mostly. Targets, operation types and effective dates were right in 27 of 27 runs. Applied text matched RBI's own next version for 7 of 8 paragraphs; the eighth cannot match, because the amendment as issued differs from RBI's consolidated text. Only one provider was tested. Details below. | Extraction is good enough to publish provisionally at issue. It confirms that RBI's version diff, not the extraction, must be the final text. The operation schema needs three scopes and a clearer expiry field. |
 
 ## Spike 1: fetch from the runner
 
@@ -87,3 +87,44 @@ Effect on the design:
 5. The parser's own checks (no gaps, consecutive children, no duplicates, text conserved) run on every parse and fail the run when they do not hold.
 
 Not answered: whether other RBI Master Directions follow the same layout. This is one document in four versions; annexes, forms and nested lists did not occur in it.
+
+## Spike 4: operation extraction
+
+Run on 2026-11-14. Each of the three 2026 deposit amendments was given to a model with: the list of existing paragraph ids, the current text of the paragraphs the amendment names, and the amendment itself. The model returned operations as JSON. Plain code validated them against a schema, applied them to the parsed version before the amendment, and compared the result, paragraph by paragraph, with RBI's own next published version (the version diffs from spike 3). Text was compared on letters and digits only, ignoring spacing and punctuation.
+
+**Provider coverage is incomplete.** The spike asks for two providers. Only `claude -p` was reachable from the spike environment, so this is one provider with three models (small, medium, large), three runs each: 27 calls. OpenRouter and the Claude API were not tried.
+
+| Amendment | Ground truth from RBI's versions | Runs that matched fully | What went wrong |
+| --- | --- | --- | --- |
+| June (adds a temporary relaxation by footnote to 27(4) and 32(7)) | 2 paragraphs changed | 0 of 9 | 27(4) exact in 9 of 9. 32(7) never exact: 91% or 96% similar |
+| July (replaces 7(2) and 7(3), inserts 10(4) and 27(3)(iv)) | 2 changed, 2 added | 9 of 9 | Nothing |
+| August (changes the end date of the June relaxation) | 2 paragraphs changed | 9 of 9 on text | One model left the expiry date empty in 3 of 3 runs |
+
+Across all 27 runs:
+
+- Valid against the schema: 27 of 27. One response wrapped the JSON in other text and had to be dug out.
+- Set of paragraphs changed equal to RBI's diff: 27 of 27. No invented paragraph ids, no operation rejected by the apply step.
+- Operation type and insert position correct: 27 of 27, matching the hand-written reference entry.
+- Effective date correct: 27 of 27, including "with effect from 1 October" and "with immediate effect".
+- The three models differed very little on the result. They differed in how they expressed it: for the same amendment one chose "replace the paragraph", another "add a footnote", another a mix of phrase replacements. Cost per amendment ran from about a tenth of a US cent on the small model to between one and seven cents on the large one; time from 5 to 22 seconds.
+
+Why one paragraph never matched: it is not a model error. The June amendment says paragraph 32(7) "shall be amended as under" and then prints only the table, without the paragraph's opening sentence, and spells out in full a term that the Master Direction abbreviates. RBI's own updated version keeps the opening sentence and the abbreviation, and changes only the footnote. A model that follows the amendment literally produces a paragraph that RBI never published. Runs that dropped the opening sentence scored 91%; runs that kept it scored 96%.
+
+Cases the spike was asked to watch:
+
+- **Footnotes.** Handled, but only because the schema had a way to say "this changes the footnote, not the paragraph". Without it the model must restate the whole paragraph, and the case above shows where that leads.
+- **Temporary windows.** The end date of the June relaxation was found in every run, but models disagreed on which operation to attach it to: 4 of 9 June runs left it off one of the two operations.
+- **An amendment changing another amendment's date.** All runs produced the right phrase replacement and the right text. The meaning of "expiry" was ambiguous here: two models gave the new end date, one gave nothing in all three runs.
+
+What this means:
+
+1. **Extraction is reliable on what changed, where and from when.** That is what a provisional entry needs at issue.
+2. **Extracted text is not safe as the final text.** One paragraph in eight differed from RBI's version through no fault of the model. This is direct evidence for the design decision that RBI's version diff replaces the extracted text once it is published.
+3. **The operation schema needs three scopes:** whole paragraph, footnote only, and a phrase replacement inside a paragraph or footnote. The design currently lists only substitute, insert and delete.
+4. **Prefer the narrowest scope.** The prompt should tell the model to compare the restated paragraph with the current text and, where only a footnote or a phrase differs, say so rather than replace the paragraph.
+5. **Expiry needs a tighter definition:** the date a temporary provision stops applying, set on every operation the window covers, and updated (not blanked) by an amendment that moves the date. It is a property of the provision, so it may belong on the change rather than on each operation.
+6. **Compare text after normalising.** Almost no paragraph matched character for character, because spacing around footnote markers and punctuation differs between the amendment page and the Master Direction page. Letters-and-digits comparison removed all of that noise. The content hash should use the same normalisation.
+7. **Give the model the current text of the named paragraphs.** The August amendment only makes sense against the text it edits. Code can find the ids the amendment cites and attach their current text.
+8. **Do not rely on bare JSON.** Extract the object from the response before validating.
+
+Not answered: a second provider; amendments worded loosely with no paragraph numbers; deletions (none of the three deletes anything); amendments to documents other than this one. The sample is three short amendments by one author.
