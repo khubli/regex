@@ -6,7 +6,7 @@ This repo is the **engine**. It is private now and will be made public later. Th
 
 ## Status
 
-Planning is done; no code exists yet. Next step is four spikes (see `docs/technical-design.md`, "Spikes and risks"). Spikes run in `regex-data`, and their findings are written to `docs/spike-findings.md` here.
+Planning and the four spikes are done; no engine code exists yet. Spike findings are in `docs/spike-findings.md` and are folded into `docs/technical-design.md`. Next step is the build, starting with loading the two baselines by paragraph (`docs/prd.md`, "Build order"). Throwaway spike code lives in `regex-data/spikes/`; rewrite anything worth keeping here, against invented samples.
 
 ## Hard rules
 
@@ -14,7 +14,7 @@ Planning is done; no code exists yet. Next step is four spikes (see `docs/techni
 2. **No secrets.** Keys and tokens live in `regex-data` or in the deployment's secret store. Commit only `*.example` config.
 3. **Regulator text and Regex interpretation stay separate.** "System impact" is Regex's reading and is always stored and shown apart from what the regulator said, labelled as interpretation.
 4. **Every statement links to its source paragraph.** If an entry cannot cite a paragraph, it is flagged, not published as fact.
-5. **AI reads and writes; code applies and checks.** Models extract amendment operations and draft entries. Applying operations to paragraph versions and verifying the result is plain code.
+5. **AI reads and writes; code applies and checks.** Models extract amendment operations and draft entries. Applying operations to paragraph versions and verifying the result is plain code. Where the regulator publishes its own updated version, that version is the ground truth and replaces extracted text.
 6. **The LLM provider is a setting.** Never call a provider SDK directly from job logic; go through the provider interface.
 7. **Fetch politely.** One run a night, few requests, fixed delay, honest user agent. No retries, except one: an NPCI request that times out or returns a 5xx may be tried once more after a fixed delay of at least a minute. Fail loudly; never write partial data.
 
@@ -32,7 +32,7 @@ Do not build "later" items unless asked, even if they look easy.
 
 | Part | Choice |
 | --- | --- |
-| Nightly job | Python, run by a GitHub Actions scheduled workflow that lives in `regex-data` |
+| Nightly job | Python, run by a GitHub Actions scheduled workflow that lives in `regex-data`. RBI is parsed from HTML; NPCI PDFs with pdfplumber |
 | Raw documents | Cloudflare R2, private |
 | Structured data | Cloudflare D1 |
 | Web app | Cloudflare Worker serving a PWA (TypeScript) |
@@ -54,7 +54,7 @@ docs/       Concept note, PRD, technical design, spike findings
 
 ## Core model
 
-A baseline document is split into numbered paragraphs. A paragraph has versions with validity dates. An amendment produces operations (substitute, insert, delete) that close one version and open the next. A change entry links the version before to the version after and carries: amends, what changed, who must act (by role), timeline (draft, issued, comply by, expires, depends on), system impact, products, source. Full table list is in `docs/technical-design.md`.
+A baseline document is split into numbered paragraphs (RBI: 7(3), 27(3)(iv); NPCI: 12.8, 12.9.1). A paragraph has versions with validity dates; a version holds the paragraph's text, tables and footnotes together. An amendment produces operations (substitute, insert, delete; scoped to the paragraph, a footnote or a phrase) that close one version and open the next. Extracted versions are provisional until checked against the regulator's own updated version. A change entry links the version before to the version after and carries: amends, what changed, who must act (by role), timeline (draft, issued, comply by, expires, depends on), system impact, products, source. Full table list is in `docs/technical-design.md`.
 
 ## Working conventions
 
@@ -63,10 +63,11 @@ A baseline document is split into numbered paragraphs. A paragraph has versions 
 - Keep dates in ISO format in data; comply-by dates are stored per change, not per circular.
 - Prefer small, plain modules over frameworks. This is a one-person project.
 - Write tests against `samples/` for parser, apply and verify logic.
+- Compare and hash paragraph text after normalising to lower-case letters and digits; store the text as published.
 
 ## Docs
 
 - `docs/concept.md` - the idea, the entry template, lessons from the three walkthroughs
 - `docs/prd.md` - MVP scope, screens, pipeline, decisions, source terms
 - `docs/technical-design.md` - stack, data model, ingestion, diff and drafting, LLM provider, repo split, spikes
-- `docs/spike-findings.md` - results of the four spikes
+- `docs/spike-findings.md` - results of the four spikes (all run, 14-15 Nov 2026)
