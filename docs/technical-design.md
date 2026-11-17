@@ -101,7 +101,17 @@ Paragraph numbers that an entry's "what changed" cites become links, but only th
 
 **Getting data into D1.** The job writes a local SQLite file. `regex_job.export` turns it into one SQL file that deletes every row and inserts it again, parents first, which D1 runs as a batch. The schema files are D1's migrations (`wrangler.toml` points at `schema/`).
 
-Not built yet: the AI-drafted label and correction link (build step 5), deployment and access control for the private site.
+Not built yet: the AI-drafted label and correction link (build step 5).
+
+## Deployment and CI
+
+**Decided 17 Nov 2026**, following the 100x dashboard's pattern. The hosted site is private (see the PRD, "Source terms"), so it runs only at regex.khubli.in behind a Cloudflare Access application that allows the owner alone. `workers.dev` and preview URLs are off, so there is no second address outside Access. The Worker also checks the Access token itself on every request (`app/src/access.ts`: signature, audience, issuer, expiry). A deployment sets `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD`; with only one set, the Worker refuses everything. Local runs and tests set neither and are open.
+
+- **Engine CI** (`.github/workflows/ci.yml` here): every pull request and push runs the job tests, the type check and the app tests. No secrets. When main passes, it sends `engine-updated` to `regex-data`, which is the only step that needs a token.
+- **Deploy** (`regex-data/.github/workflows/deploy.yml`): runs on that dispatch, on pushes to `regex-data` main that change entries, maps or the build, and on demand. It checks out the engine beside `regex-data`, takes the regulator originals the build needs from the private R2 bucket (each checked against a SHA-256 list), rebuilds the SQLite file from them, the entries and the topic maps, applies the schema as D1 migrations, loads the data with `regex_job.export`, deploys the Worker, and checks that an unauthenticated request to the site is refused. It fetches nothing from a regulator. The deployed `wrangler.toml`, the real D1 id and every secret live in `regex-data`.
+- Deploys happen only from CI. The deploy refuses to run while the Access values or the D1 id are unset.
+
+When build step 4 exists, the nightly job writes new originals to R2 and the same deploy runs after it.
 
 ## Ingestion
 
