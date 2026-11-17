@@ -1,0 +1,18 @@
+{
+  "name": "regex-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "demo-db": "python3 ../samples/make_demo_db.py .demo/regex.sqlite && cd ../job && python3 -m regex_job.export --db ../app/.demo/regex.sqlite --out ../app/.demo/d1.sql",
+    "db:local": "npm run demo-db && for f in ../schema/0*.sql; do wrangler d1 execute regex --local --file \"$f\"; done && wrangler d1 execute regex --local --file .demo/d1.sql",
+    "dev": "wrangler dev",
+    "check": "tsc --noEmit",
+    "test": "node --test \"test/*.test.ts\""
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261117.1",
+    "@types/node": "^22.20.5",
+    "typescript": "^7.0.2",
+    "wrangler": "^4.164.0"
+  }
+}

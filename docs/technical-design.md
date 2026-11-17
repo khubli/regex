@@ -1,6 +1,6 @@
 # Regex - Technical design
 
-Last updated 15 Nov 2026. Living version: https://claude.ai/artifact/Nfehb9sxfmXfE3rYnZmVe5
+Last updated 17 Nov 2026. Living version: https://claude.ai/artifact/Nfehb9sxfmXfE3rYnZmVe5
 
 Regex serves from Cloudflare like the rest of the khub suite: a nightly job on a runner stores each circular by paragraph, applies amendments as versioned edits, and serves change entries from one database. It implements the MVP PRD (`prd.md`).
 
@@ -57,6 +57,7 @@ The core idea is that a paragraph has versions with validity dates, and a change
 | `product`, `topic` | The product taxonomy | name, parent. Products are fixed by the schema; a topic is added the first time an entry names it |
 | `change_product` | Product mapping | change, product, topic |
 | `document_link` | Cross-references | from, to, kind (amends, addendum to, refers to, parallel of) |
+| `topic_map` | Which product and topic a baseline's paragraphs belong to, for the product page | document, paragraph id (or `*` for the whole document), product, topic |
 
 A change's status (draft, upcoming, in force, expired) is not stored. It follows from the timeline dates and today's date, so it cannot go stale.
 
@@ -80,6 +81,27 @@ What this buys:
 - "What did this say on 1 Sep 2026" is the same query with a date.
 - Parallel amendments for other bank types attach to one `change` through `document_link`.
 - A restricted circular is a `document` row with no paragraphs.
+
+## Screens
+
+The app is a Worker in `app/` that renders plain HTML from D1, with no frontend framework. A manifest and a small service worker make it installable; pages read before stay readable offline. It only reads D1.
+
+| Route | Screen |
+| --- | --- |
+| `/` | Landing: product picker, dates due in the next 90 days (comply by, takes effect, expires; a date an entry gives twice is shown once), latest changes as cards. Restricted circulars are cards with no content |
+| `/products/<name>` | Product page: rules in force grouped by topic, each paragraph linked to its own page, a note on any paragraph with a change still to take effect, and the product's change history. A product page covers its sub-products and the products above it: CASA shows rules for all deposits and for CASA, not for term deposits |
+| `/changes/<slug>` | Change detail: every entry field, old and new text side by side with words removed and added marked, footnotes compared too, system impact in a box labelled as interpretation, the source link |
+| `/paragraphs/<id>` | One paragraph's versions, newest first, each with the change that introduced it. The target of every paragraph link |
+
+Every page takes `?on=YYYY-MM-DD` to show the rules as on that date; links keep it. Without it, "today" is the date in India. Status is derived on each request.
+
+Paragraph numbers that an entry's "what changed" cites become links, but only the numbers of the paragraphs that entry changes, so a stray number is never linked to the wrong place.
+
+**Topic map (decided 17 Nov 2026).** Paragraphs carry no product or topic of their own, and the regulators' chapter headings are too coarse to group by. Each baseline gets a small hand-written map (TOML, written by `regex_job.topics`): a product for the whole document, then rules that give a paragraph, and everything under it, a product, a topic or both. The deepest rule wins, so paragraphs an amendment inserts later are covered without editing the map. A paragraph no rule gives a topic is shown under its chapter heading, marked as not yet mapped. Maps for real baselines live in `regex-data`; the samples' maps are in `samples/topics/`.
+
+**Getting data into D1.** The job writes a local SQLite file. `regex_job.export` turns it into one SQL file that deletes every row and inserts it again, parents first, which D1 runs as a batch. The schema files are D1's migrations (`wrangler.toml` points at `schema/`).
+
+Not built yet: the AI-drafted label and correction link (build step 5), deployment and access control for the private site.
 
 ## Ingestion
 

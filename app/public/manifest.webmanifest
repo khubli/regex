@@ -1,0 +1,10 @@
+{
+  "name": "Regex - regulator explorer",
+  "short_name": "Regex",
+  "description": "What changed in RBI deposit rules and NPCI UPI rules, who must act and by when.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f7f6f2",
+  "theme_color": "#1f3a5f",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

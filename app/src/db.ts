@@ -1,0 +1,152 @@
+// Every query the screens make. Reads only. Works on D1 and on the test shim over node:sqlite.
+import type { MapRule, Product, Timeline } from "./model.ts";
+
+export interface Stmt {
+  bind(...values: unknown[]): Stmt;
+  all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
+  first<T = Record<string, unknown>>(): Promise<T | null>;
+}
+export interface Db { prepare(sql: string): Stmt }
+
+const all = async <T>(db: Db, sql: string, ...args: unknown[]) => (await db.prepare(sql).bind(...args).all<T>()).results;
+const first = <T>(db: Db, sql: string, ...args: unknown[]) => db.prepare(sql).bind(...args).first<T>();
+
+export type ChangeRow = Timeline & {
+  id: number; slug: string; title: string; review_state: string;
+  circular_number: string; source: string; access: string; doc_issued: string | null;
+};
+
+export type Tag = { change_id: number; product: string; topic: string | null };
+
+const CHANGE = `
+  SELECT c.id, c.slug, c.title, c.review_state, d.circular_number, s.name AS source, d.access, d.issued_date AS doc_issued,
+         t.draft, t.comments_until, COALESCE(t.issued, d.issued_date) AS issued, t.effective, t.comply_by, t.expires
+  FROM change c JOIN document d ON d.id = c.document_id JOIN source s ON s.id = d.source_id
+  LEFT JOIN timeline t ON t.change_id = c.id`;
+
+export const products = (db: Db) => all<Product>(db, "SELECT id, name, parent_id FROM product ORDER BY id");
+
+/** Every change, newest first by issue date. */
+export const changes = (db: Db) =>
+  all<ChangeRow>(db, `${CHANGE} ORDER BY COALESCE(t.issued, d.issued_date) DESC, c.id DESC`);
+
+export const tags = (db: Db) =>
+  all<Tag & { product_id: number }>(db, `SELECT cp.change_id, cp.product_id, p.name AS product, t.name AS topic
+    FROM change_product cp JOIN product p ON p.id = cp.product_id LEFT JOIN topic t ON t.id = cp.topic_id ORDER BY cp.rowid`);
+
+export const roles = (db: Db) =>
+  all<{ change_id: number; role: string }>(db, "SELECT change_id, role FROM applicability ORDER BY rowid");
+
+export type RestrictedRow = { id: number; circular_number: string; title: string; issued_date: string | null; source: string };
+
+/** Circulars that exist but are not public: listed, with no content. */
+export const restricted = (db: Db) =>
+  all<RestrictedRow>(db, `SELECT d.id, d.circular_number, d.title, d.issued_date, s.name AS source FROM document d
+    JOIN source s ON s.id = d.source_id WHERE d.access = 'restricted' ORDER BY d.issued_date DESC`);
+
+export type DocRow = { id: number; circular_number: string; title: string; source_url: string | null; issued_date: string | null;
+  version_label: string | null; source: string; type: string; access: string };
+
+const DOC = `SELECT d.id, d.circular_number, d.title, d.source_url, d.issued_date, d.version_label, s.name AS source, d.type, d.access
+  FROM document d JOIN source s ON s.id = d.source_id`;
+
+/** Baselines that have a topic map, with the product the whole document belongs to. */
+export const mappedBaselines = (db: Db) =>
+  all<DocRow & { product_id: number }>(db, `SELECT x.*, m.product_id FROM (${DOC}) x
+    JOIN topic_map m ON m.document_id = x.id AND m.para_id = '*' ORDER BY x.id`);
+
+export const topicRules = (db: Db, documentId: number) =>
+  all<MapRule>(db, `SELECT m.para_id, p.name AS product, t.name AS topic FROM topic_map m
+    JOIN product p ON p.id = m.product_id LEFT JOIN topic t ON t.id = m.topic_id WHERE m.document_id = ?`, documentId);
+
+export type ParaRow = {
+  id: number; para_id: string; parent_id: number | null; level: number; position: number; heading: string | null;
+  version_id: number | null; text: string | null; tables: string | null; footnotes: string | null;
+  valid_from: string | null; origin: string | null; verify_state: string | null;
+  changed_by_slug: string | null; changed_by_title: string | null;
+};
+
+/** Every paragraph of a document, with the version in force on the date (none if it is not in force then). */
+export const paragraphsOn = (db: Db, documentId: number, on: string) =>
+  all<ParaRow>(db, `SELECT p.id, p.para_id, p.parent_id, p.level, p.position, p.heading,
+      v.id AS version_id, v.text, v.tables, v.footnotes, v.valid_from, v.origin, v.verify_state,
+      c.slug AS changed_by_slug, c.title AS changed_by_title
+    FROM paragraph p
+    LEFT JOIN paragraph_version v ON v.paragraph_id = p.id AND v.valid_from <= ?2 AND (v.valid_to IS NULL OR v.valid_to > ?2)
+    LEFT JOIN change_paragraph cp ON cp.version_after = v.id
+    LEFT JOIN change c ON c.id = cp.change_id
+    WHERE p.document_id = ?1 ORDER BY p.position`, documentId, on);
+
+export type ComingRow = { paragraph_id: number; operation: string; date: string; slug: string; title: string };
+
+/** Changes to a document's paragraphs that take effect after the date. */
+export const comingChanges = (db: Db, documentId: number, on: string) =>
+  all<ComingRow>(db, `SELECT cp.paragraph_id, cp.operation, COALESCE(va.valid_from, vb.valid_to) AS date, c.slug, c.title
+    FROM change_paragraph cp JOIN change c ON c.id = cp.change_id JOIN paragraph p ON p.id = cp.paragraph_id
+    LEFT JOIN paragraph_version va ON va.id = cp.version_after
+    LEFT JOIN paragraph_version vb ON vb.id = cp.version_before
+    WHERE p.document_id = ?1 AND COALESCE(va.valid_from, vb.valid_to) > ?2 ORDER BY date`, documentId, on);
+
+export type ChangeDetail = ChangeRow & {
+  what_changed: string; system_impact: string | null; provider: string | null; model: string | null;
+  document_id: number; doc_title: string; source_url: string | null; doc_type: string;
+  expires_moved_by_slug: string | null; expires_moved_by_title: string | null;
+  depends_number: string | null; depends_title: string | null; depends_url: string | null;
+};
+
+export const change = (db: Db, slug: string) =>
+  first<ChangeDetail>(db, `SELECT c.id, c.slug, c.title, c.review_state, c.what_changed, c.system_impact, c.provider, c.model,
+      d.id AS document_id, d.circular_number, d.title AS doc_title, d.source_url, d.type AS doc_type, d.access, d.issued_date AS doc_issued,
+      s.name AS source, t.draft, t.comments_until, COALESCE(t.issued, d.issued_date) AS issued, t.effective, t.comply_by, t.expires,
+      m.slug AS expires_moved_by_slug, m.title AS expires_moved_by_title,
+      dep.circular_number AS depends_number, dep.title AS depends_title, dep.source_url AS depends_url
+    FROM change c JOIN document d ON d.id = c.document_id JOIN source s ON s.id = d.source_id
+    LEFT JOIN timeline t ON t.change_id = c.id LEFT JOIN change m ON m.id = t.expires_moved_by
+    LEFT JOIN document dep ON dep.id = t.depends_on
+    WHERE c.slug = ?`, slug);
+
+export type Version = { id: number; text: string; tables: string; footnotes: string; valid_from: string; valid_to: string | null;
+  origin: string; verify_state: string };
+
+export type ChangedParagraph = {
+  paragraph_id: number; para_id: string; operation: string; scope: string; source_clause: string | null;
+  baseline_number: string; baseline_title: string; baseline_url: string | null;
+  before_id: number | null; before_text: string | null; before_footnotes: string | null; before_tables: string | null;
+  after_id: number | null; after_text: string | null; after_footnotes: string | null; after_tables: string | null;
+  after_from: string | null; after_verify: string | null; after_origin: string | null;
+};
+
+export const changedParagraphs = (db: Db, changeId: number) =>
+  all<ChangedParagraph>(db, `SELECT cp.paragraph_id, p.para_id, cp.operation, cp.scope, cp.source_clause,
+      d.circular_number AS baseline_number, d.title AS baseline_title, d.source_url AS baseline_url,
+      vb.id AS before_id, vb.text AS before_text, vb.footnotes AS before_footnotes, vb.tables AS before_tables,
+      va.id AS after_id, va.text AS after_text, va.footnotes AS after_footnotes, va.tables AS after_tables,
+      va.valid_from AS after_from, va.verify_state AS after_verify, va.origin AS after_origin
+    FROM change_paragraph cp JOIN paragraph p ON p.id = cp.paragraph_id JOIN document d ON d.id = p.document_id
+    LEFT JOIN paragraph_version vb ON vb.id = cp.version_before LEFT JOIN paragraph_version va ON va.id = cp.version_after
+    WHERE cp.change_id = ? ORDER BY p.position`, changeId);
+
+export type LinkRow = { kind: string; circular_number: string; title: string; source_url: string | null; slug: string | null };
+
+/** Documents the change's circular links to, other than the baseline it amends, with their own change if entered. */
+export const links = (db: Db, documentId: number) =>
+  all<LinkRow>(db, `SELECT l.kind, d.circular_number, d.title, d.source_url,
+      (SELECT c.slug FROM change c WHERE c.document_id = d.id ORDER BY c.id LIMIT 1) AS slug
+    FROM document_link l JOIN document d ON d.id = l.to_document
+    WHERE l.from_document = ? AND l.kind != 'amends' ORDER BY d.circular_number`, documentId);
+
+export type ParagraphInfo = { id: number; para_id: string; heading: string | null; document_id: number;
+  circular_number: string; doc_title: string; source_url: string | null };
+
+export const paragraph = (db: Db, id: number) =>
+  first<ParagraphInfo>(db, `SELECT p.id, p.para_id, p.heading, p.document_id, d.circular_number, d.title AS doc_title, d.source_url
+    FROM paragraph p JOIN document d ON d.id = p.document_id WHERE p.id = ?`, id);
+
+export type VersionRow = Version & { introduced_number: string; slug: string | null; title: string | null };
+
+export const versions = (db: Db, paragraphId: number) =>
+  all<VersionRow>(db, `SELECT v.id, v.text, v.tables, v.footnotes, v.valid_from, v.valid_to, v.origin, v.verify_state,
+      d.circular_number AS introduced_number, c.slug, c.title
+    FROM paragraph_version v JOIN document d ON d.id = v.introduced_by
+    LEFT JOIN change_paragraph cp ON cp.version_after = v.id LEFT JOIN change c ON c.id = cp.change_id
+    WHERE v.paragraph_id = ? ORDER BY v.valid_from DESC, v.id DESC`, paragraphId);

@@ -88,7 +88,7 @@ For RBI, an entry is provisional until RBI publishes its own updated version of 
 0. Done: four spikes on fetching, parsing and extraction (`spike-findings.md`).
 1. Load the two baselines by paragraph and check the parse by eye. The RBI baseline is loaded from RBI's as-issued version.
 2. Enter the amendments since each baseline as entries, to prove the data model. For RBI, the paragraph changes come from diffing RBI's published versions; the entry text is hand-written. For NPCI, hand-enter: no amendment to the Consolidated Circular exists yet, so these are standalone circulars. The engine side is built (`regex_job.amend`, `schema/0002_changes.sql`).
-3. Build the three screens over that data.
+3. Build the three screens over that data. Built in `app/` (see the technical design, "Screens"), against the invented samples; the product page groups rules by a hand-written topic map per baseline.
 4. Automate fetch, parse and link for new circulars.
 5. Add AI drafting of entries, with the AI-drafted label and correction link.
 6. After the MVP: ask bar and MCP server, then the digest, then SEBI.

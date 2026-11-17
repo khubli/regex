@@ -4,7 +4,7 @@ Regex ("regulator explorer") turns Indian financial-regulator circulars into cha
 
 This repo is the engine. It contains no regulator content; whoever runs it fetches circulars into their own private storage.
 
-Status: planning and spikes complete; loading baselines by paragraph and entering amendments from published versions are in `job/`. Start with `CLAUDE.md`, then `docs/`.
+Status: planning and spikes complete; loading baselines by paragraph and entering amendments from published versions are in `job/`; the three screens are in `app/`. Start with `CLAUDE.md`, then `docs/`.
 
 ## Running the job code
 
@@ -30,3 +30,15 @@ python -m regex_job.amend --db /tmp/regex.sqlite --schema ../schema/0002_changes
 `amend` enters hand-written change entries and applies the regulator's next published version: the paragraphs that differ must be exactly the ones the entry names, and each gets a new dated version linked to the entry.
 
 `load` parses one baseline document into numbered paragraphs, runs the parser's checks, and only then writes `document`, `paragraph` and `paragraph_version` rows. `samples/` holds invented documents only; this repo carries no regulator content.
+
+## Running the app
+
+```
+cd app
+npm install
+npm test                 # builds the demo database from samples/ and checks the screens
+npm run db:local         # loads the demo database into a local D1
+npm run dev              # http://localhost:8787 ; add ?on=2031-08-01 to see the samples' amendments in force
+```
+
+The demo data is invented and dated 2031, so today's view shows the Meridia rules as not yet in force.
