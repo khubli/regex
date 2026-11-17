@@ -26,3 +26,6 @@ dist/
 # Local databases
 *.sqlite
 *.sqlite-journal
+
+# The app's demo database, built from samples/
+app/.demo/

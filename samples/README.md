@@ -8,5 +8,7 @@ Invented documents for tests and the demo. Nothing here comes from a real regula
 | `make_tidepay_pdf.py` | A payment operator's consolidated circular, as a PDF | Run it to write `tidepay-consolidated-circular.pdf` here (needs reportlab). The PDF is not committed, because this repo ignores every `*.pdf`; the tests build it in a temporary folder |
 | `make_meridia_versions.py` | The earlier versions a central bank keeps of that page | Rebuilds the three versions before the committed one by undoing the invented amendments; the tests call it, or run it to write them to a folder |
 | `entries/*.toml` | Hand-written change entries | Three invented amendments to the Meridia Directions, one standalone Tidepay circular and one restricted one |
+| `topics/*.toml` | Topic maps for the two invented baselines | Hand-written |
+| `make_demo_db.py` | The database the app reads | Builds a SQLite file from everything above; the app's tests and local runs use it |
 
 Cases covered are listed at the top of `job/tests/test_rbi_html.py` and `job/tests/test_npci_pdf.py`.

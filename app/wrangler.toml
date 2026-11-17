@@ -1,0 +1,14 @@
+# The engine's own config, for local runs against the demo database.
+# A deployment keeps its own copy with its real database id (regex-data).
+name = "regex"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+[assets]
+directory = "./public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "regex"
+database_id = "00000000-0000-0000-0000-000000000000"   # placeholder; local runs ignore it
+migrations_dir = "../schema"

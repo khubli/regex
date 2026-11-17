@@ -1,0 +1,37 @@
+# Invented. Which product and topic each paragraph of the Meridia Directions belongs to.
+# Savings jars stand in for savings accounts (casa), term jars for term deposits.
+source = "rbi"
+baseline = "CBM/DOR/2031-32/41"
+product = "deposits"
+topic = "general"
+
+[[rules]]
+paragraphs = ["4", "4(1)(i)", "4(4)"]
+topic = "interest rates"
+
+[[rules]]
+paragraphs = ["4(1)(ii)"]
+product = "term deposits"
+topic = "penalties"
+
+[[rules]]
+paragraphs = ["4(1)(iii)", "4(2)"]
+topic = "disclosures"
+
+[[rules]]
+paragraphs = ["4(3)", "5"]
+product = "term deposits"
+topic = "interest rates"
+
+[[rules]]
+paragraphs = ["6"]
+topic = "conduct"
+
+[[rules]]
+paragraphs = ["6(2)", "S1(i)", "S1(ii)", "S1(iii)"]
+product = "casa"
+topic = "who may open an account"
+
+[[rules]]
+paragraphs = ["7", "8"]
+topic = "repeal"

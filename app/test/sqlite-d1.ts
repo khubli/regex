@@ -1,0 +1,32 @@
+// A stand-in for D1 over node:sqlite, so tests run the real queries on the demo database.
+import { execFileSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import type { Db, Stmt } from "../src/db.ts";
+
+class Statement implements Stmt {
+  private sql: string;
+  private db: DatabaseSync;
+  private args: unknown[] = [];
+  constructor(db: DatabaseSync, sql: string) { this.db = db; this.sql = sql; }
+  bind(...values: unknown[]): Stmt { const s = new Statement(this.db, this.sql); s.args = values; return s; }
+  // D1 numbers ?1, ?2 the same way; node:sqlite takes them positionally, so expand the numbered ones
+  private run() {
+    const numbered = /\?(\d+)/.test(this.sql);
+    const sql = numbered ? this.sql.replace(/\?(\d+)/g, "?") : this.sql;
+    const args = numbered ? [...this.sql.matchAll(/\?(\d+)/g)].map((m) => this.args[Number(m[1]) - 1]) : this.args;
+    return this.db.prepare(sql).all(...(args as never[])).map((r) => ({ ...r }));
+  }
+  async all<T>() { return { results: this.run() as T[] }; }
+  async first<T>() { return (this.run()[0] ?? null) as T | null; }
+}
+
+export function demoDb(): Db {
+  const dir = mkdtempSync(join(tmpdir(), "regex-app-"));
+  const file = join(dir, "regex.sqlite");
+  execFileSync("python3", [join(import.meta.dirname, "..", "..", "samples", "make_demo_db.py"), file], { stdio: "pipe" });
+  const db = new DatabaseSync(file, { readOnly: true });
+  return { prepare: (sql: string) => new Statement(db, sql) };
+}

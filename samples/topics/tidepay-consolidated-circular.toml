@@ -1,0 +1,17 @@
+# Invented. Which topic each paragraph of the Tidepay Consolidated Circular belongs to.
+source = "npci"
+baseline = "HPC/TIDE/CC/01"
+product = "upi"
+topic = "general"
+
+[[rules]]
+paragraphs = ["1.3", "1.4", "PART II", "2"]
+topic = "transactions"
+
+[[rules]]
+paragraphs = ["3"]
+topic = "api usage"
+
+[[rules]]
+paragraphs = ["4"]
+topic = "settlement"

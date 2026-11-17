@@ -1,0 +1,111 @@
+"""Write a baseline's topic map: which product and topic each paragraph belongs to.
+
+    python -m regex_job.topics --db regex.sqlite --schema ../schema/0003_topic_map.sql --map deposits.toml
+
+The map is a hand-written TOML file:
+
+    source = "rbi"
+    baseline = "CBM/DOR/2031-32/41"
+    product = "deposits"              # the whole document's product
+    topic = "general"                 # optional: the whole document's topic
+
+    [[rules]]
+    paragraphs = ["5", "4(3)"]        # each paragraph and everything under it
+    product = "term deposits"         # optional: defaults to the document's product
+    topic = "interest rates"
+
+A paragraph takes the deepest rule above it, so a rule on 4 and another on 4(3)
+give 4(3)(i) the second. The document's mapping is replaced as a whole, in one
+transaction. Every paragraph a rule names must exist and be named once. Output
+holds ids and counts only.
+"""
+import argparse
+import json
+import pathlib
+import sqlite3
+import sys
+import tomllib
+
+
+class MapError(ValueError):
+    pass
+
+
+def read(path) -> dict:
+    try:
+        raw = tomllib.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as err:
+        raise MapError("%s: %s" % (pathlib.Path(path).name, err))
+    for k in ("source", "baseline", "product"):
+        if not raw.get(k):
+            raise MapError("map needs %s" % k)
+    rules = [{"paragraph": "*", "product": raw["product"], "topic": raw.get("topic")}]
+    for r in raw.get("rules", []):
+        if not r.get("paragraphs") or not (r.get("topic") or r.get("product")):
+            raise MapError("each rule needs paragraphs and a topic or product")
+        rules += [{"paragraph": p, "product": r.get("product", raw["product"]), "topic": r.get("topic")}
+                  for p in r["paragraphs"]]
+    named = [r["paragraph"] for r in rules]
+    twice = sorted({p for p in named if named.count(p) > 1})
+    if twice:
+        raise MapError("named twice: %s" % ", ".join(twice))
+    return {"source": raw["source"], "baseline": raw["baseline"], "rules": rules}
+
+
+def write(db, m, *, schema_sql=None) -> dict:
+    con = sqlite3.connect(db) if isinstance(db, (str, pathlib.Path)) else db
+    try:
+        if schema_sql:
+            con.executescript(schema_sql)
+        con.execute("BEGIN")
+        row = con.execute("SELECT d.id FROM document d JOIN source s ON s.id = d.source_id "
+                          "WHERE s.name = ? AND d.circular_number = ? AND d.type = 'baseline' "
+                          "AND EXISTS (SELECT 1 FROM paragraph p WHERE p.document_id = d.id)",
+                          (m["source"], m["baseline"])).fetchone()
+        if not row:
+            raise MapError("baseline %s is not loaded" % m["baseline"])
+        doc_id = row[0]
+        known = {r[0] for r in con.execute("SELECT para_id FROM paragraph WHERE document_id = ?", (doc_id,))}
+        unknown = [r["paragraph"] for r in m["rules"] if r["paragraph"] != "*" and r["paragraph"] not in known]
+        if unknown:
+            raise MapError("no such paragraph in %s: %s" % (m["baseline"], ", ".join(unknown)))
+        con.execute("DELETE FROM topic_map WHERE document_id = ?", (doc_id,))
+        for r in m["rules"]:
+            product = con.execute("SELECT id FROM product WHERE name = ?", (r["product"],)).fetchone()
+            if not product:
+                raise MapError("unknown product %r" % r["product"])
+            topic = None
+            if r["topic"]:
+                con.execute("INSERT OR IGNORE INTO topic (name) VALUES (?)", (r["topic"],))
+                topic = con.execute("SELECT id FROM topic WHERE name = ?", (r["topic"],)).fetchone()[0]
+            con.execute("INSERT INTO topic_map VALUES (?, ?, ?, ?)", (doc_id, r["paragraph"], product[0], topic))
+        con.execute("COMMIT")
+        return {"baseline": m["baseline"], "document": doc_id, "rules": len(m["rules"]),
+                "topics": len({r["topic"] for r in m["rules"] if r["topic"]})}
+    except Exception:
+        if con.in_transaction:
+            con.execute("ROLLBACK")
+        raise
+    finally:
+        if isinstance(db, (str, pathlib.Path)):
+            con.close()
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--db", required=True)
+    ap.add_argument("--schema", help="schema SQL to apply first (safe to re-apply)")
+    ap.add_argument("--map", action="append", required=True, help="map TOML file; repeat for several")
+    args = ap.parse_args(argv)
+    schema_sql = pathlib.Path(args.schema).read_text() if args.schema else None
+    try:
+        out = [write(args.db, read(p), schema_sql=schema_sql) for p in args.map]
+    except (MapError, ValueError) as e:
+        print("FAILED: %s" % e, file=sys.stderr)
+        return 1
+    print(json.dumps(out, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
