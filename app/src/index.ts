@@ -1,10 +1,14 @@
 // The Worker: routes, the "as on" date, headers. Static files in public/ are served before this runs.
+import { verifyAccess } from "./access.ts";
 import type { Db } from "./db.ts";
 import { isIsoDate, todayInIndia } from "./model.ts";
 import * as P from "./pages.ts";
 import { notFound, type Ctx } from "./views.ts";
 
-export type Env = { DB: Db };
+// ACCESS_TEAM_DOMAIN and ACCESS_AUD are set by a deployment behind Cloudflare Access; local runs leave both unset.
+export type Env = { DB: Db; ACCESS_TEAM_DOMAIN?: string; ACCESS_AUD?: string };
+
+const TEXT = { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" };
 
 const HEADERS = {
   "content-type": "text/html; charset=utf-8",
@@ -35,10 +39,19 @@ export async function handle(request: Request, db: Db, today = todayInIndia()): 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     try {
+      if (env.ACCESS_TEAM_DOMAIN || env.ACCESS_AUD) {
+        if (!env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD) {
+          console.error("access is half configured");
+          return new Response("This site is not configured correctly.", { status: 500, headers: TEXT });
+        }
+        if (!(await verifyAccess(request, { teamDomain: env.ACCESS_TEAM_DOMAIN, aud: env.ACCESS_AUD }))) {
+          return new Response("Sign in to see this page.", { status: 403, headers: TEXT });
+        }
+      }
       return await handle(request, env.DB);
     } catch (err) {
       console.error("request failed", new URL(request.url).pathname, err instanceof Error ? err.name : "error");
-      return new Response("Something went wrong. Please try again later.", { status: 500, headers: { "content-type": "text/plain" } });
+      return new Response("Something went wrong. Please try again later.", { status: 500, headers: TEXT });
     }
   },
 };

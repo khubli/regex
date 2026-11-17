@@ -1,0 +1,65 @@
+# Tests on every pull request and push to main. When main passes, the private deployment
+# (krishnatejh/regex-data) is told to deploy; that is the only step that needs a secret.
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  job:
+    name: job tests (Python)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: job/requirements.txt
+      - run: pip install -r job/requirements.txt
+      - run: python -m unittest
+        working-directory: job
+  app:
+    name: app tests (Worker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5   # the app tests build the demo database from samples/
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: job/requirements.txt
+      - run: pip install -r ../job/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+  deploy:
+    name: ask regex-data to deploy
+    needs: [job, app]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'khubli/regex'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Dispatch
+        env:
+          GH_TOKEN: ${{ secrets.REGEX_DATA_DISPATCH_TOKEN }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::error::REGEX_DATA_DISPATCH_TOKEN is not set"; exit 1; fi
+          gh api repos/krishnatejh/regex-data/dispatches -f event_type=engine-updated -f "client_payload[sha]=$SHA"
