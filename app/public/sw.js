@@ -1,6 +1,6 @@
 // Pages: network first, falling back to the last copy read. Static files: from the cache, refreshed behind.
-const CACHE = "regex-v1";
-const STATIC = ["/styles.css", "/app.js", "/icon.svg", "/manifest.webmanifest"];
+const CACHE = "regex-v2";
+const STATIC = ["/styles.css", "/app.js", "/icon.svg", "/manifest.webmanifest", "/fonts/inter.woff2", "/fonts/jetbrains-mono.woff2"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIC)).then(() => self.skipWaiting()));

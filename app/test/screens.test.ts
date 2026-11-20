@@ -21,13 +21,15 @@ test("landing: products, deadlines in the next 90 days, latest changes and restr
   assert.match(body, /href="\/products\/deposits"/);
   assert.match(body, /href="\/products\/term-deposits"/);
   assert.match(body, /href="\/products\/upi"/);
+  assert.match(body, /<input type="date" id="asof" name="on" value="2031-08-01"/);   // the date can be picked, not only typed into the URL
+  assert.match(body, /<a href="\/" aria-current="page">Overview/);
   const due = section(body, "Due in the next 90 days");
-  assert.match(due, /15 Aug 2031<\/td><td>Expires/);              // the moved expiry, not the original 30 Sep
-  assert.match(due, /1 Sep 2031<\/td><td>Comply by/);
-  assert.doesNotMatch(due, /30 Sep 2031/);
+  assert.match(due, /datetime="2031-08-15"[^]*?>Expires</);        // the moved expiry, not the original 30 Sep
+  assert.match(due, /datetime="2031-09-01"[^]*?>Comply by</);
+  assert.doesNotMatch(due, /30 Sep 2031|2031-09-30/);
   const latest = section(body, "Latest changes");
   assert.ok(latest.indexOf("Third Amendment") < latest.indexOf("Mask payer handles"), "newest first");
-  assert.match(latest, /not public<\/span><\/div>\n<h3>Operating circular 13/);
+  assert.match(latest, /Not public<\/span><\/div>\n<h3>.*Operating circular 13/);
 });
 
 test("landing with nothing due says so", async () => {
@@ -58,6 +60,7 @@ test("a sub-product page keeps its own and the parent's rules, not its sibling's
   assert.match(body, /<h3 class="cap">interest rates/);            // 4 and 4(4) are for all deposits
   assert.doesNotMatch(body, />5\(3\)<\/a>/);                        // term deposits only
   assert.match(body, /No changes entered for this product/);
+  assert.match(body, /<nav class="tabs"[^>]*><a href="\/products\/deposits">All deposits<\/a><a href="\/products\/casa" aria-current="page">CASA/);
 });
 
 test("the UPI page holds the Tidepay circular and its standalone change", async () => {

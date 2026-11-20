@@ -29,7 +29,9 @@ export async function landing(db: Q.Db, ctx: Ctx): Promise<string> {
       roles: (rolesOf.get(c.id) ?? []).map((r) => r.role), date: c.issued ?? "" })),
     ...restricted.map((r) => ({ kind: "restricted" as const, row: r, date: r.issued_date ?? "" }))];
   cards.sort((a, b) => b.date.localeCompare(a.date));
-  return V.landing(ctx, { products: tiles, deadlines: due, until: addDays(ctx.on, 90), latest: cards.slice(0, 12) });
+  const states = changes.map((c) => status(c, ctx.on));
+  const stats = { inForce: states.filter((s) => s === "in force").length, upcoming: states.filter((s) => s === "upcoming").length, due: due.length };
+  return V.landing(ctx, { products: tiles, deadlines: due, until: addDays(ctx.on, 90), latest: cards.slice(0, 12), stats });
 }
 
 export async function product(db: Q.Db, ctx: Ctx, slug: string): Promise<string | null> {
@@ -63,8 +65,11 @@ export async function product(db: Q.Db, ctx: Ctx, slug: string): Promise<string 
   const history = changes.filter((c) => (tagsOf.get(c.id) ?? []).some((t) => ids.has(t.product_id)))
     .map((row) => ({ row, status: status(row, ctx.on), tags: tagsOf.get(row.id) ?? [] }));
   const parent = products.find((p) => p.id === me.parent_id)?.name ?? null;
-  return V.productPage(ctx, { name: me.name, parent, children: products.filter((p) => p.parent_id === me.id).map((p) => p.name),
-    baselines, history });
+  // Tabs: the top product and its children, so a reader can narrow or widen without leaving the page
+  const top = products.find((p) => p.id === (me.parent_id ?? me.id))!;
+  const kids = products.filter((p) => p.parent_id === top.id);
+  const tabs = kids.length ? [top, ...kids].map((p) => ({ name: p.name, active: p.id === me.id })) : [];
+  return V.productPage(ctx, { name: me.name, parent, tabs, baselines, history });
 }
 
 export async function change(db: Q.Db, ctx: Ctx, slug: string): Promise<string | null> {
