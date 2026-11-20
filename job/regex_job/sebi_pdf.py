@@ -55,7 +55,7 @@ def _marks(sup):
     out = []
     for c in sup:
         last = out[-1] if out else None
-        if last and abs(last["top"] - c["top"]) < 1.5 and 0 <= c["x0"] - last["x1"] < 1.5:
+        if last and abs(last["top"] - c["top"]) < 1.5 and -1.5 <= c["x0"] - last["x1"] < 1.5:
             last["text"] += c["text"]
             last["x1"] = c["x1"]
         else:
@@ -303,7 +303,7 @@ def parse(path) -> ParsedDocument:
                 annex_n += 1
                 tail = "annexure"
                 part = "Annexure-%d" % annex_n
-                add(part, None, 1, m.group(2) or "", text.split(m.group(1))[0] + m.group(1), p["number"])
+                add(part, None, 1, m.group(2) or text, text.split(m.group(1))[0] + m.group(1), p["number"])
                 doc.headings.append(text)
                 continue
             m = RE_APPENDIX.match(text)
