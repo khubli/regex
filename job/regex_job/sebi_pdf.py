@@ -63,6 +63,20 @@ def _marks(sup):
     return out
 
 
+def _is_grid(table) -> bool:
+    """A real table, not a box drawn around prose.
+
+    The master circular draws shaded or bordered boxes around running paragraphs, which a
+    table finder reads as tables of one cell per row (spike 6). A real table has rows with
+    text in two or more cells.
+    """
+    rows = [[c for c in r if c and c.strip()] for r in table.extract()]
+    rows = [r for r in rows if r]
+    if not rows:
+        return False
+    return sum(len(r) >= 2 for r in rows) / len(rows) >= 0.3
+
+
 def _read_pages(pdf):
     sizes = collections.Counter()
     for page in pdf.pages:
@@ -74,7 +88,7 @@ def _read_pages(pdf):
     body_size = sizes.most_common(1)[0][0]
     pages = []
     for number, page in enumerate(pdf.pages, 1):
-        tables = page.find_tables()
+        tables = [t for t in page.find_tables() if _is_grid(t)]
         boxes = [t.bbox for t in tables]
         sup = [c for c in page.chars if re.match(r"^[0-9*#†‡]$", c["text"]) and c["size"] < body_size * 0.75
                and not any(_in(c, b) for b in boxes) and _is_raised(c, page.chars)]
