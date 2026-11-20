@@ -91,3 +91,29 @@ def pdf_text(path) -> str:
 
 def today_in_india() -> str:
     return (datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)).date().isoformat()
+
+
+RE_SEBI_NUMBER = re.compile(r"\b((?:SEBI|HSB)/HO/[A-Za-z0-9\-]+(?:/[A-Za-z0-9\-]+){2,})")
+RE_LONG_DATE = re.compile(r"\b([A-Z][a-z]+ \d{1,2}, \d{4})\b")
+
+
+def sebi_circular(text: str) -> dict:
+    """A SEBI circular's number and issue date, from the first lines of its PDF text.
+
+    The number is printed at the top (SEBI/HO/MIRSD/MIRSD-PoD/P/CIR/2026/123), with the
+    date on the same line or the next. HSB is the invented regulator of the samples.
+    """
+    head = [ln.strip() for ln in text.splitlines() if ln.strip()][:15]
+    for n, ln in enumerate(head):
+        m = RE_SEBI_NUMBER.search(ln)
+        if m:
+            rest = " ".join([ln[m.end():]] + head[n + 1:n + 3])
+            d = RE_LONG_DATE.search(rest)
+            issued = None
+            if d:
+                try:
+                    issued = datetime.datetime.strptime(d.group(1), "%B %d, %Y").date().isoformat()
+                except ValueError:
+                    issued = None
+            return {"number": m.group(1).rstrip("/"), "issued": issued}
+    return {"number": None, "issued": None}
