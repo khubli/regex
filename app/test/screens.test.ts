@@ -50,7 +50,7 @@ test("product page: rules in force grouped by topic, each linked to its paragrap
   assert.doesNotMatch(insert, /class="text"/, "an insert that is not in force yet is only announced");
   assert.match(insert, /Added on 1 Sep 2031/);
   const history = section(body, "Change history");
-  assert.equal((history.match(/href="\/changes\//g) ?? []).length, 3);
+  assert.equal((history.match(/href="\/changes\//g) ?? []).length, 4);   // three applied amendments and the AI-drafted one awaiting its version
   assert.doesNotMatch(history, /tidepay/);
 });
 
@@ -125,4 +125,27 @@ test("unknown pages are 404s", async () => {
   for (const path of ["/products/loans", "/changes/nope", "/paragraphs/99999", "/paragraphs/x", "/elsewhere"])
     assert.equal((await get(path)).status, 404, path);
   assert.equal((await handle(new Request("https://regex.test/", { method: "POST" }), db, TODAY)).status, 405);
+});
+
+test("an AI-drafted amendment says so, lists the paragraphs awaiting the regulator's version, and links a correction", async () => {
+  const res = await handle(new Request("https://regex.test/changes/meridia-jars-fourth-amendment-2031"), db, TODAY,
+    "https://example.invalid/report?title=Correction:+{slug}");
+  const body = await res.text();
+  assert.equal(res.status, 200);
+  assert.match(body, /AI-drafted entry/);
+  assert.match(body, /class="provenance ai"[^]*?AI-drafted\.<\/strong>[^]*?fake-1, prompt draft-entry-v1/);
+  assert.match(body, /href="https:\/\/example.invalid\/report\?title=Correction:\+meridia-jars-fourth-amendment-2031"/);
+  const amends = section(body, "Amends");
+  assert.match(amends, /<a class="cite" href="\/paragraphs\/\d+">4\(2\)<\/a> substitute, by clause 2, from 1 Oct 2031/);
+  assert.match(amends, /5\(4\)<\/a> substitute, footnote only, by clause 3/);
+  assert.match(amends, /updated text is not published yet/);
+  assert.doesNotMatch(body, /<h2>Old and new text/);
+  assert.match(section(body, "What changed"), /<a class="cite" href="\/paragraphs\/\d+">4\(2\)<\/a>/);
+});
+
+test("without a corrections address no correction link is shown", async () => {
+  const { body } = await get("/changes/meridia-jars-fourth-amendment-2031");
+  assert.doesNotMatch(body, /Report a correction/);
+  const hand = await handle(new Request("https://regex.test/changes/tidepay-oc-12"), db, TODAY, "https://example.invalid/r/{slug}");
+  assert.match(await hand.text(), /Hand-written entry\. <a href="https:\/\/example.invalid\/r\/tidepay-oc-12"/);
 });

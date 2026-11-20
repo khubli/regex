@@ -1,0 +1,276 @@
+"""The nightly reader's parts, against invented listings and circulars in samples/listings.
+
+Cases: an index with date rows, a row with no PDF and a title with an entity; a list with a
+restricted item, a repeat, a title with no financial year and an item that is not a circular;
+list shapes that must fail; the polite fetcher's one retry and its refusal of 4xx and block
+pages; a notification page read into lines; JSON pulled out of a wrapped reply and a reply
+that fails the schema; a draft checked against the baseline's paragraph ids; a draft written
+as TOML and read back; an AI-drafted amendment entered with awaiting paragraphs, then applied
+when the published version arrives.
+"""
+import copy
+import io
+import json
+import pathlib
+import sqlite3
+import tempfile
+import unittest
+import urllib.error
+
+from regex_job import amend, draft, entry, llm, load, rbi_html, reader, sources
+from tests.util import ENTRIES, SAMPLES, SCHEMAS, rbi_versions
+
+LISTINGS = SAMPLES / "listings"
+
+
+class ListTest(unittest.TestCase):
+    def test_rbi_index(self):
+        items = sources.parse_rbi_index((LISTINGS / "meridia-index.html").read_bytes())
+        self.assertEqual([(i.key, i.listed) for i in items],
+                         [("rbi:9102", "2031-08-14"), ("rbi:9101", "2031-08-12"), ("rbi:9100", "2031-08-12")])
+        self.assertTrue(items[0].title.startswith("Lantern Banks (Interest on Savings Jars) Fourth"))
+        self.assertEqual(items[2].title, "Savings Jars for Lantern Keepers – Opening Hours")
+        self.assertEqual(items[0].extra["pdf"], "https://docs.example.invalid/notification/PDFs/X1.PDF")
+        self.assertIsNone(items[2].extra["pdf"])
+        self.assertIn("NotificationUser.aspx?Id=9102", items[0].doc_url)
+
+    def test_rbi_index_that_changed_shape_fails(self):
+        with self.assertRaises(sources.SourceError):
+            sources.parse_rbi_index("<html><body><p>We have moved.</p></body></html>")
+
+    def test_npci_list(self):
+        items, total = sources.parse_npci_list((LISTINGS / "tidepay-list.json").read_bytes())
+        self.assertEqual(total, 5)
+        by_id = {i.extra["list_id"]: i for i in items}
+        self.assertIsNone(by_id[800].doc_url)                     # restricted: listed without a document
+        self.assertTrue(by_id[801].doc_url.endswith("/uploads/HPC_OC_14_Refund_timelines_a1b2c3.pdf"))
+        self.assertEqual(by_id[801].key, by_id[798].key)          # the same circular listed twice
+        self.assertEqual(len(sources.dedupe(items)), 4)
+        self.assertIsNone(by_id[797].number)                      # not an operating circular
+
+    def test_npci_numbers(self):
+        cases = {("UPI | OC No. 186A | FY 2026-27 | x", None): "NPCI/UPI/OC-186A/2026-27",
+                 ("UPI OC-229A_ ISD GSTIN", "FY 26-27"): "NPCI/UPI/OC-229A/2026-27",
+                 ("UPI | OC 141 E | FY 26-27 | P", None): "NPCI/UPI/OC-141E/2026-27",
+                 ("UPI |OC-128A | FY26-27  Add", None): "NPCI/UPI/OC-128A/2026-27",
+                 ("UPI | OC No. 233 | FY 2026–27 | I", None): "NPCI/UPI/OC-233/2026-27",
+                 ("UPI | OC No. 230 A | FY 2025-26 | A", None): "NPCI/UPI/OC-230A/2025-26",
+                 ("UPI | OC 241 | FY 26-27 | Revision", None): "NPCI/UPI/OC-241/2026-27",
+                 ("UPI Consolidated Circular", "FY 26-27"): None}
+        for (title, label), want in cases.items():
+            self.assertEqual(sources.npci_number(title, label), want, title)
+
+    def test_npci_list_that_changed_shape_fails(self):
+        for body in (b"<html>Access Denied</html>", b'{"status":200,"data":{"files":[]}}',
+                     b'{"status":200,"data":{"totalCount":1,"files":[{"id":1}]}}',
+                     b'{"status":200,"data":{"totalCount":1,"files":[{"id":1,"fileName":"x","media":"not json"}]}}'):
+            with self.assertRaises(sources.SourceError):
+                sources.parse_npci_list(body)
+
+
+class FakeResponse(io.BytesIO):
+    def __init__(self, body, status=200):
+        super().__init__(body)
+        self.status = status
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def opener(answers):
+    calls = []
+
+    def open_(req, timeout):
+        calls.append(req)
+        a = answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        status, body = a
+        if status != 200:
+            raise urllib.error.HTTPError(req.full_url, status, "x", {}, io.BytesIO(body))
+        return FakeResponse(body)
+    return open_, calls
+
+
+class FetcherTest(unittest.TestCase):
+    def fetcher(self, answers):
+        open_, calls = opener(answers)
+        slept = []
+        f = sources.Fetcher(delay=5, opener=open_, sleep=slept.append, log=lambda line: None)
+        return f, calls, slept
+
+    def test_one_retry_after_a_fixed_delay_only_when_asked(self):
+        f, calls, slept = self.fetcher([(503, b"busy"), (200, b"{}")])
+        self.assertEqual(f.get("https://x.invalid/a", retry_once_after=65), b"{}")
+        self.assertIn(65, slept)
+        f, calls, slept = self.fetcher([(503, b"busy")])
+        with self.assertRaises(sources.FetchError):
+            f.get("https://x.invalid/a")
+        self.assertEqual(len(calls), 1)
+
+    def test_a_second_failure_or_a_4xx_fails(self):
+        f, calls, _ = self.fetcher([TimeoutError(), TimeoutError()])
+        with self.assertRaises(sources.FetchError):
+            f.get("https://x.invalid/a", retry_once_after=65)
+        self.assertEqual(len(calls), 2)
+        f, calls, _ = self.fetcher([(403, b"no")])
+        with self.assertRaises(sources.FetchError):
+            f.get("https://x.invalid/a", retry_once_after=65)
+        self.assertEqual(len(calls), 1)                # a 4xx is never retried
+
+    def test_block_page_is_refused_and_user_agent_is_honest(self):
+        f, calls, _ = self.fetcher([(200, b"<html><title>Access Denied</title></html>")])
+        with self.assertRaises(sources.FetchError):
+            f.get("https://x.invalid/a")
+        self.assertIn("regex", calls[0].get_header("User-agent"))
+
+
+class ReaderTest(unittest.TestCase):
+    def test_notification_page(self):
+        n = reader.rbi_notification((LISTINGS / "meridia-notification.html").read_bytes())
+        self.assertEqual(n["number"], "CBM/2031-32/91")
+        self.assertEqual(n["issued"], "2031-08-14")
+        self.assertTrue(n["title"].startswith("Lantern Banks"))
+        lines = n["text"].splitlines()
+        self.assertIn("[footnote] [^1] The website must show the rate in the first screen.", lines)
+        self.assertIn("(ii) Banks shall comply by October 1, 2031.", lines)
+        self.assertIn("| Small | 3% |", lines)
+        self.assertNotIn("menu", n["text"])
+
+    def test_pdf_with_too_little_text_counts_as_a_scan(self):
+        from tests.util import npci_sample
+        self.assertGreater(len(reader.pdf_text(npci_sample())), 1000)
+
+
+ANSWER = {
+    "relevance": "amends_baseline", "relevance_reason": "amends paragraph 4(2) of the Directions",
+    "circular": {"number": "CBM/2031-32/91", "title": "Lantern Banks (Interest on Savings Jars) Fourth Amendment Directions, 2031",
+                 "issued": "2031-08-14", "type": "amendment", "restricted": False},
+    "entry": {"title": "Jar rates shown on the first screen", "what_changed": "The jar rate must be on the first screen of the website (4(2), replaced).",
+              "system_impact": "The rate page moves to the landing screen.", "who_must_act": ["Lantern Banks"],
+              "products": [{"product": "term deposits", "topic": "Disclosures"}],
+              "timeline": {"draft": None, "comments_until": None, "effective": "2031-10-01", "comply_by": "2031-10-01", "expires": None},
+              "paragraphs": [{"id": "4(2)", "operation": "substitute", "scope": "paragraph", "clause": "2", "effective": None}],
+              "links": [{"kind": "refers to", "number": "CBM/2031-32/77"}]},
+}
+ITEM = {"source": "rbi", "key": "rbi:9102", "title": "Lantern Banks ... Fourth Amendment", "url": "https://example.invalid/9102",
+        "listed": "2031-08-14"}
+
+
+class LLMTest(unittest.TestCase):
+    def test_json_is_pulled_out_of_a_wrapped_reply(self):
+        self.assertEqual(llm.extract_json('Here it is:\n```json\n{"a": {"b": 1}}\n```'), {"a": {"b": 1}})
+        with self.assertRaises(llm.LLMError):
+            llm.extract_json("no json here {")
+
+    def test_a_reply_that_fails_the_schema_is_asked_for_once_more(self):
+        p = llm.Fake([{"relevance": "maybe"}, ANSWER])
+        self.assertEqual(p.complete("x", draft.SCHEMA)["relevance"], "amends_baseline")
+        self.assertIn("not valid", p.calls[1][0])
+        p = llm.Fake([{"relevance": "maybe"}, {"relevance": "still"}])
+        with self.assertRaises(llm.LLMError):
+            p.complete("x", draft.SCHEMA)
+
+    def test_provider_is_a_setting(self):
+        self.assertIsInstance(llm.from_env({"REGEX_LLM_PROVIDER": "anthropic"}), llm.Anthropic)
+        self.assertEqual(llm.from_env({}).name, "claude_cli")
+        with self.assertRaises(llm.LLMError):
+            llm.from_env({"REGEX_LLM_PROVIDER": "openrouter"})       # needs a model
+        with self.assertRaises(llm.LLMError):
+            llm.from_env({"REGEX_LLM_PROVIDER": "nope"})
+
+
+def context():
+    doc = rbi_html.parse(list(rbi_versions().values())[2])
+    return {"baselines": {"rbi": {"number": doc.number, "title": doc.title, "ids": [u.id for u in doc.units]}},
+            "topics": ["interest rates", "disclosures"]}
+
+
+class DraftTest(unittest.TestCase):
+    def test_draft_is_checked_and_shaped_as_an_entry(self):
+        p = llm.Fake([ANSWER])
+        out = draft.draft(p, ITEM, "the circular text", context())
+        self.assertEqual(out["decision"], "drafted")
+        self.assertEqual(out["flags"], [])
+        e = out["entry"]
+        self.assertEqual(e["slug"], "cbm-2031-32-91")
+        self.assertEqual(e["awaiting"], [{"id": "4(2)", "operation": "substitute", "scope": "paragraph", "clause": "2"}])
+        self.assertEqual(e["review_state"], "ai_drafted")
+        self.assertEqual((e["provider"], e["model"], e["prompt_version"]), ("fake", "fake-1", draft.PROMPT_VERSION))
+        self.assertEqual(e["who_must_act"], ["lantern banks"])
+        self.assertEqual(e["products"], [{"product": "term deposits", "topic": "disclosures"}])
+        prompt = p.calls[0][0]
+        self.assertIn("5(2)(ii)", prompt)                 # the baseline's ids are given
+        self.assertIn("the circular text", prompt)
+
+    def test_unknown_paragraphs_are_refused(self):
+        bad = copy.deepcopy(ANSWER)
+        bad["entry"]["paragraphs"][0]["id"] = "44(9)"
+        with self.assertRaises(draft.DraftError):
+            draft.check(bad, ITEM, context())
+        bad["entry"]["paragraphs"][0].update(id="4(9)(ii)", operation="insert")     # parent 4(9) does not exist
+        with self.assertRaises(draft.DraftError):
+            draft.check(bad, ITEM, context())
+        ok = copy.deepcopy(ANSWER)
+        ok["entry"]["paragraphs"][0].update(id="4(9)", operation="insert")          # parent 4 does
+        out = draft.check(ok, ITEM, context())
+        self.assertEqual(out["flags"], ["what_changed does not cite 4(9)"])
+
+    def test_not_relevant_and_restricted(self):
+        out = draft.check(dict(ANSWER, relevance="not_relevant", entry=None), ITEM, context())
+        self.assertEqual((out["decision"], out["entry"]), ("not relevant", None))
+        r = copy.deepcopy(ANSWER)
+        r["circular"]["restricted"] = True
+        out = draft.check(r, dict(ITEM, source="rbi"), context())
+        self.assertEqual(out["decision"], "listed only")
+        self.assertEqual(out["entry"]["circular"]["access"], "restricted")
+
+    def test_toml_round_trip(self):
+        out = draft.draft(llm.Fake([ANSWER]), ITEM, "text", context())
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "e.toml"
+            path.write_text(draft.to_toml(out["entry"], header=["AI-drafted"]), encoding="utf-8")
+            e = entry.read(path)
+        self.assertEqual(e["awaiting"][0]["effective"], "2031-10-01")
+        self.assertEqual(e["paragraphs"], [])
+        self.assertEqual(e["review_state"], "ai_drafted")
+        self.assertEqual(e["links"][0]["doc"]["number"], "CBM/2031-32/77")
+        self.assertEqual(e["timeline"]["comply_by"], "2031-10-01")
+
+
+class AwaitingTest(unittest.TestCase):
+    """An AI-drafted amendment is entered at issue; its paragraphs apply when the version arrives."""
+
+    def test_awaiting_then_applied(self):
+        versions = rbi_versions()
+        labels = list(versions)
+        with tempfile.TemporaryDirectory() as d:
+            db = pathlib.Path(d) / "regex.sqlite"
+            load.write(db, rbi_html.parse(versions[labels[0]]), schema_sql=SCHEMAS)
+            first, third, second = (entry.read(ENTRIES / ("meridia-jars-%s-2031.toml" % n))
+                                    for n in ("amendment", "third-amendment", "second-amendment"))
+            amend.run(db, [first], rbi_html.parse(versions[labels[1]]))
+            amend.run(db, [third], rbi_html.parse(versions[labels[2]]))
+            early = dict(second, awaiting=second["paragraphs"], paragraphs=[], review_state="ai_drafted",
+                         provider="fake", model="fake-1", prompt_version="draft-entry-v1")
+            amend.run(db, [early])
+            con = sqlite3.connect(db)
+            q = lambda sql: con.execute(sql).fetchall()
+            self.assertEqual(q("SELECT para_id, operation FROM change_awaiting ORDER BY para_id"),
+                             [("4(2)", "substitute"), ("5(2)(iii)", "insert")])
+            self.assertEqual(q("SELECT review_state, provider, model, prompt_version FROM change WHERE slug = '%s'" % second["slug"]),
+                             [("ai_drafted", "fake", "fake-1", "draft-entry-v1")])
+            con.close()
+            promoted = dict(early, paragraphs=early["awaiting"], awaiting=[])
+            out = amend.run(db, [promoted], rbi_html.parse(versions[labels[3]]))
+            self.assertEqual(out["paragraphs"], ["4(2)", "5(2)(iii)"])
+            con = sqlite3.connect(db)
+            self.assertEqual(con.execute("SELECT count(*) FROM change_awaiting").fetchone(), (0,))
+            con.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

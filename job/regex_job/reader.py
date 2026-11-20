@@ -1,0 +1,93 @@
+"""Read one newly listed circular: get its number, date and text, ready for drafting.
+
+    RBI   a notification page (HTML). The body cell is turned into plain lines: footnote
+          markers become [^n], ordered lists get their position numbers, table rows become
+          | cell | cell |. The circular number and date are read from the lines above the
+          body, as the Master Direction parser does.
+    NPCI  a circular PDF. The text layer is read with pdfplumber. Recent NPCI circulars are
+          scanned images with no text layer; then text is empty and the drafting step gives
+          the model the PDF itself to read.
+
+Nothing here is written anywhere; the caller stores the original first.
+"""
+import datetime
+import re
+
+import bs4
+
+from .checks import ROMAN
+from .normalise import squash
+from .rbi_html import RE_NUMBER, _date
+
+MIN_TEXT = 400          # fewer characters than this from a PDF means it is a scan
+
+
+def _lines_from_html(body) -> list[str]:
+    """The body cell's direct children as plain lines (the page is a flat run, as spike 4 found)."""
+    lines = []
+    for el in body.children:
+        name = getattr(el, "name", None)
+        if name is None:
+            if squash(str(el)):
+                lines.append(squash(str(el)))
+            continue
+        copy = bs4.BeautifulSoup(str(el), "lxml").find(name)
+        for s in copy.find_all("sup"):
+            s.replace_with("[^%s]" % squash(s.get_text()))
+        if name in ("ol", "ul"):
+            kind = el.get("type", "1")
+            for i, li in enumerate(copy.find_all("li", recursive=False)):
+                mark = ROMAN[i] if kind == "i" and i < len(ROMAN) else chr(97 + i) if kind == "a" else str(i + 1)
+                lines.append(("(%s) " % mark if name == "ol" else "- ") + squash(li.get_text(" ")))
+        elif name == "table":
+            for tr in copy.find_all("tr"):
+                cells = [squash(c.get_text(" ")) for c in tr.find_all(["td", "th"])]
+                if any(cells):
+                    lines.append("| " + " | ".join(cells) + " |")
+        else:
+            t = squash(copy.get_text(" "))
+            if t:
+                lines.append(("[footnote] " if "footnote" in (el.get("class") or []) else "") + t)
+    return lines
+
+
+def rbi_notification(page: bytes | str) -> dict:
+    """number, issued, title and text of an RBI notification page."""
+    soup = bs4.BeautifulSoup(page, "lxml")
+    for s in soup(["script", "style", "noscript"]):
+        s.decompose()
+    cells = soup.find_all("td")
+    body = max(cells, key=lambda t: len(t.find_all("p", recursive=False)), default=None) if cells else None
+    if body is None or len(body.find_all("p", recursive=False)) < 3:
+        raise ValueError("no notification body found on the page")
+    lines = _lines_from_html(body)
+    number = issued = title = None
+    for line in lines[:15]:
+        if number is None and RE_NUMBER.search(line):
+            number = RE_NUMBER.search(line).group(0)
+        if issued is None and _date(line):
+            issued = _date(line)
+    head = body.find("p", class_="head")
+    if head:
+        title = squash(head.get_text(" "))
+    text = "\n".join(lines)
+    if len(text) < 200:
+        raise ValueError("notification body is too short to be the real page")
+    return {"number": number, "issued": issued, "title": title, "text": text}
+
+
+def pdf_text(path) -> str:
+    """The PDF's text layer, page by page; empty or nearly empty for a scan."""
+    import pdfplumber
+    out = []
+    with pdfplumber.open(path) as pdf:
+        for i, page in enumerate(pdf.pages, 1):
+            t = page.extract_text() or ""
+            if t.strip():
+                out.append("[page %d]\n%s" % (i, t.strip()))
+    text = "\n\n".join(out)
+    return text if len(re.sub(r"\s", "", text)) >= MIN_TEXT else ""
+
+
+def today_in_india() -> str:
+    return (datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)).date().isoformat()

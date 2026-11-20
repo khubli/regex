@@ -1,5 +1,7 @@
 beautifulsoup4
 lxml
 pdfplumber
+# checks every LLM reply against its schema
+jsonschema
 # builds the invented PDF sample; needed by the tests
 reportlab

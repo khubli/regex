@@ -1,6 +1,6 @@
 # Regex - MVP PRD
 
-Last updated 15 Nov 2026. Living version: https://claude.ai/artifact/4f53EFLSSQMgbXaKx2N5hc
+Last updated 20 Nov 2026. Living version: https://claude.ai/artifact/4f53EFLSSQMgbXaKx2N5hc
 
 The MVP shows a developer or architect what changed in RBI deposit rules and NPCI UPI rules, by when it must be live, and what it means for their system.
 
@@ -89,8 +89,8 @@ For RBI, an entry is provisional until RBI publishes its own updated version of 
 1. Load the two baselines by paragraph and check the parse by eye. The RBI baseline is loaded from RBI's as-issued version.
 2. Enter the amendments since each baseline as entries, to prove the data model. For RBI, the paragraph changes come from diffing RBI's published versions; the entry text is hand-written. For NPCI, hand-enter: no amendment to the Consolidated Circular exists yet, so these are standalone circulars. The engine side is built (`regex_job.amend`, `schema/0002_changes.sql`).
 3. Build the three screens over that data. Built in `app/` (see the technical design, "Screens"), against the invented samples; the product page groups rules by a hand-written topic map per baseline.
-4. Automate fetch, parse and link for new circulars.
-5. Add AI drafting of entries, with the AI-drafted label and correction link.
+4. Automate fetch, parse and link for new circulars. Built 20 Nov 2026: the nightly reader in `regex-data`, with the engine's `sources`, `reader` and `draft` modules (technical design, "The nightly reader"). An RBI amendment's paragraphs are applied when RBI publishes its updated version; extracting provisional text at issue is not built.
+5. Add AI drafting of entries, with the AI-drafted label and correction link. Built with step 4; drafting needs the LLM token in `regex-data`.
 6. After the MVP: ask bar and MCP server, then the digest, then SEBI.
 
 ## Decisions

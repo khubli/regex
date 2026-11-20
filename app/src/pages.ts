@@ -75,9 +75,10 @@ export async function product(db: Q.Db, ctx: Ctx, slug: string): Promise<string 
 export async function change(db: Q.Db, ctx: Ctx, slug: string): Promise<string | null> {
   const c = await Q.change(db, slug);
   if (!c) return null;
-  const [tags, roles, paras, links] = await Promise.all([Q.tags(db), Q.roles(db), Q.changedParagraphs(db, c.id), Q.links(db, c.document_id)]);
+  const [tags, roles, paras, links, awaiting] = await Promise.all([Q.tags(db), Q.roles(db), Q.changedParagraphs(db, c.id),
+    Q.links(db, c.document_id), Q.awaiting(db, c.id)]);
   return V.changePage(ctx, { c, status: status(c, ctx.on), tags: tags.filter((t) => t.change_id === c.id),
-    roles: roles.filter((r) => r.change_id === c.id).map((r) => r.role), paras, links });
+    roles: roles.filter((r) => r.change_id === c.id).map((r) => r.role), paras, links, awaiting });
 }
 
 export async function paragraph(db: Q.Db, ctx: Ctx, id: number): Promise<string | null> {

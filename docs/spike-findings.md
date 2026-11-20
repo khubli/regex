@@ -181,3 +181,13 @@ So: about 97% of units (everything without a table, less the one footnote case) 
 6. Sections that are plain paragraphs with no clause numbers are single units. An amendment that changes one sentence in them will show as a change to the whole section.
 
 Not answered: how NPCI words an amendment to the Consolidated Circular (none has been issued against it yet; the operating circulars issued after it, read in build step 2, cite only earlier operating circulars, never its clauses); whether a later version renumbers clauses; how operating circulars issued as standalone PDFs are laid out. This is one document.
+
+## Spike 5: the listings, for the nightly reader
+
+Run on 2026-11-20 from GitHub-hosted runners, a dozen requests in all, five or more seconds apart.
+
+- **RBI notifications index**: 200 every time, about 120 KB, 13 notifications covering the last four weeks. One table: a header row with the date, then a row per notification with a link to its page by `Id` and a link to its PDF. No circular numbers on the index. The RSS feed lists the last ten with the same links and dates.
+- **RBI Master Direction page**: carries "Updated as on" with the date of the version it shows, and a link to the previous versions. Reading it nightly is enough to see a new version.
+- **NPCI list**: the JSON endpoint takes `size`, so one request returns the whole year (29 items for 2026). Each item has an id, a title, a year label and `media`, a JSON string holding the file path, or null for a circular listed without a document. Titles write the number in at least six ways (`OC 242`, `OC No. 186A`, `OC 141 E`, `OC-229A_`, with or without a financial year, which then comes from the year label). One circular was listed twice under two ids, and non-circular items (a portal notice, the Consolidated Circular itself) are mixed in.
+- **NPCI refused a user agent**: the first run's agent string got 403 "Access Denied" from NPCI's edge in under a second, for every request. The spike 1 agent and a plainer new one both got 200 minutes later. Which part of the string it disliked is not known; the reader uses the plainer one, and a 403 fails the run without a retry.
+- Effect: the reader lists from these two sources as above, checks their shape every night, and keys RBI on `Id` and NPCI on number plus file path.

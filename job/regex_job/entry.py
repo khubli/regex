@@ -38,6 +38,15 @@
     clause = "2(i)"                   # the clause of the amendment
     effective = 2031-09-01            # optional: overrides the timeline's date for this paragraph
 
+    [[awaiting]]                      # paragraphs named before the regulator's updated version exists:
+    id = "4(3)"                       # same fields as [[paragraphs]]; applied when that version is
+    operation = "insert"              # given, by turning [[awaiting]] into [[paragraphs]]
+
+    review_state = "ai_drafted"       # top level, optional: hand_written (default) | ai_drafted | corrected
+    provider = "claude_cli"           # top level, for AI-drafted entries: who drafted it
+    model = "sonnet"
+    prompt_version = "draft-entry-v1"
+
     [[links]]
     kind = "refers to"                # amends | addendum to | refers to | parallel of
     source = "rbi"
@@ -56,6 +65,7 @@ OPERATIONS = ("substitute", "insert", "delete")
 SCOPES = ("paragraph", "footnote", "phrase")
 DOC_TYPES = ("baseline", "amendment", "standalone", "draft")
 LINK_KINDS = ("amends", "addendum to", "refers to", "parallel of")
+REVIEW_STATES = ("hand_written", "ai_drafted", "corrected")
 DATES = ("draft", "comments_until", "issued", "effective", "comply_by", "expires")
 
 
@@ -107,6 +117,12 @@ def check(raw: dict) -> dict:
     e["what_changed"] = (raw.get("what_changed") or "").strip()
     e["system_impact"] = (raw.get("system_impact") or "").strip() or None
     e["review_state"] = raw.get("review_state", "hand_written")
+    if e["review_state"] not in REVIEW_STATES:
+        raise EntryError("review_state must be one of %s" % ", ".join(REVIEW_STATES))
+    for k in ("provider", "model", "prompt_version"):
+        e[k] = raw.get(k)
+    if e["review_state"] == "ai_drafted" and not (e["provider"] and e["model"] and e["prompt_version"]):
+        raise EntryError("an AI-drafted entry needs provider, model and prompt_version")
     e["who_must_act"] = list(raw.get("who_must_act", []))
     e["products"] = [{"product": p["product"], "topic": p.get("topic")} for p in raw.get("products", [])]
     e["baseline"] = (raw.get("amends") or {}).get("baseline")
@@ -119,22 +135,15 @@ def check(raw: dict) -> dict:
     e["timeline"]["issued"] = e["timeline"]["issued"] or e["circular"]["issued"]
     e["depends_on"] = _doc(raw["depends_on"], "depends_on") if raw.get("depends_on") else None
 
-    e["paragraphs"] = []
-    for p in raw.get("paragraphs", []):
-        where = "paragraph %s" % p.get("id")
-        if not p.get("id") or p.get("operation") not in OPERATIONS:
-            raise EntryError("%s needs an id and an operation (%s)" % (where, ", ".join(OPERATIONS)))
-        if p.get("scope") is not None and p["scope"] not in SCOPES:
-            raise EntryError("%s: scope must be one of %s" % (where, ", ".join(SCOPES)))
-        effective = _iso(p.get("effective"), where + ".effective") or e["timeline"]["effective"]
-        if not effective:
-            raise EntryError("%s has no effective date, and the timeline gives none" % where)
-        e["paragraphs"].append({"id": p["id"], "operation": p["operation"], "scope": p.get("scope"),
-                                "clause": p.get("clause"), "effective": effective})
-    if len({p["id"] for p in e["paragraphs"]}) != len(e["paragraphs"]):
+    e["paragraphs"] = _paragraphs(raw.get("paragraphs", []), e["timeline"])
+    e["awaiting"] = _paragraphs(raw.get("awaiting", []), e["timeline"])
+    ids = [p["id"] for p in e["paragraphs"] + e["awaiting"]]
+    if len(set(ids)) != len(ids):
         raise EntryError("a paragraph is named twice")
-    if e["paragraphs"] and not e["baseline"]:
+    if ids and not e["baseline"]:
         raise EntryError("paragraphs are named but [amends] gives no baseline")
+    if restricted and e["awaiting"]:
+        raise EntryError("a restricted circular is listed without content")
 
     e["links"] = []
     for link in raw.get("links", []):
@@ -147,6 +156,22 @@ def check(raw: dict) -> dict:
             raise EntryError("moves_expiry needs change and expires")
         e["moves_expiry"].append({"change": m["change"], "expires": _iso(m["expires"], "moves_expiry.expires")})
     return e
+
+
+def _paragraphs(items, timeline) -> list:
+    out = []
+    for p in items:
+        where = "paragraph %s" % p.get("id")
+        if not p.get("id") or p.get("operation") not in OPERATIONS:
+            raise EntryError("%s needs an id and an operation (%s)" % (where, ", ".join(OPERATIONS)))
+        if p.get("scope") is not None and p["scope"] not in SCOPES:
+            raise EntryError("%s: scope must be one of %s" % (where, ", ".join(SCOPES)))
+        effective = _iso(p.get("effective"), where + ".effective") or timeline["effective"]
+        if not effective:
+            raise EntryError("%s has no effective date, and the timeline gives none" % where)
+        out.append({"id": p["id"], "operation": p["operation"], "scope": p.get("scope"),
+                    "clause": p.get("clause"), "effective": effective})
+    return out
 
 
 def read(path) -> dict:
