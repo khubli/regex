@@ -42,7 +42,8 @@ RE_APPENDIX = re.compile(r"^(APPENDIX|Appendix)\b\s*[-–:]?\s*(.*)$")
 RE_TOC = re.compile(r"^(TABLE OF CONTENTS|CONTENTS|INDEX)$", re.I)
 RE_TOC_SECTION = re.compile(r"^(\d{1,3})\.\s+\S")
 RE_ITEM = re.compile(r"^(\([a-z]{1,3}\)|[a-z]{1,2}[.)]|\([ivx]+\)|[ivx]+[.)]|[•▪●➢-])\s")
-RE_NUMBER = re.compile(r"\b(SEBI(?:/[A-Za-z0-9\-]+){3,})\b")
+RE_TAIL_ITEM = re.compile(r"^\d{1,3}[.)]\s")
+RE_NUMBER = re.compile(r"\b([A-Z]{2,6}(?:/[A-Za-z0-9\-]+){3,})\b")
 RE_SUBJECT = re.compile(r"^Subject\s*:\s*(.+)$", re.I)
 RE_DATE = re.compile(r"([A-Z][a-z]+ \d{1,2}, \d{4}|\d{1,2}(?:st|nd|rd|th)? [A-Z][a-z]+,? \d{4})")
 RE_NOTE_LEAD = re.compile(r"^(\d{1,3})\s+(\S.*)$")
@@ -273,11 +274,11 @@ def parse(path) -> ParsedDocument:
             if m and "Appendix" not in units and (not toc_sections or section_n >= max(toc_sections)) and len(text) < 120:
                 tail = "appendix"
                 part = "Appendix"
-                add("Appendix", None, 1, text, m.group(1), p["number"])
+                add("Appendix", None, 1, m.group(2) or text, m.group(1), p["number"])
                 doc.headings.append(text)
                 continue
             if tail:
-                if gap or RE_ITEM.match(text) or not cur.text:
+                if gap or RE_ITEM.match(text) or RE_TAIL_ITEM.match(text) or not cur.text:
                     cur.add_line(text)
                 else:
                     cur.text += " " + text

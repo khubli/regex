@@ -1,0 +1,105 @@
+"""SEBI-style master circular parser, against the invented Harbourline sample.
+
+Cases in the sample: a covering letter with roman paragraphs and the number, date and
+subject; a table of contents that repeats the first part heading and wraps titles;
+parts with roman numerals; sections numbered through the document; dotted paragraphs
+to four levels with a trailing dot; lettered and roman items; a wrapped
+cross-reference that looks like a paragraph number; raised footnote markers of one
+and two digits with "Reference:" footnotes; a table inside a paragraph; a section
+with no heading line; annexures with numbered lines; an appendix table; page numbers.
+"""
+import unittest
+
+from regex_job import checks, load, sebi_pdf
+from tests.util import sebi_sample
+
+EXPECTED_IDS = ["PART I", "1", "1.1", "1.2", "2", "2.1", "2.1.1", "2.1.2", "2.1.3", "2.1.3.1", "2.1.3.2",
+                "PART II", "3", "3.1", "3.2", "3.3", "4", "4.1", "4.2", "Annexure-1", "Annexure-2", "Appendix"]
+
+
+class SebiPdfTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = sebi_pdf.parse(sebi_sample())
+
+    def u(self, uid):
+        unit = self.doc.unit(uid)
+        self.assertIsNotNone(unit, uid)
+        return unit
+
+    def test_ids_in_order(self):
+        self.assertEqual([u.id for u in self.doc.units], EXPECTED_IDS)
+
+    def test_checks_pass(self):
+        checks.run(self.doc)
+
+    def test_metadata_from_the_covering_letter(self):
+        self.assertEqual(self.doc.number, "HSB/HO/WBD/WBD-PoD/P/CIR/2031/44")
+        self.assertEqual(self.doc.title, "Master Circular for Wharf Brokers")
+        self.assertEqual(self.doc.issued, "2031-03-03")
+        self.assertIn("I. The Harbourline Securities Board has issued circulars to wharf brokers from time", self.doc.preamble)
+
+    def test_contents_pages_are_not_units(self):
+        self.assertEqual(self.doc.stats["expected_sections"], 4)
+        self.assertIn("table of contents", [e[0] for e in self.doc.excluded])
+        self.assertEqual(self.u("PART I").page, 4)
+
+    def test_parents_and_levels(self):
+        self.assertEqual((self.u("2.1.3.1").parent, self.u("2.1.3.1").level), ("2.1.3", 4))
+        self.assertEqual((self.u("2.1").parent, self.u("2").parent), ("2", None))
+        self.assertEqual(self.u("3.1").heading, "II. DEALINGS WITH CLIENTS")
+
+    def test_wrapped_cross_reference_is_not_a_paragraph(self):
+        self.assertEqual(self.u("2.1.2").text, "Details of its shareholders, as set out in paragraph 2.1.3 below.")
+        self.assertEqual(self.u("2.1.3").text, "A shareholder holding more than 5 per cent shall be named.")
+
+    def test_items_stay_in_their_paragraph(self):
+        self.assertEqual(self.u("1.2").text.split("\n")[1:], ["a. that the applicant is a fit and proper person; and",
+                                                              "b. that no charge sheet is pending against the applicant."])
+        self.assertEqual(len(self.u("3.3").text.split("\n")), 3)
+
+    def test_footnotes_follow_their_markers(self):
+        self.assertEqual([(f.mark, f.text) for f in self.u("2").footnotes],
+                         [("12", "Reference: Circular HSB/WBD/CIR/27/2026 dated July 1, 2026")])
+        self.assertEqual([f.mark for f in self.u("1").footnotes], ["1"])
+        self.assertEqual([f.mark for f in self.u("3.1").footnotes], ["13"])
+        self.assertEqual(self.u("2").text, "Additional information to be submitted at the time of registration")
+        self.assertEqual(self.doc.notes, [])
+
+    def test_table_in_a_paragraph(self):
+        self.assertEqual(self.u("3.2").tables, [[["Client kind", "Settle by"], ["Active", "First Friday of the quarter"],
+                                                 ["Dormant", "Within 30 days"]]])
+        self.assertNotIn("Dormant", self.u("3.2").text)
+
+    def test_section_with_no_heading_line(self):
+        self.assertEqual((self.u("4").marker_source, self.u("4").text), ("implied", ""))
+        self.assertEqual(self.u("4.1").parent, "4")
+
+    def test_annexures_and_appendix(self):
+        self.assertEqual(self.u("Annexure-1").text.split("\n"), ["Form of undertaking",
+                         "1. We undertake to follow the rules of the exchange.",
+                         "2. We undertake to tell the exchange of any change in our directors."])
+        self.assertEqual(self.u("Appendix").text, "List of circulars rescinded")
+        self.assertEqual(len(self.u("Appendix").tables[0]), 3)
+
+    def test_page_numbers_are_removed(self):
+        self.assertTrue(all(not line.strip().isdigit() for u in self.doc.units for line in u.text.split("\n")))
+
+    def test_missing_section_fails_the_checks(self):
+        doc = sebi_pdf.parse(sebi_sample())
+        doc.units = [u for u in doc.units if u.id != "3" and u.parent != "3"]
+        with self.assertRaises(checks.CheckError):
+            checks.run(doc)
+
+    def test_loads_by_paragraph(self):
+        import sqlite3
+        from tests.util import SCHEMAS
+        con = sqlite3.connect(":memory:")
+        self.assertEqual(load.write(con, self.doc, schema_sql=SCHEMAS), "loaded")
+        self.assertEqual(con.execute("SELECT count(*) FROM paragraph").fetchone()[0], len(EXPECTED_IDS))
+        self.assertEqual(load.write(con, self.doc), "unchanged")
+        con.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

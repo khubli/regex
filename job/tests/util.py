@@ -22,6 +22,22 @@ def npci_sample() -> pathlib.Path:
         module.make(_tmp.name)
     return pathlib.Path(_tmp.name) / "tidepay-consolidated-circular.pdf"
 
+_sebi_tmp = None
+
+
+def sebi_sample() -> pathlib.Path:
+    """The invented Harbourline master circular PDF, built once per test run."""
+    global _sebi_tmp
+    if _sebi_tmp is None:
+        _sebi_tmp = tempfile.TemporaryDirectory()
+        atexit.register(_sebi_tmp.cleanup)
+        spec = importlib.util.spec_from_file_location("make_harbourline_pdf", SAMPLES / "make_harbourline_pdf.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.make(_sebi_tmp.name)
+    return pathlib.Path(_sebi_tmp.name) / "harbourline-master-circular.pdf"
+
+
 SCHEMAS = "".join(p.read_text() for p in sorted(SCHEMA.parent.glob("0*.sql")))
 ENTRIES = SAMPLES / "entries"
 
