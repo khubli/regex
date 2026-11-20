@@ -6,7 +6,7 @@ cases: a covering letter with roman paragraphs, a table of contents with page nu
 and wrapped titles, parts with roman numerals, sections numbered through the document,
 dotted paragraphs to four levels printed with a trailing dot, lettered and roman items,
 a wrapped cross-reference that looks like a paragraph number, raised footnote markers of
-two digits with "Reference:" footnotes, a table, a section with no heading line, two
+two digits with "Reference:" footnotes, a table, a section with no heading line, a ruled box round running text, two
 annexures and an appendix table. Lines are placed by hand, so the output is the same
 every run.
 
@@ -90,6 +90,13 @@ class Maker:
             c.line(xx, ys[0], xx, ys[-1])
         self.y = y - LEAD
 
+    def box(self, top):
+        """A ruled box from top down to the current line, round running text, split in two rows."""
+        bottom = self.y + LEAD - 4
+        mid = (top + bottom) / 2
+        self.c.rect(LEFT - 4, bottom, RIGHT - LEFT + 8, mid - bottom)
+        self.c.rect(LEFT - 4, mid, RIGHT - LEFT + 8, top - mid)
+
     def save(self):
         self.new_page()
         self.c.save()
@@ -135,8 +142,10 @@ def build(out):
     m.text("I. REGISTRATION OF WHARF BROKERS", bold=True)
     m.gap()
     m.text("1. Registration of brokers", bold=True, mark="1")
+    top = m.y + LEAD - 2
     m.text("1.1. A wharf exchange shall verify the antecedents of every applicant before it")
     m.text("forwards the application to the Board.")
+    m.box(top)                                      # a box drawn round running text is not a table
     m.text("1.2. The exchange shall check, at the least:")
     m.text("a. that the applicant is a fit and proper person; and", x=LEFT + 30)
     m.text("b. that no charge sheet is pending against the applicant.", x=LEFT + 30)

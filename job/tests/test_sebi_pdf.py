@@ -6,7 +6,7 @@ parts with roman numerals; sections numbered through the document; dotted paragr
 to four levels with a trailing dot; lettered and roman items; a wrapped
 cross-reference that looks like a paragraph number; raised footnote markers of one
 and two digits with "Reference:" footnotes; a table inside a paragraph; a section
-with no heading line; annexures with numbered lines; an appendix table; page numbers.
+with no heading line; a ruled box round running text; annexures with numbered lines; an appendix table; page numbers.
 """
 import unittest
 
@@ -48,6 +48,11 @@ class SebiPdfTest(unittest.TestCase):
         self.assertEqual((self.u("2.1.3.1").parent, self.u("2.1.3.1").level), ("2.1.3", 4))
         self.assertEqual((self.u("2.1").parent, self.u("2").parent), ("2", None))
         self.assertEqual(self.u("3.1").heading, "II. DEALINGS WITH CLIENTS")
+
+    def test_box_round_running_text_is_not_a_table(self):
+        self.assertEqual(self.u("1.1").tables, [])
+        self.assertEqual(self.u("1.1").text, "A wharf exchange shall verify the antecedents of every applicant before it "
+                                             "forwards the application to the Board.")
 
     def test_wrapped_cross_reference_is_not_a_paragraph(self):
         self.assertEqual(self.u("2.1.2").text, "Details of its shareholders, as set out in paragraph 2.1.3 below.")
