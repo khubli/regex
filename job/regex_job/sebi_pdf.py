@@ -133,6 +133,24 @@ def _split_footnotes(pages, body_size):
         p["items"] = [i for i in p["items"] if not i.get("footnote")]
 
 
+def _find_body_start(pages):
+    """The part I heading that the body starts with: the one followed by section 1 and then paragraph 1.1.
+
+    The contents pages repeat the part headings (as text or inside a table), and the covering
+    letter has roman paragraphs of its own, so the first match is not trusted.
+    """
+    lines = [i for p in pages for i in p["items"] if i["kind"] == "line"]
+    for n, i in enumerate(lines):
+        m = RE_PART.match(i["text"])
+        if not (m and m.group(1) == "I"):
+            continue
+        nxt = [x["text"] for x in lines[n + 1:n + 12]]
+        sec = next((k for k, t in enumerate(nxt[:6]) if RE_SECTION.match(t) and RE_SECTION.match(t).group(1) == "1"), None)
+        if sec is not None and any(re.match(r"^1\.1\b", t) for t in nxt[sec + 1:sec + 5]):
+            return id(i)
+    return None
+
+
 def parse(path) -> ParsedDocument:
     with pdfplumber.open(path) as pdf:
         pages, body_size = _read_pages(pdf)
@@ -140,9 +158,11 @@ def parse(path) -> ParsedDocument:
     _, removed = _strip_furniture(pages)
     _split_footnotes(pages, body_size)
 
+    body_start = _find_body_start(pages)
+    if body_start is None:
+        raise ValueError("no start of the body found: no part I heading followed by section 1 and paragraph 1.1")
     in_toc = False
     toc_sections = set()
-    toc_parts = 0
     started = False
     part_n = 0
     part = None
@@ -208,6 +228,11 @@ def parse(path) -> ParsedDocument:
             if item["kind"] == "table":
                 rows = item["rows"]
                 if not started or cur is None:
+                    if in_toc and not started:
+                        for r in rows:
+                            s = re.match(r"^(\d{1,3})\.?$", r[0] if r else "")
+                            if s:
+                                toc_sections.add(int(s.group(1)))
                     doc.excluded.append(["table before the body", "page %d, %d rows" % (p["number"], len(rows))])
                     first_item = False
                     continue
@@ -240,11 +265,8 @@ def parse(path) -> ParsedDocument:
                 if RE_TOC.match(text):
                     in_toc = True
                     continue
-                m = RE_PART.match(text)
-                if m and m.group(1) == "I":
-                    toc_parts += 1
-                    if not in_toc or toc_parts == 2:
-                        started = True
+                if id(item) == body_start:
+                    started = True
                 if not started:
                     if in_toc:
                         s = RE_TOC_SECTION.match(text)

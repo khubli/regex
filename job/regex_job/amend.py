@@ -290,7 +290,7 @@ def main(argv=None) -> int:
     ap.add_argument("--db", required=True, help="SQLite file holding the loaded baselines")
     ap.add_argument("--schema", help="schema SQL to apply first (safe to re-apply)")
     ap.add_argument("--entry", action="append", required=True, help="entry TOML file; repeat for several")
-    ap.add_argument("--source", choices=["rbi", "npci"], help="with --file: which parser reads it")
+    ap.add_argument("--source", choices=["rbi", "npci", "sebi"], help="with --file: which parser reads it")
     ap.add_argument("--file", help="the regulator's newly published version of the baseline")
     ap.add_argument("--version-url")
     ap.add_argument("--dry-run", action="store_true", help="check everything, write nothing")

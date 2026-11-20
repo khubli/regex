@@ -18,13 +18,16 @@ import json
 import pathlib
 import re
 
-PROMPT_VERSION = "draft-entry-v1"
+PROMPT_VERSION = "draft-entry-v2"
 PROMPTS = pathlib.Path(__file__).resolve().parent / "prompts"
-PRODUCTS = ("deposits", "casa", "term deposits", "upi")
+PRODUCTS = ("deposits", "casa", "term deposits", "upi", "stock broking")
 DEFAULT_ROLES = ("commercial banks", "remitter banks", "beneficiary banks", "psp banks", "payee psps",
-                 "acquirer banks", "issuer banks", "upi apps", "payment aggregators", "member banks")
-NUMBER_FORM = {"rbi": "RBI/2026-27/214", "npci": "NPCI/UPI/OC-242/2026-27"}
-REGULATOR = {"rbi": "the Reserve Bank of India (RBI)", "npci": "the National Payments Corporation of India (NPCI)"}
+                 "acquirer banks", "issuer banks", "upi apps", "payment aggregators", "member banks",
+                 "stock brokers", "trading members", "clearing members", "stock exchanges", "clearing corporations",
+                 "depositories", "depository participants")
+NUMBER_FORM = {"rbi": "RBI/2026-27/214", "npci": "NPCI/UPI/OC-242/2026-27", "sebi": "SEBI/HO/MIRSD/MIRSD-PoD/P/CIR/2026/123"}
+REGULATOR = {"rbi": "the Reserve Bank of India (RBI)", "npci": "the National Payments Corporation of India (NPCI)",
+             "sebi": "the Securities and Exchange Board of India (SEBI)"}
 
 _date = {"type": ["string", "null"], "pattern": r"^\d{4}-\d{2}-\d{2}$"}
 _text = {"type": "string", "minLength": 1}
@@ -113,9 +116,11 @@ def build_prompt(item: dict, document_text: str, ctx: dict, *, file_names=()) ->
     if item.get("number"):
         hint += " Its number from the list: %s." % item["number"]
     rbi = ctx.get("baselines", {}).get("rbi", {})
+    sebi = ctx.get("baselines", {}).get("sebi", {})
     fields = {
         "regulator": REGULATOR.get(src, src), "circular_hint": hint,
         "rbi_baseline_title": rbi.get("title", "the RBI deposits baseline"), "rbi_baseline_number": rbi.get("number", ""),
+        "sebi_baseline_title": sebi.get("title", "the SEBI Master Circular for Stock Brokers"), "sebi_baseline_number": sebi.get("number", ""),
         "baseline_title": base.get("title", "none"), "baseline_number": base.get("number", "none"),
         "roles": ", ".join(ctx.get("roles") or DEFAULT_ROLES), "products": ", ".join(PRODUCTS),
         "topics": ", ".join(sorted(ctx.get("topics") or [])) or "any",
