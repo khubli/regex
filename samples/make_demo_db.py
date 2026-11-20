@@ -18,7 +18,8 @@ from tests import util  # noqa: E402
 CHAIN = (("meridia-jars-amendment-2031", "June 01, 2031"),
          ("meridia-jars-third-amendment-2031", "July 20, 2031"),
          ("meridia-jars-second-amendment-2031", "September 01, 2031"))
-STANDALONE = ("tidepay-oc-12", "tidepay-oc-13-restricted")
+# Entered without a version: standalone, restricted, and an amendment whose version is not out yet.
+STANDALONE = ("tidepay-oc-12", "tidepay-oc-13-restricted", "meridia-jars-fourth-amendment-2031")
 
 
 def make(path):

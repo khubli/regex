@@ -1,0 +1,43 @@
+# Invented. An AI-drafted amendment entered at issue: the central bank has not yet published
+# the updated version that carries it, so its paragraphs are awaiting, not applied.
+slug = "meridia-jars-fourth-amendment-2031"
+title = "Jar rates must be on the first screen of the website"
+what_changed = """
+The rate on a savings jar must appear on the first screen of the bank's website, not only somewhere on it (4(2), replaced). \
+The footnote on bulk jars now names the run-off weight table (5(4), footnote replaced).
+"""
+system_impact = """
+The rate widget moves to the landing screen of the website and the app.
+"""
+review_state = "ai_drafted"
+provider = "fake"
+model = "fake-1"
+prompt_version = "draft-entry-v1"
+who_must_act = ["lantern banks"]
+products = [{ product = "term deposits", topic = "disclosures" }]
+
+[circular]
+source = "rbi"
+number = "CBM/2031-32/91"
+title = "Lantern Banks (Interest on Savings Jars) Fourth Amendment Directions, 2031"
+issued = 2031-08-14
+url = "https://example.invalid/cbm/91"
+type = "amendment"
+
+[amends]
+baseline = "CBM/DOR/2031-32/41"
+
+[timeline]
+effective = 2031-10-01
+comply_by = 2031-10-01
+
+[[awaiting]]
+id = "4(2)"
+operation = "substitute"
+clause = "2"
+
+[[awaiting]]
+id = "5(4)"
+operation = "substitute"
+scope = "footnote"
+clause = "3"

@@ -1,6 +1,6 @@
 # Regex - Technical design
 
-Last updated 17 Nov 2026. Living version: https://claude.ai/artifact/Nfehb9sxfmXfE3rYnZmVe5
+Last updated 20 Nov 2026. Living version: https://claude.ai/artifact/Nfehb9sxfmXfE3rYnZmVe5
 
 Regex serves from Cloudflare like the rest of the khub suite: a nightly job on a runner stores each circular by paragraph, applies amendments as versioned edits, and serves change entries from one database. It implements the MVP PRD (`prd.md`).
 
@@ -101,7 +101,7 @@ Paragraph numbers that an entry's "what changed" cites become links, but only th
 
 **Getting data into D1.** The job writes a local SQLite file. `regex_job.export` turns it into one SQL file that deletes every row and inserts it again, parents first, which D1 runs as a batch. The schema files are D1's migrations (`wrangler.toml` points at `schema/`).
 
-Not built yet: the AI-drafted label and correction link (build step 5).
+AI-drafted entries carry a label and a correction link (see "The nightly reader").
 
 ## Deployment and CI
 
@@ -111,7 +111,7 @@ Not built yet: the AI-drafted label and correction link (build step 5).
 - **Deploy** (`regex-data/.github/workflows/deploy.yml`): runs on that dispatch, on pushes to `regex-data` main that change entries, maps or the build, and on demand. It checks out the engine beside `regex-data`, takes the regulator originals the build needs from the private R2 bucket (each checked against a SHA-256 list), rebuilds the SQLite file from them, the entries and the topic maps, applies the schema as D1 migrations, loads the data with `regex_job.export`, deploys the Worker, and checks that an unauthenticated request to the site is refused. It fetches nothing from a regulator. The deployed `wrangler.toml`, the real D1 id and every secret live in `regex-data`.
 - Deploys happen only from CI. The deploy refuses to run while the Access values or the D1 id are unset.
 
-When build step 4 exists, the nightly job writes new originals to R2 and the same deploy runs after it.
+The nightly reader (below) writes new originals to R2, commits what it found to `regex-data` main and then calls the same deploy, since a push made by a workflow cannot start another.
 
 ## Ingestion
 
@@ -119,7 +119,7 @@ Each source gets a small adapter with the same three jobs: list new items, fetch
 
 | | RBI | NPCI |
 | --- | --- | --- |
-| List source | Notifications and Master Directions indexes (HTML) | The JSON endpoint behind the UPI circulars page, queried by year. The page itself is a script-rendered shell with no circulars in its HTML. The list is only roughly newest first, can repeat a circular under two ids and can include items from other products, so the adapter reads the whole year and keys each item on the circular number parsed from its title plus the file path, not on list position or the list's ids |
+| List source | The notifications index (HTML); the Master Direction's own page for new versions. The RSS feed carries the same items but not more | The JSON endpoint behind the UPI circulars page, queried by year. The page itself is a script-rendered shell with no circulars in its HTML. The list is only roughly newest first, can repeat a circular under two ids and can include items from other products, so the adapter reads the whole year and keys each item on the circular number parsed from its title plus the file path, not on list position or the list's ids |
 | Timeout and retry | Default timeout, no retry | 60-second timeout; one retry after a fixed delay of a minute or more on a 5xx or timeout |
 | Format | HTML page per notification and per Master Direction version; HTML is the parse source and the PDF is a backup only | PDF only: text-based, not scanned. Parsed with pdfplumber |
 | Tables, footnotes, page furniture | One table inside a paragraph; numbered footnotes printed under their paragraph; amendment endnotes after a rule at the foot | Tables found by position, filler columns dropped, pieces of a table that runs over pages joined. Footnotes and their markers told apart by character size. Page headers and footers removed |
@@ -128,6 +128,26 @@ Each source gets a small adapter with the same three jobs: list new items, fetch
 | Baseline | Commercial Banks - Interest Rate on Deposits Directions, 2025, loaded from RBI's as-issued version | UPI Consolidated Circular v1.0 |
 | Paragraph numbering | Paragraph, sub-paragraph, item, sub-item: 7(3), 27(3)(iv), 32(2)(i)(a). Rebuilt from each paragraph's leading marker, because the page is a flat run of paragraphs. Some items have no printed marker and take their number from list position | Part, section, clause, sub-clause: 12, 12.8, 12.9.1; annexures A to G. Split from the extracted text on the leading number, accepting a marker only when it is the next in sequence (spike 2). Sections 34 and 35 have clauses but no heading line; five sections have no numbered clauses and are single units; lettered items below sub-clause level stay inside their clause |
 | Restricted items | None seen | Listed without a document; stored as restricted |
+
+### The nightly reader (built 20 Nov 2026)
+
+Decided 20 Nov 2026: the reader runs as a scheduled GitHub Actions workflow in `regex-data` (02:00 India time), because project cloud sessions cannot reach the regulators' sites and hosted runners can. The engine holds the parts, each tested against invented samples; `regex-data/reader/nightly.py` wires them together.
+
+| Part | Module | What it does |
+| --- | --- | --- |
+| List | `regex_job.sources` | RBI: the notifications index, a date row then one row per notification, keyed on the page's `Id`; the index carries no circular number, so it is read from the page. NPCI: the JSON list for the year in one request (`size=100`), keyed on the OC number from the title plus the file path. The file path is in `media`, itself a JSON string, and is empty for a restricted circular. Both check the shape of what they read and fail on anything else |
+| Fetch | `sources.Fetcher` | One attempt per URL, a fixed delay, an honest user agent, status and timing logged; the NPCI retry described below; a 4xx or a block page fails |
+| Read | `regex_job.reader` | An RBI notification page becomes plain lines (footnote markers, list positions and table rows kept); its number and date come from the lines above the body. An NPCI PDF's text layer is read; a scan has none, and the model is given the PDF itself |
+| Draft | `regex_job.draft`, prompt `prompts/draft-entry-v1.txt` | The model decides relevance (amends the baseline, relevant, not relevant) and drafts the entry. Code checks it: every paragraph named must exist in the baseline (an insert's parent must), dates are ISO, products are known, and what changed cites every paragraph named, or the entry is flagged |
+| Provider | `regex_job.llm` | The provider interface below |
+
+State is a file, `regex-data/reader/seen.json`: every item listed, with what was done (entered already, not relevant with the reason, drafted, listed only, waiting, failed). A first run with `--seed` records everything listed at the time as seen. RBI items are filtered on their title first (configured words such as deposit, savings, UPI) so unrelated notifications are never fetched. A circular whose number already has an entry is left alone, so hand-written entries are never overwritten.
+
+**AI-drafted RBI amendments are entered at issue with their paragraphs "awaiting"** (`[[awaiting]]` in the entry, table `change_awaiting`), not with provisional text: the change detail page names the paragraphs and says the regulator's updated text is not out yet. Each night the reader reads the Direction's own page. When RBI publishes a new version, it is checked with `regex_job.amend` (a dry run) against the entries awaiting it whose effective date has come. If the diff equals what they name, the version is added to the chain (`regex-data/amendments/rbi-versions.toml`) and their awaiting paragraphs become applied ones, with RBI's text. If not, including a paragraph that changed with no entry naming it (a missed amendment), the run raises an alert and changes nothing for that version. Extracting provisional new text at issue (steps 1 and 2 of "Diff and drafting") is not built; until it is, old and new text appear when RBI publishes.
+
+Entries publish automatically. An AI-drafted entry says so at the top of its page, with the model and prompt version, and every entry has a "Report a correction" link where the deployment sets `CORRECTIONS_URL` (the hosted site opens an issue in `regex-data`). To correct a draft, edit its file and set `review_state = "corrected"`.
+
+A run with alerts (a list or fetch that failed, a draft that failed three nights running, a version that disagrees) still commits what worked, so the next night does not repeat it, and then fails, so GitHub emails the owner.
 
 Rules for the job:
 
@@ -235,7 +255,7 @@ Four spikes ran before the build, in the private repo. All four are done; number
 
 Still open after the spikes:
 
-- A second LLM provider has not been tested.
+- A second LLM provider has not been tested. The Claude API and OpenRouter providers exist in `regex_job.llm` but have not been through the parity check.
 - NPCI has not yet amended the Consolidated Circular, so it is unknown whether a new version renumbers clauses. The eight UPI operating circulars issued between its cut-off and mid-November 2026 cite no clause of it: each refers only to earlier operating circulars by number, so all were entered as standalone changes linked to their parent circular.
 - NPCI's recent circular PDFs are image scans with no text layer, and the list endpoint carries no dates. Reading them needs page images or OCR, and the issue date has to come from the document itself, not the list or the file's metadata.
 - Only one RBI Master Direction and one NPCI document have been parsed. Other documents may be laid out differently.

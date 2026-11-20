@@ -88,14 +88,14 @@ export const comingChanges = (db: Db, documentId: number, on: string) =>
     WHERE p.document_id = ?1 AND COALESCE(va.valid_from, vb.valid_to) > ?2 ORDER BY date`, documentId, on);
 
 export type ChangeDetail = ChangeRow & {
-  what_changed: string; system_impact: string | null; provider: string | null; model: string | null;
+  what_changed: string; system_impact: string | null; provider: string | null; model: string | null; prompt_version: string | null;
   document_id: number; doc_title: string; source_url: string | null; doc_type: string;
   expires_moved_by_slug: string | null; expires_moved_by_title: string | null;
   depends_number: string | null; depends_title: string | null; depends_url: string | null;
 };
 
 export const change = (db: Db, slug: string) =>
-  first<ChangeDetail>(db, `SELECT c.id, c.slug, c.title, c.review_state, c.what_changed, c.system_impact, c.provider, c.model,
+  first<ChangeDetail>(db, `SELECT c.id, c.slug, c.title, c.review_state, c.what_changed, c.system_impact, c.provider, c.model, c.prompt_version,
       d.id AS document_id, d.circular_number, d.title AS doc_title, d.source_url, d.type AS doc_type, d.access, d.issued_date AS doc_issued,
       s.name AS source, t.draft, t.comments_until, COALESCE(t.issued, d.issued_date) AS issued, t.effective, t.comply_by, t.expires,
       m.slug AS expires_moved_by_slug, m.title AS expires_moved_by_title,
@@ -125,6 +125,17 @@ export const changedParagraphs = (db: Db, changeId: number) =>
     FROM change_paragraph cp JOIN paragraph p ON p.id = cp.paragraph_id JOIN document d ON d.id = p.document_id
     LEFT JOIN paragraph_version vb ON vb.id = cp.version_before LEFT JOIN paragraph_version va ON va.id = cp.version_after
     WHERE cp.change_id = ? ORDER BY p.position`, changeId);
+
+export type AwaitingRow = { para_id: string; operation: string; scope: string; source_clause: string | null; effective: string;
+  paragraph_id: number | null; baseline_number: string; baseline_title: string; baseline_url: string | null };
+
+/** Paragraphs an entry names that no published version of the baseline carries yet. */
+export const awaiting = (db: Db, changeId: number) =>
+  all<AwaitingRow>(db, `SELECT a.para_id, a.operation, a.scope, a.source_clause, a.effective, p.id AS paragraph_id,
+      d.circular_number AS baseline_number, d.title AS baseline_title, d.source_url AS baseline_url
+    FROM change_awaiting a JOIN document d ON d.id = a.document_id
+    LEFT JOIN paragraph p ON p.document_id = a.document_id AND p.para_id = a.para_id
+    WHERE a.change_id = ? ORDER BY COALESCE(p.position, 1e9), a.para_id`, changeId);
 
 export type LinkRow = { kind: string; circular_number: string; title: string; source_url: string | null; slug: string | null };
 

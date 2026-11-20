@@ -82,14 +82,16 @@ def write_entry(con, e) -> int | None:
     if e["listed_only"]:
         return None
 
-    fields = (doc_id, e["title"], e["what_changed"], e["system_impact"], e["review_state"])
+    fields = (doc_id, e["title"], e["what_changed"], e["system_impact"], e["review_state"],
+              e.get("provider"), e.get("model"), e.get("prompt_version"))
     change_id = _one(con, "SELECT id FROM change WHERE slug = ?", e["slug"])
     if change_id is None:
-        change_id = con.execute("INSERT INTO change (document_id, title, what_changed, system_impact, review_state, slug) "
-                                "VALUES (?, ?, ?, ?, ?, ?)", fields + (e["slug"],)).lastrowid
+        change_id = con.execute("INSERT INTO change (document_id, title, what_changed, system_impact, review_state, "
+                                "provider, model, prompt_version, slug) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                fields + (e["slug"],)).lastrowid
     else:
-        con.execute("UPDATE change SET document_id = ?, title = ?, what_changed = ?, system_impact = ?, review_state = ? "
-                    "WHERE id = ?", fields + (change_id,))
+        con.execute("UPDATE change SET document_id = ?, title = ?, what_changed = ?, system_impact = ?, review_state = ?, "
+                    "provider = ?, model = ?, prompt_version = ? WHERE id = ?", fields + (change_id,))
 
     t = e["timeline"]
     depends = _document(con, e["depends_on"], refresh=False) if e["depends_on"] else None
@@ -111,6 +113,15 @@ def write_entry(con, e) -> int | None:
             con.execute("INSERT OR IGNORE INTO topic (name) VALUES (?)", (p["topic"],))
             topic_id = _one(con, "SELECT id FROM topic WHERE name = ?", p["topic"])
         con.execute("INSERT INTO change_product VALUES (?, ?, ?)", (change_id, product_id, topic_id))
+
+    awaiting = e.get("awaiting") or []
+    if awaiting or _one(con, "SELECT 1 FROM sqlite_master WHERE name = 'change_awaiting'"):
+        con.execute("DELETE FROM change_awaiting WHERE change_id = ?", (change_id,))
+        if awaiting:
+            base = _baseline_id(con, e["circular"]["source"], e["baseline"])
+            con.executemany("INSERT INTO change_awaiting VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            [(change_id, base, p["id"], p["operation"], p["scope"] or "paragraph", p["clause"], p["effective"])
+                             for p in awaiting])
 
     for m in e["moves_expiry"]:
         other = _one(con, "SELECT id FROM change WHERE slug = ?", m["change"])

@@ -308,3 +308,9 @@ ins { background: var(--ins); color: var(--ins-ink); text-decoration: none; bord
   .step .rel, .step .small { display: inline; }
 }
 .chip.scope { background: transparent; color: var(--muted); border-style: dashed; font-size: .72rem; }
+
+/* Who wrote an entry. AI-drafted entries say so in the page head, with the correction link. */
+.provenance { display: flex; gap: .5rem; align-items: flex-start; margin: .75rem 0 0; font-size: .85rem; color: var(--muted); }
+.provenance.ai { padding: .55rem .8rem; border-radius: 8px; background: var(--warn-soft); color: var(--warn); }
+.provenance.ai .i { flex: none; margin-top: .15rem; }
+.provenance a { color: inherit; text-decoration: underline; }

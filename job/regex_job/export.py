@@ -16,7 +16,8 @@ import sys
 
 # Parents before children.
 TABLES = ("source", "document", "paragraph", "paragraph_version", "document_version", "product", "topic",
-          "change", "change_paragraph", "timeline", "applicability", "change_product", "document_link", "topic_map")
+          "change", "change_paragraph", "timeline", "applicability", "change_product", "document_link", "topic_map",
+          "change_awaiting")
 
 
 def literal(v) -> str:

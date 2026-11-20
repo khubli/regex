@@ -4,7 +4,7 @@ import type * as Q from "./db.ts";
 import { type Deadline, type Status, productName, productSlug, showDate } from "./model.ts";
 import { type Piece, wordDiff } from "./textdiff.ts";
 
-export type Ctx = { on: string; today: string };
+export type Ctx = { on: string; today: string; corrections?: string };
 
 /** A link that keeps the "as on" date when one was chosen. */
 export function href(ctx: Ctx, path: string): string {
@@ -26,6 +26,7 @@ const ICON: Record<string, string> = {
   chevron: '<path d="m9 6 6 6-6 6"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
   external: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
 };
@@ -240,23 +241,42 @@ function timeline(ctx: Ctx, c: Q.ChangeDetail): Html {
     c[k]! > ctx.on ? html`<span class="rel">${fromNow(ctx, c[k]!)}</span>` : ""}</dd></div>`)}${at === -1 ? now : ""}</dl>`;
 }
 
+/** Where "report a correction" goes for one entry, or null when the deployment sets none. */
+export function correctionUrl(ctx: Ctx, c: { slug: string; title: string }): string | null {
+  if (!ctx.corrections) return null;
+  return ctx.corrections.replaceAll("{slug}", encodeURIComponent(c.slug)).replaceAll("{title}", encodeURIComponent(c.title));
+}
+
+function provenance(ctx: Ctx, c: Q.ChangeDetail): Html {
+  const report = correctionUrl(ctx, c);
+  const link = report ? html` <a href="${report}" rel="noopener">Report a correction</a>.` : "";
+  if (c.review_state === "ai_drafted") {
+    return html`<p class="provenance ai">${icon("spark")}<span><strong>AI-drafted.</strong> Written by a model from the regulator's circular${
+      c.model ? ` (${c.model}${c.prompt_version ? `, prompt ${c.prompt_version}` : ""})` : ""} and checked by code, not yet by a person. Read the original before relying on it.${link}</span></p>`;
+  }
+  return report ? html`<p class="provenance">${REVIEW[c.review_state] ?? c.review_state}.${link}</p>` : html``;
+}
+
 export function changePage(ctx: Ctx, d: { c: Q.ChangeDetail; status: Status; tags: Q.Tag[]; roles: string[];
-  paras: Q.ChangedParagraph[]; links: Q.LinkRow[] }): string {
+  paras: Q.ChangedParagraph[]; links: Q.LinkRow[]; awaiting?: Q.AwaitingRow[] }): string {
   const c = d.c;
-  const baseline = d.paras[0];
+  const awaiting = d.awaiting ?? [];
+  const baseline = d.paras[0] ?? awaiting[0];
+  const pending = (a: Q.AwaitingRow) => `${a.operation}${a.scope !== "paragraph" ? `, ${a.scope} only` : ""}${a.source_clause ? `, by clause ${a.source_clause}` : ""}, from ${showDate(a.effective)}`;
   const op = (p: Q.ChangedParagraph) => `${p.operation}${p.scope !== "paragraph" ? `, ${p.scope} only` : ""}${p.source_clause ? `, by clause ${p.source_clause}` : ""}`;
   const product = d.tags[0]?.product;
   const body = html`<div class="page-head"><p class="crumbs"><a href="${href(ctx, "/")}">Overview</a>${product ? html` <span>/</span> <a href="${href(ctx, `/products/${productSlug(product)}`)}">${productName(product)}</a>` : ""}</p>
 <div class="row-top">${chip(regulator(c.source), "reg")}${statusBadge(d.status)}<span class="review">${REVIEW[c.review_state] ?? c.review_state}</span></div>
 <h1>${c.title}</h1>
-<p class="meta">${c.circular_number} · ${c.doc_title}${c.source_url ? html` · <a href="${c.source_url}" rel="noopener">regulator's original ${icon("external")}</a>` : ""}</p></div>
+<p class="meta">${c.circular_number} · ${c.doc_title}${c.source_url ? html` · <a href="${c.source_url}" rel="noopener">regulator's original ${icon("external")}</a>` : ""}</p>
+${provenance(ctx, c)}</div>
 
 ${timeline(ctx, c)}
 
 <div class="with-side detail">
 <div class="main">
 <section class="regulator"><h2>What changed</h2><p class="label">Regex's summary of the regulator's text</p>
-<div class="text">${citeLinks(ctx, c.what_changed, d.paras)}</div></section>
+<div class="text">${citeLinks(ctx, c.what_changed, [...d.paras, ...awaiting.filter((a) => a.paragraph_id !== null) as { para_id: string; paragraph_id: number }[]])}</div></section>
 
 ${c.system_impact ? html`<section class="interp"><h2>System impact</h2><p class="label">Interpretation: Regex's reading of what a system must do. Not the regulator's words.</p>
 <div class="text">${c.system_impact}</div></section>` : ""}
@@ -276,7 +296,9 @@ ${c.source_url ? html`<a href="${c.source_url}" rel="noopener">Read the regulato
 <section class="field"><h2>Who must act</h2><p>${d.roles.length ? d.roles.map((r) => chip(r, "role")) : html`<span class="empty">Not stated</span>`}</p></section>
 <section class="field"><h2>Amends</h2>${baseline
     ? html`<p>${baseline.baseline_title} (${baseline.baseline_number})${baseline.baseline_url ? html`, <a href="${baseline.baseline_url}" rel="noopener">original</a>` : ""}</p>
-<ul class="plain amends">${d.paras.map((p) => html`<li><a class="cite" href="${href(ctx, `/paragraphs/${p.paragraph_id}`)}">${p.para_id}</a> ${op(p)}</li>`)}</ul>`
+<ul class="plain amends">${d.paras.map((p) => html`<li><a class="cite" href="${href(ctx, `/paragraphs/${p.paragraph_id}`)}">${p.para_id}</a> ${op(p)}</li>`)}${
+    awaiting.map((a) => html`<li>${a.paragraph_id !== null ? html`<a class="cite" href="${href(ctx, `/paragraphs/${a.paragraph_id}`)}">${a.para_id}</a>` : html`<span class="cite">${a.para_id}</span>`} ${pending(a)}</li>`)}</ul>
+${awaiting.length ? html`<p class="verify verify-awaiting">Named by the circular. The regulator's updated text is not published yet; old and new text appear here once it is, checked against this entry.</p>` : ""}`
     : html`<p>No paragraph of a baseline. ${c.doc_type === "standalone" ? "A standalone circular: the circular as a whole is the source." : ""}</p>`}</section>
 <section class="field"><h2>Products</h2><p>${tagChips(d.tags)}</p></section>
 ${c.depends_number ? html`<section class="field"><h2>Depends on</h2><dl class="plain"><dt>Depends on</dt><dd>${c.depends_title ?? c.depends_number} (${c.depends_number})${c.depends_url ? html`, <a href="${c.depends_url}" rel="noopener">original</a>` : ""}</dd></dl></section>` : ""}

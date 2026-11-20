@@ -6,7 +6,8 @@ import * as P from "./pages.ts";
 import { notFound, type Ctx } from "./views.ts";
 
 // ACCESS_TEAM_DOMAIN and ACCESS_AUD are set by a deployment behind Cloudflare Access; local runs leave both unset.
-export type Env = { DB: Db; ACCESS_TEAM_DOMAIN?: string; ACCESS_AUD?: string };
+// CORRECTIONS_URL is where "report a correction" goes, with {slug} and {title} filled in; unset, no link is shown.
+export type Env = { DB: Db; ACCESS_TEAM_DOMAIN?: string; ACCESS_AUD?: string; CORRECTIONS_URL?: string };
 
 const TEXT = { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" };
 
@@ -18,11 +19,11 @@ const HEADERS = {
   "referrer-policy": "no-referrer",
 };
 
-export async function handle(request: Request, db: Db, today = todayInIndia()): Promise<Response> {
+export async function handle(request: Request, db: Db, today = todayInIndia(), corrections?: string): Promise<Response> {
   const url = new URL(request.url);
   if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
   const on = url.searchParams.get("on");
-  const ctx: Ctx = { today, on: isIsoDate(on) ? on : today };
+  const ctx: Ctx = { today, on: isIsoDate(on) ? on : today, corrections };
   const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
   let page: string | null = null, what = "page";
   if (parts.length === 0) page = await P.landing(db, ctx);
@@ -48,7 +49,7 @@ export default {
           return new Response("Sign in to see this page.", { status: 403, headers: TEXT });
         }
       }
-      return await handle(request, env.DB);
+      return await handle(request, env.DB, todayInIndia(), env.CORRECTIONS_URL);
     } catch (err) {
       console.error("request failed", new URL(request.url).pathname, err instanceof Error ? err.name : "error");
       return new Response("Something went wrong. Please try again later.", { status: 500, headers: TEXT });
