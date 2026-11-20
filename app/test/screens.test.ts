@@ -22,12 +22,12 @@ test("landing: products, deadlines in the next 90 days, latest changes and restr
   assert.match(body, /href="\/products\/term-deposits"/);
   assert.match(body, /href="\/products\/upi"/);
   assert.match(body, /<input type="date" id="asof" name="on" value="2031-08-01"/);   // the date can be picked, not only typed into the URL
-  assert.match(body, /<a href="\/" aria-current="page">Overview/);
-  const due = section(body, "Due in the next 90 days");
+  assert.match(body, /<a class="nav__link" href="\/" aria-current="page">Overview/);
+  const due = section(body, "Dates due in the next 90 days");
   assert.match(due, /datetime="2031-08-15"[^]*?>Expires</);        // the moved expiry, not the original 30 Sep
   assert.match(due, /datetime="2031-09-01"[^]*?>Comply by</);
   assert.doesNotMatch(due, /30 Sep 2031|2031-09-30/);
-  const latest = section(body, "Latest changes");
+  const latest = section(body, "Latest change entries");
   assert.ok(latest.indexOf("Third Amendment") < latest.indexOf("Mask payer handles"), "newest first");
   assert.match(latest, /Not public<\/span><\/div>\n<h3>.*Operating circular 13/);
 });
