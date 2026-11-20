@@ -88,8 +88,20 @@ def contents_failures(doc) -> list:
     return out
 
 
+def sections_failures(doc) -> list:
+    """Where the contents pages give only section numbers (SEBI), every one of them is found."""
+    want = doc.stats.get("expected_sections")
+    if not want:
+        return []
+    missing = [str(n) for n in range(1, want + 1) if doc.unit(str(n)) is None]
+    extra = [u.id for u in doc.units if u.level == 1 and u.id.isdigit() and int(u.id) > want]
+    out = ["contents lists section %s but it was not found" % n for n in missing[:10]]
+    out += ["section %s is not in the contents" % n for n in extra[:10]]
+    return out
+
+
 def run(doc) -> None:
-    failures = structure_failures(doc) + conservation_failures(doc) + contents_failures(doc)
+    failures = structure_failures(doc) + conservation_failures(doc) + contents_failures(doc) + sections_failures(doc)
     if not doc.units:
         failures.append("no units parsed")
     if failures:
