@@ -11,7 +11,7 @@ export function href(ctx: Ctx, path: string): string {
   return ctx.on === ctx.today ? path : `${path}?on=${ctx.on}`;
 }
 
-const REGULATOR: Record<string, string> = { rbi: "RBI", npci: "NPCI" };
+const REGULATOR: Record<string, string> = { rbi: "RBI", npci: "NPCI", sebi: "SEBI" };
 const regulator = (s: string) => REGULATOR[s] ?? s.toUpperCase();
 const REVIEW: Record<string, string> = { hand_written: "Hand-written entry", ai_drafted: "AI-drafted entry", corrected: "Corrected entry" };
 const VERIFY: Record<string, string> = {
@@ -42,7 +42,15 @@ export function fromNow(ctx: Ctx, iso: string): string {
   return days > 0 ? `in ${days} days` : `${-days} days ago`;
 }
 
-export type Section = "home" | "deposits" | "upi" | null;
+export type Section = "home" | "deposits" | "upi" | "stock-broking" | null;
+const SECTIONS = ["deposits", "upi", "stock-broking"];
+const TOP: Record<string, string> = { casa: "deposits", "term-deposits": "deposits" };
+/** The header tab a product belongs to. */
+const sectionOf = (product: string | undefined | null): Section => {
+  if (!product) return null;
+  const slug = TOP[productSlug(product)] ?? productSlug(product);
+  return SECTIONS.includes(slug) ? (slug as Section) : null;
+};
 
 export function layout(ctx: Ctx, title: string, body: Html, active: Section = null): string {
   const banner = ctx.on !== ctx.today
@@ -58,7 +66,7 @@ export function layout(ctx: Ctx, title: string, body: Html, active: Section = nu
 <script src="/app.js" defer></script></head>
 <body><header class="top"><div class="top-in">
 <a class="brand" href="${href(ctx, "/")}"><img src="/icon.svg" alt="" width="28" height="28"><span>Regex</span></a>
-<nav class="nav">${nav("home", "/", "Overview")}${nav("deposits", "/products/deposits", "Deposits")}${nav("upi", "/products/upi", "UPI")}</nav>
+<nav class="nav">${nav("home", "/", "Overview")}${nav("deposits", "/products/deposits", "Deposits")}${nav("upi", "/products/upi", "UPI")}${nav("stock-broking", "/products/stock-broking", "Stock broking")}</nav>
 <form class="asof-form" method="get"><label for="asof">${icon("calendar")}<span>Rules as on</span></label>
 <input type="date" id="asof" name="on" value="${ctx.on}" required><button type="submit">Go</button></form>
 </div></header>
@@ -124,9 +132,9 @@ export type Stats = { inForce: number; upcoming: number; due: number };
 export function landing(ctx: Ctx, d: { products: ProductTile[]; deadlines: (Deadline & { title: string; number: string })[];
   until: string; latest: Card[]; stats: Stats }): string {
   const day = (iso: string) => iso.slice(8, 10).replace(/^0/, "");
-  const body = html`<section class="hero"><p class="eyebrow">RBI deposits · NPCI UPI</p>
+  const body = html`<section class="hero"><p class="eyebrow">RBI deposits · NPCI UPI · SEBI stock broking</p>
 <h1>What changed, who must act, by when</h1>
-<p class="lead">Change entries for RBI deposit rules and NPCI UPI rules, each linked to the paragraph it changes.</p>
+<p class="lead">Change entries for RBI deposit rules, NPCI UPI rules and SEBI rules for stock brokers, each linked to the paragraph it changes.</p>
 <ul class="stats"><li><b>${d.stats.due}</b> due in 90 days</li><li><b>${d.stats.upcoming}</b> not yet in force</li><li><b>${d.stats.inForce}</b> in force</li></ul></section>
 <div class="split">
 <section class="panel"><h2>Due in the next 90 days</h2>
@@ -192,7 +200,7 @@ ${b.groups.map((g) => {
     return html`<section class="group" id="${anchor(g.name)}"><h3 class="cap">${g.name}${g.fromMap ? "" : html` <span class="small">(chapter, not yet mapped)</span>`}</h3>
 ${g.items.map((i) => rule(ctx, d.name, i, base))}</section>`;
   })}</div>`)}</section></div>`;
-  return layout(ctx, productName(d.name), body, productSlug(top) === "upi" ? "upi" : top === "deposits" ? "deposits" : null);
+  return layout(ctx, productName(d.name), body, sectionOf(top));
 }
 
 // ---- change detail
@@ -304,7 +312,7 @@ ${awaiting.length ? html`<p class="verify verify-awaiting">Named by the circular
 ${c.depends_number ? html`<section class="field"><h2>Depends on</h2><dl class="plain"><dt>Depends on</dt><dd>${c.depends_title ?? c.depends_number} (${c.depends_number})${c.depends_url ? html`, <a href="${c.depends_url}" rel="noopener">original</a>` : ""}</dd></dl></section>` : ""}
 </aside>
 </div>`;
-  return layout(ctx, c.title, body, product === "upi" ? "upi" : product ? "deposits" : null);
+  return layout(ctx, c.title, body, sectionOf(product));
 }
 
 // ---- paragraph page
