@@ -21,26 +21,56 @@ const VERIFY: Record<string, string> = {
   verified: "Text from the regulator's own published version",
 };
 
-export function layout(ctx: Ctx, title: string, body: Html): string {
+// Small inline icons; inline SVG needs nothing from the CSP.
+const ICON: Record<string, string> = {
+  chevron: '<path d="m9 6 6 6-6 6"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  external: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+};
+export const icon = (name: string) =>
+  raw(`<svg class="i" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`);
+
+/** Days from the "as on" date to another date, said the way people say it. */
+export function fromNow(ctx: Ctx, iso: string): string {
+  const days = Math.round((Date.parse(iso) - Date.parse(ctx.on)) / 86_400_000);
+  if (days === 0) return "today";
+  if (days === 1) return "tomorrow";
+  if (days === -1) return "yesterday";
+  return days > 0 ? `in ${days} days` : `${-days} days ago`;
+}
+
+export type Section = "home" | "deposits" | "upi" | null;
+
+export function layout(ctx: Ctx, title: string, body: Html, active: Section = null): string {
   const banner = ctx.on !== ctx.today
-    ? html`<p class="asof">Showing the rules as on ${showDate(ctx.on)}. <a href="?">Show today</a></p>` : "";
+    ? html`<p class="asof">${icon("clock")}<span>Showing the rules as on ${showDate(ctx.on)}.</span> <a href="?">Show today</a></p>` : "";
+  const nav = (key: Section, path: string, label: string) =>
+    html`<a href="${href(ctx, path)}"${key === active ? raw(' aria-current="page"') : ""}>${label}</a>`;
   return "<!doctype html>" + html`<html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title} · Regex</title>
+<link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/styles.css"><link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#1f3a5f">
+<link rel="icon" href="/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#ffffff">
 <script src="/app.js" defer></script></head>
-<body><header class="top"><a class="brand" href="${href(ctx, "/")}">Regex</a><span class="tag">regulator explorer</span>
-<nav><a href="${href(ctx, "/products/deposits")}">Deposits</a><a href="${href(ctx, "/products/upi")}">UPI</a></nav></header>
+<body><header class="top"><div class="top-in">
+<a class="brand" href="${href(ctx, "/")}"><img src="/icon.svg" alt="" width="28" height="28"><span>Regex</span></a>
+<nav class="nav">${nav("home", "/", "Overview")}${nav("deposits", "/products/deposits", "Deposits")}${nav("upi", "/products/upi", "UPI")}</nav>
+<form class="asof-form" method="get"><label for="asof">${icon("calendar")}<span>Rules as on</span></label>
+<input type="date" id="asof" name="on" value="${ctx.on}" required><button type="submit">Go</button></form>
+</div></header>
 ${banner}<main>${body}</main>
-<footer>Regex summarises circulars and links every statement to the regulator's paragraph. The regulator's own text is the authority.
-Anything marked <span class="interp-word">interpretation</span> is Regex's reading, not the regulator's.</footer>
+<footer><p>Regex summarises circulars and links every statement to the regulator's paragraph. The regulator's own text is the authority.
+Anything marked <span class="interp-word">interpretation</span> is Regex's reading, not the regulator's.</p></footer>
 </body></html>`.value;
 }
 
 // ---- pieces
 
-const statusBadge = (s: Status) => html`<span class="status status-${s.replace(" ", "-")}">${s}</span>`;
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const statusBadge = (s: Status) => html`<span class="status status-${s.replace(" ", "-")}">${sentence(s)}</span>`;
 const chip = (s: string, cls = "") => html`<span class="chip ${cls}">${s}</span>`;
 
 function text(t: string | null): Html {
@@ -70,38 +100,47 @@ function tagChips(tags: Q.Tag[]): Html {
 export type Card = { kind: "change"; row: Q.ChangeRow; status: Status; tags: Q.Tag[]; roles: string[] }
   | { kind: "restricted"; row: Q.RestrictedRow };
 
-function card(ctx: Ctx, c: Card): Html {
+/** One change as a row in a list: the whole row opens the change. */
+function changeRow(ctx: Ctx, c: Card): Html {
   if (c.kind === "restricted") {
-    return html`<li class="card restricted"><div class="card-top">${chip(regulator(c.row.source), "reg")}<span class="status status-restricted">not public</span></div>
-<h3>${c.row.title}</h3><p class="meta">${c.row.circular_number}${c.row.issued_date ? html` · issued ${showDate(c.row.issued_date)}` : ""}</p>
+    return html`<li class="row restricted"><div class="row-top">${chip(regulator(c.row.source), "reg")}<span class="status status-restricted">Not public</span></div>
+<h3>${icon("lock")} ${c.row.title}</h3><p class="meta">${c.row.circular_number}${c.row.issued_date ? html` · issued ${showDate(c.row.issued_date)}` : ""}</p>
 <p class="small">Listed so you know it exists. The regulator has not made it public, so Regex holds no content for it.</p></li>`;
   }
   const r = c.row;
-  return html`<li class="card"><div class="card-top">${chip(regulator(r.source), "reg")}${statusBadge(c.status)}</div>
-<h3><a href="${href(ctx, `/changes/${r.slug}`)}">${r.title}</a></h3>
+  return html`<li class="row"><div class="row-top">${chip(regulator(r.source), "reg")}${statusBadge(c.status)}</div>
+<h3><a class="stretch" href="${href(ctx, `/changes/${r.slug}`)}">${r.title}</a></h3>
 <p class="meta">${r.circular_number}${r.issued ? html` · issued ${showDate(r.issued)}` : ""}</p>
-<p>${tagChips(c.tags)}${c.roles.map((x) => chip(x, "role"))}</p></li>`;
+${c.tags.length || c.roles.length ? html`<p class="chips">${tagChips(c.tags)}${c.roles.map((x) => chip(x, "role"))}</p>` : ""}
+<span class="go">${icon("chevron")}</span></li>`;
 }
 
 // ---- landing
 
 export type ProductTile = { name: string; children: string[]; changes: number; upcoming: number };
+export type Stats = { inForce: number; upcoming: number; due: number };
 
 export function landing(ctx: Ctx, d: { products: ProductTile[]; deadlines: (Deadline & { title: string; number: string })[];
-  until: string; latest: Card[] }): string {
-  const body = html`<h1>What changed, who must act, by when</h1>
+  until: string; latest: Card[]; stats: Stats }): string {
+  const day = (iso: string) => iso.slice(8, 10).replace(/^0/, "");
+  const body = html`<section class="hero"><p class="eyebrow">RBI deposits · NPCI UPI</p>
+<h1>What changed, who must act, by when</h1>
 <p class="lead">Change entries for RBI deposit rules and NPCI UPI rules, each linked to the paragraph it changes.</p>
-<section><h2>Products</h2><ul class="tiles">${d.products.map((p) => html`<li class="tile">
-<a class="tile-name" href="${href(ctx, `/products/${productSlug(p.name)}`)}">${productName(p.name)}</a>
-${p.children.length ? html`<p class="sub">${p.children.map((c, i) => html`${i ? " · " : ""}<a href="${href(ctx, `/products/${productSlug(c)}`)}">${productName(c)}</a>`)}</p>` : ""}
-<p class="small">${p.changes} ${p.changes === 1 ? "change" : "changes"}${p.upcoming ? html`, ${p.upcoming} not yet in force` : ""}</p></li>`)}</ul></section>
-<section><h2>Due in the next 90 days</h2>
-${d.deadlines.length ? html`<table class="deadlines"><thead><tr><th>Date</th><th>What</th><th>Change</th></tr></thead><tbody>
-${d.deadlines.map((x) => html`<tr><td class="date">${showDate(x.date)}</td><td>${x.kind}</td>
-<td><a href="${href(ctx, `/changes/${x.slug}`)}">${x.title}</a> <span class="meta">${x.number}</span></td></tr>`)}</tbody></table>`
+<ul class="stats"><li><b>${d.stats.due}</b> due in 90 days</li><li><b>${d.stats.upcoming}</b> not yet in force</li><li><b>${d.stats.inForce}</b> in force</li></ul></section>
+<div class="split">
+<section class="panel"><h2>Due in the next 90 days</h2>
+${d.deadlines.length ? html`<ol class="due">${d.deadlines.map((x) => html`<li><time class="cal" datetime="${x.date}" title="${showDate(x.date)}"><b>${day(x.date)}</b>${showDate(x.date).split(" ")[1]}</time>
+<div><p class="due-kind"><span class="kind kind-${x.kind.toLowerCase().replace(/ /g, "-")}">${x.kind}</span> <span class="rel">${fromNow(ctx, x.date)}</span></p>
+<a class="stretch" href="${href(ctx, `/changes/${x.slug}`)}">${x.title}</a> <span class="meta">${x.number}</span></div></li>`)}</ol>`
     : html`<p class="empty">Nothing falls due between ${showDate(ctx.on)} and ${showDate(d.until)}.</p>`}</section>
-<section><h2>Latest changes</h2><ul class="cards">${d.latest.map((c) => card(ctx, c))}</ul></section>`;
-  return layout(ctx, "Regulator explorer", body);
+<section class="panel"><h2>Products</h2><ul class="tiles">${d.products.map((p) => html`<li class="tile">
+<a class="tile-name stretch" href="${href(ctx, `/products/${productSlug(p.name)}`)}">${productName(p.name)}</a>
+<p class="small">${p.changes} ${p.changes === 1 ? "change" : "changes"}${p.upcoming ? html`, <span class="hl">${p.upcoming} not yet in force</span>` : ""}</p>
+${p.children.length ? html`<p class="sub">${p.children.map((c) => html`<a class="pill" href="${href(ctx, `/products/${productSlug(c)}`)}">${productName(c)}</a>`)}</p>` : ""}
+<span class="go">${icon("chevron")}</span></li>`)}</ul></section>
+</div>
+<section><h2>Latest changes</h2><ul class="rows">${d.latest.map((c) => changeRow(ctx, c))}</ul></section>`;
+  return layout(ctx, "Regulator explorer", body, "home");
 }
 
 // ---- product page
@@ -112,41 +151,47 @@ export type BaselineRules = { doc: Q.DocRow; groups: Group[] };
 export type HistoryRow = { row: Q.ChangeRow; status: Status; tags: Q.Tag[] };
 
 const anchor = (s: string) => "t-" + s.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+const OPS: Record<string, string> = { delete: "Removed", insert: "Added" };
 
 function rule(ctx: Ctx, page: string, it: RuleItem, baseLevel: number): Html {
   const r = it.row;
   const depth = Math.max(0, Math.min(4, r.level - baseLevel));
-  return html`<article class="para d${depth}" id="p-${r.id}">
+  const mark = it.coming.length ? " coming" : r.changed_by_slug ? " changed" : "";
+  return html`<article class="para d${depth}${mark}" id="p-${r.id}">
 <a class="pid" href="${href(ctx, `/paragraphs/${r.id}`)}" title="This paragraph and its history">${r.para_id}</a>
 <div class="body">${text(r.text)}${tables(r.tables)}${footnotes(r.footnotes)}
-<p class="para-meta">${it.product && it.product !== page ? chip(it.product, "product") : ""}
-${r.changed_by_slug ? html`<span>Changed by <a href="${href(ctx, `/changes/${r.changed_by_slug}`)}">${r.changed_by_title}</a> from ${showDate(r.valid_from)}.</span>` : ""}
-${it.coming.map((c) => html`<span class="coming">${({ delete: "Removed", insert: "Added" } as Record<string, string>)[c.operation] ?? "Changes"} on ${showDate(c.date)}: <a href="${href(ctx, `/changes/${c.slug}`)}">${c.title}</a>.</span>`)}</p>
+${it.product && it.product !== page || r.changed_by_slug || it.coming.length ? html`<p class="para-meta">${it.product && it.product !== page ? chip(it.product, "scope") : ""}
+${r.changed_by_slug ? html`<span class="note note-changed">Changed by <a href="${href(ctx, `/changes/${r.changed_by_slug}`)}">${r.changed_by_title}</a> from ${showDate(r.valid_from)}.</span>` : ""}
+${it.coming.map((c) => html`<span class="note note-coming">${OPS[c.operation] ?? "Changes"} on ${showDate(c.date)}: <a href="${href(ctx, `/changes/${c.slug}`)}">${c.title}</a>.</span>`)}</p>` : ""}
 ${verifyNote(r.verify_state)}</div></article>`;
 }
 
-export function productPage(ctx: Ctx, d: { name: string; parent: string | null; children: string[]; baselines: BaselineRules[];
+export type Tab = { name: string; active: boolean };
+
+export function productPage(ctx: Ctx, d: { name: string; parent: string | null; tabs: Tab[]; baselines: BaselineRules[];
   history: HistoryRow[] }): string {
   const groups = d.baselines.flatMap((b) => b.groups);
-  const body = html`<p class="crumbs"><a href="${href(ctx, "/")}">Home</a>${d.parent ? html` › <a href="${href(ctx, `/products/${productSlug(d.parent)}`)}">${productName(d.parent)}</a>` : ""}</p>
+  const flagged = (g: Group) => g.items.some((i) => i.coming.length) ? "coming" : g.items.some((i) => i.row.changed_by_slug) ? "changed" : "";
+  const top = d.parent ?? d.name;
+  const body = html`<div class="page-head"><p class="crumbs"><a href="${href(ctx, "/")}">Overview</a>${d.parent ? html` <span>/</span> <a href="${href(ctx, `/products/${productSlug(d.parent)}`)}">${productName(d.parent)}</a>` : ""}</p>
 <h1>${productName(d.name)}</h1>
-${d.children.length ? html`<p class="sub">Narrow to ${d.children.map((c, i) => html`${i ? " or " : ""}<a href="${href(ctx, `/products/${productSlug(c)}`)}">${productName(c)}</a>`)}.</p>` : ""}
-<nav class="toc"><a href="#history">Change history (${d.history.length})</a>${groups.map((g) => html`<a href="#${anchor(g.name)}">${g.name}</a>`)}</nav>
-<section><h2>Rules in force on ${showDate(ctx.on)}</h2>
+${d.tabs.length ? html`<nav class="tabs" aria-label="Narrow the product">${d.tabs.map((t) => html`<a href="${href(ctx, `/products/${productSlug(t.name)}`)}"${t.active ? raw(' aria-current="page"') : ""}>${t.name === top ? `All ${productName(top).toLowerCase()}` : productName(t.name)}</a>`)}</nav>` : ""}</div>
+<section id="history"><h2>Change history</h2>
+${d.history.length ? html`<ul class="rows">${d.history.map((h) => changeRow(ctx, { kind: "change", row: h.row, status: h.status, tags: h.tags, roles: [] }))}</ul>`
+    : html`<p class="empty">No changes entered for this product.</p>`}</section>
+<div class="with-side">
+<aside class="side"><nav class="toc" aria-label="Topics"><p class="toc-h">Topics</p>${groups.map((g) => html`<a href="#${anchor(g.name)}" class="${flagged(g)}"><span>${g.name}</span><span class="n">${g.items.length}</span></a>`)}</nav></aside>
+<section class="rules"><h2>Rules in force on ${showDate(ctx.on)}</h2>
 ${d.baselines.length ? "" : html`<p class="empty">No baseline is mapped to this product yet.</p>`}
-${d.baselines.map((b) => html`<div class="baseline"><p class="small">From <strong>${b.doc.title}</strong> (${b.doc.circular_number}${b.doc.version_label ? `, ${b.doc.version_label}` : ""})${b.doc.source_url ? html`, <a href="${b.doc.source_url}" rel="noopener">regulator's original</a>` : ""}, with every change since applied.
+${d.baselines.map((b) => html`<div class="baseline"><p class="source-card">From <strong>${b.doc.title}</strong> (${b.doc.circular_number}${b.doc.version_label ? `, ${b.doc.version_label}` : ""})${b.doc.source_url ? html`, <a href="${b.doc.source_url}" rel="noopener">regulator's original</a>` : ""}, with every change since applied.
 Grouped by topic in Regex's own map of the document; a group named after a chapter has not been mapped yet.</p>
+<p class="legend"><span class="note note-changed">changed since issue</span><span class="note note-coming">change on the way</span></p>
 ${b.groups.map((g) => {
     const base = Math.min(...g.items.map((i) => i.row.level));
     return html`<section class="group" id="${anchor(g.name)}"><h3 class="cap">${g.name}${g.fromMap ? "" : html` <span class="small">(chapter, not yet mapped)</span>`}</h3>
 ${g.items.map((i) => rule(ctx, d.name, i, base))}</section>`;
-  })}</div>`)}</section>
-<section id="history"><h2>Change history</h2>
-${d.history.length ? html`<table class="history"><thead><tr><th>Issued</th><th>Status</th><th>Change</th><th>Topics</th></tr></thead><tbody>
-${d.history.map((h) => html`<tr><td class="date">${showDate(h.row.issued)}</td><td>${statusBadge(h.status)}</td>
-<td><a href="${href(ctx, `/changes/${h.row.slug}`)}">${h.row.title}</a><br><span class="meta">${regulator(h.row.source)} ${h.row.circular_number}</span></td>
-<td>${tagChips(h.tags)}</td></tr>`)}</tbody></table>` : html`<p class="empty">No changes entered for this product.</p>`}</section>`;
-  return layout(ctx, productName(d.name), body);
+  })}</div>`)}</section></div>`;
+  return layout(ctx, productName(d.name), body, productSlug(top) === "upi" ? "upi" : top === "deposits" ? "deposits" : null);
 }
 
 // ---- change detail
@@ -184,62 +229,78 @@ export function citeLinks(ctx: Ctx, s: string, paras: { para_id: string; paragra
 const DATES = [["draft", "Draft"], ["comments_until", "Comments until"], ["issued", "Issued"], ["effective", "Takes effect"],
   ["comply_by", "Comply by"], ["expires", "Expires"]] as const;
 
+/** The dates as steps along a line, with a marker for the day being viewed. */
+function timeline(ctx: Ctx, c: Q.ChangeDetail): Html {
+  const steps = DATES.filter(([k]) => c[k]);
+  const at = steps.findIndex(([k]) => c[k]! > ctx.on);
+  const now = html`<div class="step now"><dt>${ctx.on === ctx.today ? "Today" : "Viewing"}</dt><dd>${showDate(ctx.on)}</dd></div>`;
+  return html`<dl class="timeline">${steps.map(([k, label], i) => html`${i === at ? now : ""}<div class="step ${c[k]! <= ctx.on ? "past" : "future"}${
+    k === "comply_by" ? " key" : ""}"><dt>${label}</dt><dd>${showDate(c[k])}${
+    k === "expires" && c.expires_moved_by_slug ? html` <span class="small">(moved by <a href="${href(ctx, `/changes/${c.expires_moved_by_slug}`)}">${c.expires_moved_by_title}</a>)</span>` : ""}${
+    c[k]! > ctx.on ? html`<span class="rel">${fromNow(ctx, c[k]!)}</span>` : ""}</dd></div>`)}${at === -1 ? now : ""}</dl>`;
+}
+
 export function changePage(ctx: Ctx, d: { c: Q.ChangeDetail; status: Status; tags: Q.Tag[]; roles: string[];
   paras: Q.ChangedParagraph[]; links: Q.LinkRow[] }): string {
   const c = d.c;
   const baseline = d.paras[0];
   const op = (p: Q.ChangedParagraph) => `${p.operation}${p.scope !== "paragraph" ? `, ${p.scope} only` : ""}${p.source_clause ? `, by clause ${p.source_clause}` : ""}`;
-  const body = html`<p class="crumbs"><a href="${href(ctx, "/")}">Home</a>${d.tags[0] ? html` › <a href="${href(ctx, `/products/${productSlug(d.tags[0].product)}`)}">${productName(d.tags[0].product)}</a>` : ""}</p>
-<div class="card-top">${chip(regulator(c.source), "reg")}${statusBadge(d.status)}<span class="review">${REVIEW[c.review_state] ?? c.review_state}</span></div>
+  const product = d.tags[0]?.product;
+  const body = html`<div class="page-head"><p class="crumbs"><a href="${href(ctx, "/")}">Overview</a>${product ? html` <span>/</span> <a href="${href(ctx, `/products/${productSlug(product)}`)}">${productName(product)}</a>` : ""}</p>
+<div class="row-top">${chip(regulator(c.source), "reg")}${statusBadge(d.status)}<span class="review">${REVIEW[c.review_state] ?? c.review_state}</span></div>
 <h1>${c.title}</h1>
-<p class="meta">${c.circular_number} · ${c.doc_title}${c.source_url ? html` · <a href="${c.source_url}" rel="noopener">regulator's original</a>` : ""}</p>
+<p class="meta">${c.circular_number} · ${c.doc_title}${c.source_url ? html` · <a href="${c.source_url}" rel="noopener">regulator's original ${icon("external")}</a>` : ""}</p></div>
 
-<div class="fields">
-<section class="field"><h2>Amends</h2>${baseline
-    ? html`<p>${baseline.baseline_title} (${baseline.baseline_number})${baseline.baseline_url ? html`, <a href="${baseline.baseline_url}" rel="noopener">original</a>` : ""}</p>
-<ul class="plain">${d.paras.map((p) => html`<li><a class="cite" href="${href(ctx, `/paragraphs/${p.paragraph_id}`)}">${p.para_id}</a> ${op(p)}</li>`)}</ul>`
-    : html`<p>No paragraph of a baseline. ${c.doc_type === "standalone" ? "A standalone circular: the circular as a whole is the source." : ""}</p>`}</section>
-<section class="field"><h2>Who must act</h2><p>${d.roles.length ? d.roles.map((r) => chip(r, "role")) : html`<span class="empty">Not stated</span>`}</p></section>
-<section class="field"><h2>Timeline</h2><dl class="timeline">${DATES.filter(([k]) => c[k]).map(([k, label]) => html`<dt>${label}</dt><dd>${showDate(c[k])}${
-    k === "expires" && c.expires_moved_by_slug ? html` <span class="small">(moved by <a href="${href(ctx, `/changes/${c.expires_moved_by_slug}`)}">${c.expires_moved_by_title}</a>)</span>` : ""}</dd>`)}
-${c.depends_number ? html`<dt>Depends on</dt><dd>${c.depends_title ?? c.depends_number} (${c.depends_number})${c.depends_url ? html`, <a href="${c.depends_url}" rel="noopener">original</a>` : ""}</dd>` : ""}</dl></section>
-<section class="field"><h2>Products</h2><p>${tagChips(d.tags)}</p></section>
-</div>
+${timeline(ctx, c)}
 
+<div class="with-side detail">
+<div class="main">
 <section class="regulator"><h2>What changed</h2><p class="label">Regex's summary of the regulator's text</p>
 <div class="text">${citeLinks(ctx, c.what_changed, d.paras)}</div></section>
+
+${c.system_impact ? html`<section class="interp"><h2>System impact</h2><p class="label">Interpretation: Regex's reading of what a system must do. Not the regulator's words.</p>
+<div class="text">${c.system_impact}</div></section>` : ""}
 
 ${d.paras.length ? html`<section><h2>Old and new text</h2><p class="label">The regulator's text, before and after. Removed words are struck through, added words are marked.</p>
 ${d.paras.map((p) => html`<div class="change-para"><h3><a class="cite" href="${href(ctx, `/paragraphs/${p.paragraph_id}`)}">${p.para_id}</a> <span class="small">${op(p)}</span></h3>
 ${sideBySide(p)}${verifyNote(p.after_verify)}</div>`)}</section>` : ""}
 
-${c.system_impact ? html`<section class="interp"><h2>System impact</h2><p class="label">Interpretation: Regex's reading of what a system must do. Not the regulator's words.</p>
-<div class="text">${c.system_impact}</div></section>` : ""}
-
 ${d.links.length ? html`<section><h2>Related circulars</h2><ul class="plain">${d.links.map((l) => html`<li>${l.kind}: ${l.slug
     ? html`<a href="${href(ctx, `/changes/${l.slug}`)}">${l.title}</a>` : l.title} (${l.circular_number})${l.source_url ? html`, <a href="${l.source_url}" rel="noopener">original</a>` : ""}</li>`)}</ul></section>` : ""}
 
 <section><h2>Source</h2><p>${regulator(c.source)} ${c.circular_number}, ${c.doc_title}${c.issued ? `, issued ${showDate(c.issued)}` : ""}.
-${c.source_url ? html`<a href="${c.source_url}" rel="noopener">Read the regulator's original</a>.` : html`<span class="empty">No public link.</span>`}</p></section>`;
-  return layout(ctx, c.title, body);
+${c.source_url ? html`<a href="${c.source_url}" rel="noopener">Read the regulator's original</a>.` : html`<span class="empty">No public link.</span>`}</p></section>
+</div>
+
+<aside class="side facts">
+<section class="field"><h2>Who must act</h2><p>${d.roles.length ? d.roles.map((r) => chip(r, "role")) : html`<span class="empty">Not stated</span>`}</p></section>
+<section class="field"><h2>Amends</h2>${baseline
+    ? html`<p>${baseline.baseline_title} (${baseline.baseline_number})${baseline.baseline_url ? html`, <a href="${baseline.baseline_url}" rel="noopener">original</a>` : ""}</p>
+<ul class="plain amends">${d.paras.map((p) => html`<li><a class="cite" href="${href(ctx, `/paragraphs/${p.paragraph_id}`)}">${p.para_id}</a> ${op(p)}</li>`)}</ul>`
+    : html`<p>No paragraph of a baseline. ${c.doc_type === "standalone" ? "A standalone circular: the circular as a whole is the source." : ""}</p>`}</section>
+<section class="field"><h2>Products</h2><p>${tagChips(d.tags)}</p></section>
+${c.depends_number ? html`<section class="field"><h2>Depends on</h2><dl class="plain"><dt>Depends on</dt><dd>${c.depends_title ?? c.depends_number} (${c.depends_number})${c.depends_url ? html`, <a href="${c.depends_url}" rel="noopener">original</a>` : ""}</dd></dl></section>` : ""}
+</aside>
+</div>`;
+  return layout(ctx, c.title, body, product === "upi" ? "upi" : product ? "deposits" : null);
 }
 
 // ---- paragraph page
 
 export function paragraphPage(ctx: Ctx, p: Q.ParagraphInfo, vs: Q.VersionRow[]): string {
   const inForce = (v: Q.VersionRow) => v.valid_from <= ctx.on && (!v.valid_to || v.valid_to > ctx.on);
-  const body = html`<p class="crumbs"><a href="${href(ctx, "/")}">Home</a></p>
-<h1>Paragraph ${p.para_id}</h1>
-<p class="meta">${p.doc_title} (${p.circular_number})${p.heading ? ` · ${p.heading}` : ""}${p.source_url ? html` · <a href="${p.source_url}" rel="noopener">regulator's original</a>` : ""}</p>
-<section><h2>Versions</h2><p class="label">The regulator's text, newest first. A version runs up to, but not including, the day the next one starts.</p>
-${vs.map((v) => html`<article class="version${inForce(v) ? " current" : ""}"><p class="para-meta">
+  const body = html`<div class="page-head"><p class="crumbs"><a href="${href(ctx, "/")}">Overview</a></p>
+<h1>Paragraph <span class="mono">${p.para_id}</span></h1>
+<p class="meta">${p.doc_title} (${p.circular_number})${p.heading ? ` · ${p.heading}` : ""}${p.source_url ? html` · <a href="${p.source_url}" rel="noopener">regulator's original ${icon("external")}</a>` : ""}</p></div>
+<section class="narrow"><h2>Versions</h2><p class="label">The regulator's text, newest first. A version runs up to, but not including, the day the next one starts.</p>
+<div class="versions">${vs.map((v) => html`<article class="version${inForce(v) ? " current" : v.valid_from > ctx.on ? " later" : ""}"><p class="para-meta">
 <strong>${showDate(v.valid_from)}${v.valid_to ? ` to ${showDate(v.valid_to)}` : " onwards"}</strong>
 ${inForce(v) ? chip("in force", "in-force") : v.valid_from > ctx.on ? chip("not yet in force", "upcoming") : ""}
 <span>${v.slug ? html`Introduced by <a href="${href(ctx, `/changes/${v.slug}`)}">${v.title}</a>` : `As issued in ${v.introduced_number}`}</span></p>
-${text(v.text)}${tables(v.tables)}${footnotes(v.footnotes)}${verifyNote(v.verify_state)}</article>`)}</section>`;
+${text(v.text)}${tables(v.tables)}${footnotes(v.footnotes)}${verifyNote(v.verify_state)}</article>`)}</div></section>`;
   return layout(ctx, `Paragraph ${p.para_id}`, body);
 }
 
 export function notFound(ctx: Ctx, what: string): string {
-  return layout(ctx, "Not found", html`<h1>Not found</h1><p>There is no ${what} here. <a href="${href(ctx, "/")}">Back to the start</a>.</p>`);
+  return layout(ctx, "Not found", html`<div class="page-head"><h1>Not found</h1><p>There is no ${what} here. <a href="${href(ctx, "/")}">Back to the start</a>.</p></div>`);
 }
