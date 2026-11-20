@@ -84,7 +84,7 @@ What this buys:
 
 ## Screens
 
-The app is a Worker in `app/` that renders plain HTML from D1, with no frontend framework. A manifest and a small service worker make it installable; pages read before stay readable offline. It only reads D1. Look: one stylesheet with light and dark themes, Inter and JetBrains Mono served from `public/fonts` (SIL OFL), nothing loaded from another origin.
+The app is a Worker in `app/` that renders plain HTML from D1, with no frontend framework. A manifest and a small service worker make it installable; pages read before stay readable offline. It only reads D1. Look: built to the taste skill (github.com/Leonxlnx/taste-skill) as a software page for a fintech audience, its deals recorded at the top of `app/public/styles.css` (palette cool grey and cobalt, Funnel Display and Funnel Sans with DM Mono, sharp radius). One stylesheet with light and dark themes; fonts served from `public/fonts` (SIL OFL), nothing loaded from another origin. The landing's hero shows one real entry, the next one due, as the product's own UI.
 
 | Route | Screen |
 | --- | --- |

@@ -31,7 +31,19 @@ export async function landing(db: Q.Db, ctx: Ctx): Promise<string> {
   cards.sort((a, b) => b.date.localeCompare(a.date));
   const states = changes.map((c) => status(c, ctx.on));
   const stats = { inForce: states.filter((s) => s === "in force").length, upcoming: states.filter((s) => s === "upcoming").length, due: due.length };
-  return V.landing(ctx, { products: tiles, deadlines: due, until: addDays(ctx.on, 90), latest: cards.slice(0, 12), stats });
+  // The hero shows one real entry: the next one due that changes a paragraph, else the newest that does
+  let preview: V.Preview | null = null;
+  for (const slug of [...due.map((x) => x.slug), ...changes.map((c) => c.slug)]) {
+    const c = await Q.change(db, slug);
+    if (!c) continue;
+    // a paragraph whose words change, so the picture shows a real before and after
+    const paras = (await Q.changedParagraphs(db, c.id)).filter((p) => (p.before_text ?? "") !== (p.after_text ?? ""));
+    if (!paras.length) continue;
+    preview = { c, status: status(c, ctx.on), roles: (rolesOf.get(c.id) ?? []).map((r) => r.role),
+      para: paras.find((p) => p.before_id !== null && p.after_id !== null) ?? paras[0], next: due.find((x) => x.slug === slug) ?? null };
+    break;
+  }
+  return V.landing(ctx, { products: tiles, deadlines: due, until: addDays(ctx.on, 90), latest: cards.slice(0, 12), stats, preview });
 }
 
 export async function product(db: Q.Db, ctx: Ctx, slug: string): Promise<string | null> {

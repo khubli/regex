@@ -44,27 +44,35 @@ export function fromNow(ctx: Ctx, iso: string): string {
 
 export type Section = "home" | "deposits" | "upi" | null;
 
-export function layout(ctx: Ctx, title: string, body: Html, active: Section = null): string {
+export function layout(ctx: Ctx, title: string, body: Html, active: Section = null, bare = false): string {
   const banner = ctx.on !== ctx.today
     ? html`<p class="asof">${icon("clock")}<span>Showing the rules as on ${showDate(ctx.on)}.</span> <a href="?">Show today</a></p>` : "";
   const nav = (key: Section, path: string, label: string) =>
-    html`<a href="${href(ctx, path)}"${key === active ? raw(' aria-current="page"') : ""}>${label}</a>`;
-  return "<!doctype html>" + html`<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+    html`<a class="nav__link" href="${href(ctx, path)}"${key === active ? raw(' aria-current="page"') : ""}>${label}</a>`;
+  const link = (path: string, label: string) => html`<li><a href="${href(ctx, path)}">${label}</a></li>`;
+  return "<!doctype html>" + html`<html lang="en" data-radius="sharp" data-buttons="tonal"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${title} · Regex</title>
-<link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<meta name="description" content="RBI and NPCI rule changes for bank tech teams: what each circular amends, who must act and by when.">
+<link rel="preload" href="/fonts/funnel-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/funnel-display.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/styles.css"><link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#ffffff">
+<link rel="icon" href="/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#eef0f3">
 <script src="/app.js" defer></script></head>
-<body><header class="top"><div class="top-in">
-<a class="brand" href="${href(ctx, "/")}"><img src="/icon.svg" alt="" width="28" height="28"><span>Regex</span></a>
-<nav class="nav">${nav("home", "/", "Overview")}${nav("deposits", "/products/deposits", "Deposits")}${nav("upi", "/products/upi", "UPI")}</nav>
-<form class="asof-form" method="get"><label for="asof">${icon("calendar")}<span>Rules as on</span></label>
-<input type="date" id="asof" name="on" value="${ctx.on}" required><button type="submit">Go</button></form>
+<body><header class="nav"><div class="wrap nav__bar"><a class="skip-link" href="#top">Skip to content</a>
+<a class="nav__logo" href="${href(ctx, "/")}"><span class="mark" aria-hidden="true"></span>Regex</a>
+<nav class="nav__links" aria-label="Sections">${nav("home", "/", "Overview")}${nav("deposits", "/products/deposits", "Deposits")}${nav("upi", "/products/upi", "UPI")}</nav>
+<form class="asof-form nav__actions" method="get"><label for="asof">Rules as on</label>
+<input type="date" id="asof" name="on" value="${ctx.on}" required><button class="btn btn--secondary" type="submit">Show</button></form>
 </div></header>
-${banner}<main>${body}</main>
-<footer><p>Regex summarises circulars and links every statement to the regulator's paragraph. The regulator's own text is the authority.
-Anything marked <span class="interp-word">interpretation</span> is Regex's reading, not the regulator's.</p></footer>
+${banner}<main id="top">${bare ? body : html`<div class="wrap page">${body}</div>`}</main>
+<footer class="footer closing"><div class="wrap footer__in">
+<p class="footer__name">Regex</p>
+<div class="footer__cols"><div><h3>Products</h3><ul>${link("/products/deposits", "Deposits")}${link("/products/casa", "CASA")}${link("/products/term-deposits", "Term deposits")}${link("/products/upi", "UPI")}</ul></div>
+<div class="footer__note"><h3>How to read it</h3><p>Regex summarises circulars and links every statement to the regulator's paragraph. The regulator's own text is the authority.
+Anything marked <span class="interp-word">interpretation</span> is Regex's reading, not the regulator's.</p></div></div>
+<p class="footer__legal">Regex, regulator explorer · ${ctx.today.slice(0, 4)}</p>
+</div></footer>
 </body></html>`.value;
 }
 
@@ -120,28 +128,50 @@ ${c.tags.length || c.roles.length ? html`<p class="chips">${tagChips(c.tags)}${c
 
 export type ProductTile = { name: string; children: string[]; changes: number; upcoming: number };
 export type Stats = { inForce: number; upcoming: number; due: number };
+export type Preview = { c: Q.ChangeDetail; status: Status; roles: string[]; para: Q.ChangedParagraph | null; next: Deadline | null };
+
+/** The hero's picture: one real change entry, drawn the way the change page draws it. */
+function previewFrame(ctx: Ctx, p: Preview): Html {
+  const c = p.c;
+  const diff = p.para ? wordDiff(p.para.before_text ?? "", p.para.after_text ?? "") : null;
+  return html`<div class="window" role="img" aria-label="A change entry in Regex: ${c.title}">
+<div class="window__bar"><span></span><span></span><span></span><p>/changes/${c.slug}</p></div>
+<div class="window__body"><div class="row-top">${chip(regulator(c.source), "reg")}${statusBadge(p.status)}</div>
+<p class="window__title">${c.title}</p>
+${p.next ? html`<p class="window__due"><b>${p.next.kind} ${showDate(p.next.date)}</b> <span>${fromNow(ctx, p.next.date)}</span></p>` : ""}
+${p.para && diff ? html`<div class="window__diff"><p class="window__para"><span class="cite">${p.para.para_id}</span> ${p.para.operation}</p>
+<div class="sbs"><div class="col"><h4>Before</h4>${p.para.before_id !== null ? html`<div class="text">${pieces(diff[0])}</div>` : html`<p class="empty">Not in the document before this change.</p>`}</div>
+<div class="col"><h4>After</h4><div class="text">${pieces(diff[1])}</div></div></div></div>` : ""}
+${p.roles.length ? html`<p class="window__who">Who must act ${p.roles.map((r) => chip(r, "role"))}</p>` : ""}
+</div></div>`;
+}
 
 export function landing(ctx: Ctx, d: { products: ProductTile[]; deadlines: (Deadline & { title: string; number: string })[];
-  until: string; latest: Card[]; stats: Stats }): string {
+  until: string; latest: Card[]; stats: Stats; preview: Preview | null }): string {
   const day = (iso: string) => iso.slice(8, 10).replace(/^0/, "");
-  const body = html`<section class="hero"><p class="eyebrow">RBI deposits · NPCI UPI</p>
-<h1>What changed, who must act, by when</h1>
-<p class="lead">Change entries for RBI deposit rules and NPCI UPI rules, each linked to the paragraph it changes.</p>
-<ul class="stats"><li><b>${d.stats.due}</b> due in 90 days</li><li><b>${d.stats.upcoming}</b> not yet in force</li><li><b>${d.stats.inForce}</b> in force</li></ul></section>
-<div class="split">
-<section class="panel"><h2>Due in the next 90 days</h2>
-${d.deadlines.length ? html`<ol class="due">${d.deadlines.map((x) => html`<li><time class="cal" datetime="${x.date}" title="${showDate(x.date)}"><b>${day(x.date)}</b>${showDate(x.date).split(" ")[1]}</time>
+  const body = html`<section class="hero" data-enter aria-labelledby="hero-h"><div class="wrap hero__grid">
+<div class="hero__text"><p class="notice">${d.stats.due} ${d.stats.due === 1 ? "date" : "dates"} due by ${showDate(d.until)}</p>
+<h1 id="hero-h">RBI and NPCI rule changes for bank tech teams</h1>
+<p class="hero__lead">Each circular becomes a change entry: the paragraph it amends, the old and new text side by side, who must act and the date to comply by.</p>
+<div class="btn-row"><a class="btn btn--primary" href="#due">See dates due</a><a class="btn btn--secondary" href="${href(ctx, "/products/deposits")}">Read deposit rules</a></div></div>
+${d.preview ? html`<a class="hero__window" href="${href(ctx, `/changes/${d.preview.c.slug}`)}">${previewFrame(ctx, d.preview)}</a>` : ""}
+<ul class="hero__facts"><li><b>${d.stats.due}</b> due in 90 days</li><li><b>${d.stats.upcoming}</b> not yet in force</li><li><b>${d.stats.inForce}</b> in force</li></ul></div></section>
+
+<section id="due" class="band"><div class="wrap"><h2>Dates due in the next 90 days</h2>
+${d.deadlines.length ? html`<ol class="due">${d.deadlines.map((x) => html`<li class="card"><time class="cal" datetime="${x.date}" title="${showDate(x.date)}"><b>${day(x.date)}</b>${showDate(x.date).split(" ")[1]}</time>
 <div><p class="due-kind"><span class="kind kind-${x.kind.toLowerCase().replace(/ /g, "-")}">${x.kind}</span> <span class="rel">${fromNow(ctx, x.date)}</span></p>
 <a class="stretch" href="${href(ctx, `/changes/${x.slug}`)}">${x.title}</a> <span class="meta">${x.number}</span></div></li>`)}</ol>`
-    : html`<p class="empty">Nothing falls due between ${showDate(ctx.on)} and ${showDate(d.until)}.</p>`}</section>
-<section class="panel"><h2>Products</h2><ul class="tiles">${d.products.map((p) => html`<li class="tile">
+    : html`<p class="empty">Nothing falls due between ${showDate(ctx.on)} and ${showDate(d.until)}.</p>`}</div></section>
+
+<section class="band"><div class="wrap"><h2>Products covered</h2><ul class="tiles">${d.products.map((p) => html`<li class="card tile">
 <a class="tile-name stretch" href="${href(ctx, `/products/${productSlug(p.name)}`)}">${productName(p.name)}</a>
-<p class="small">${p.changes} ${p.changes === 1 ? "change" : "changes"}${p.upcoming ? html`, <span class="hl">${p.upcoming} not yet in force</span>` : ""}</p>
-${p.children.length ? html`<p class="sub">${p.children.map((c) => html`<a class="pill" href="${href(ctx, `/products/${productSlug(c)}`)}">${productName(c)}</a>`)}</p>` : ""}
-<span class="go">${icon("chevron")}</span></li>`)}</ul></section>
-</div>
-<section><h2>Latest changes</h2><ul class="rows">${d.latest.map((c) => changeRow(ctx, c))}</ul></section>`;
-  return layout(ctx, "Regulator explorer", body, "home");
+<p class="small">${p.changes} ${p.changes === 1 ? "change" : "changes"}${p.upcoming ? html`, ${p.upcoming} not yet in force` : ""}</p>
+${p.children.length ? html`<p class="sub">${p.children.map((c) => html`<a href="${href(ctx, `/products/${productSlug(c)}`)}">${productName(c)}</a>`)}</p>` : ""}
+<span class="go">${icon("chevron")}</span></li>`)}</ul></div></section>
+
+<section class="band"><div class="wrap"><h2>Latest change entries</h2><ul class="rows">${d.latest.map((c) => changeRow(ctx, c))}</ul>
+<div class="btn-row closing-row"><a class="btn btn--secondary" href="${href(ctx, "/products/upi")}">Read UPI rules</a></div></div></section>`;
+  return layout(ctx, "RBI and NPCI rule changes", body, "home", true);
 }
 
 // ---- product page
