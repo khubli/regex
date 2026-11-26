@@ -21,13 +21,13 @@ test("landing: products, deadlines in the next 90 days, latest changes and restr
   assert.match(body, /href="\/products\/deposits"/);
   assert.match(body, /href="\/products\/term-deposits"/);
   assert.match(body, /href="\/products\/upi"/);
-  assert.match(body, /<input type="date" id="asof" name="on" value="2031-08-01"/);   // the date can be picked, not only typed into the URL
-  assert.match(body, /<a href="\/" aria-current="page">Overview/);
-  const due = section(body, "Due in the next 90 days");
+  assert.doesNotMatch(body, /id="asof"|Rules as on/);   // always today's rules: no date picker
+  assert.match(body, /<a class="nav__link" href="\/" aria-current="page">Overview/);
+  const due = section(body, "Dates due in the next 90 days");
   assert.match(due, /datetime="2031-08-15"[^]*?>Expires</);        // the moved expiry, not the original 30 Sep
   assert.match(due, /datetime="2031-09-01"[^]*?>Comply by</);
   assert.doesNotMatch(due, /30 Sep 2031|2031-09-30/);
-  const latest = section(body, "Latest changes");
+  const latest = section(body, "Latest change entries");
   assert.ok(latest.indexOf("Third Amendment") < latest.indexOf("Mask payer handles"), "newest first");
   assert.match(latest, /Not public<\/span><\/div>\n<h3>.*Operating circular 13/);
 });
@@ -113,12 +113,14 @@ test("paragraph page lists every version, the one in force marked", async () => 
   assert.match(body, /<article class="version current">[\s\S]*As issued in CBM\/DOR\/2031-32\/41/);
 });
 
-test("the as-on date changes what is in force and is kept in links", async () => {
-  const { body } = await get("/products/deposits?on=2031-09-02");
-  assert.match(body, /Showing the rules as on 2 Sep 2031/);
-  assert.match(body, /href="\/changes\/meridia-jars-second-amendment-2031\?on=2031-09-02"/);
+test("a later today changes what is in force, and an ?on= date is ignored", async () => {
+  const { body } = await get("/products/deposits", "2031-09-02");
+  assert.match(body, /href="\/changes\/meridia-jars-second-amendment-2031"/);
   assert.match(body, />5\(2\)\(iii\)<\/a>/);
-  assert.doesNotMatch((await get("/products/deposits?on=nonsense")).body, /Showing the rules as on/);
+  assert.match(body, /<h2>Rules in force on 2 Sep 2031/);
+  const old = (await get("/products/deposits?on=2031-09-02")).body;
+  assert.doesNotMatch(old, /Showing the rules as on|\?on=/);
+  assert.doesNotMatch(old, /<h2>Rules in force on 2 Sep 2031/);
 });
 
 test("unknown pages are 404s", async () => {
