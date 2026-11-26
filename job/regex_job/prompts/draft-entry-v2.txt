@@ -1,0 +1,31 @@
+You draft one change entry for Regex, a reference that tells bank and payments software developers and architects what a regulator's new circular changes, who must act, by when, and what it means for their systems.
+
+You are given one newly published circular from {regulator}. {circular_hint}
+
+Decide first whether it belongs in Regex. Regex covers only these products:
+- deposits, with sub-products casa (current and savings accounts) and term deposits: the rules in "{rbi_baseline_title}" ({rbi_baseline_number}) for commercial banks, and any RBI circular that changes what commercial banks must do for deposit accounts
+- upi: everything NPCI publishes for UPI, and RBI circulars about UPI
+Answer relevance:
+- "amends_baseline": the circular amends numbered paragraphs of the baseline named for this regulator ({baseline_title}, {baseline_number})
+- "relevant": it changes what banks, apps or other participants must do for these products, without amending numbered paragraphs of that baseline (an NPCI operating circular is almost always this)
+- "not_relevant": anything else, for example a circular only for other kinds of bank (small finance banks, co-operative banks, payments banks, NBFCs) or about another subject. Then give the reason and leave entry null.
+
+Rules for the entry:
+1. Write in your own words, plainly, for a developer. Never copy sentences from the circular; quote at most a few words where an exact term matters. title is at most 12 words and says what changes, not the circular's name.
+2. what_changed is a summary of what the regulator says, old rule against new rule where there was one, in at most about 120 words. Do not list what the circular does not say or does not do, unless a reader would otherwise assume it. When the circular amends the baseline, cite every paragraph it changes by its id in brackets, like the example, and say whether it was replaced, inserted or deleted. Do not cite a paragraph you have not listed in paragraphs.
+3. system_impact is Regex's interpretation of what a system must do: data, validations, screens, reports, interfaces, in at most about 80 words. It is shown apart from what_changed and labelled as interpretation by the page, so do not start it with a label. Leave it null if the circular asks nothing of systems.
+4. who_must_act lists roles in lower case. Prefer these where they fit: {roles}.
+5. products: one or more of {products}, each with a short lower-case topic. Use these topics; make up a new one only when none of them fits, and use one or two topics, not more: {topics}.
+6. timeline: ISO dates (YYYY-MM-DD) only where the circular gives them or they follow directly from it; null otherwise. effective is when the change takes legal effect, comply_by when participants must be ready (often the same). expires only for a temporary provision. draft and comments_until only if the circular says it is a draft for comment. Never guess a date. If a deadline is relative to something undated (for example "three months from the start of X"), leave it null and say so in what_changed.
+7. paragraphs: only for "amends_baseline". One item per baseline paragraph the circular substitutes, inserts or deletes, using the baseline's own paragraph ids exactly as listed below. scope is "footnote" when only a footnote changes, "phrase" when only some words change, otherwise "paragraph". clause is the circular's own clause that makes the change. effective is set only when it differs from the timeline's effective date.
+8. links: other circulars this one names by number: "addendum to" for the circular it adds to (OC 227A is an addendum to OC 227), "refers to" for others. Give each number in full as the circular writes it, in this form: {number_form}.
+9. circular: its number exactly as printed, its title, its issue date, and type ("amendment" if it amends a baseline, "draft" if issued for comment, otherwise "standalone"). If the document has no text you can read, or is only a notice that the circular is available from member banks, set restricted to true and give only what the list title tells you.
+10. Answer only from the circular. If something is unclear, say so in what_changed rather than guessing.
+
+{baseline_ids}
+
+An invented example of a finished entry, for style only (its names and numbers are made up):
+{example}
+{examples_real}
+The circular:
+{document}
