@@ -6,7 +6,7 @@ import { type Piece, wordDiff } from "./textdiff.ts";
 
 export type Ctx = { today: string; corrections?: string };
 
-const REGULATOR: Record<string, string> = { rbi: "RBI", npci: "NPCI" };
+const REGULATOR: Record<string, string> = { rbi: "RBI", npci: "NPCI", sebi: "SEBI" };
 const regulator = (s: string) => REGULATOR[s] ?? s.toUpperCase();
 const REVIEW: Record<string, string> = { hand_written: "Hand-written entry", ai_drafted: "AI-drafted entry", corrected: "Corrected entry" };
 const VERIFY: Record<string, string> = {
@@ -36,7 +36,15 @@ export function fromNow(ctx: Ctx, iso: string): string {
   return days > 0 ? `in ${days} days` : `${-days} days ago`;
 }
 
-export type Section = "home" | "deposits" | "upi" | null;
+export type Section = "home" | "deposits" | "upi" | "stock-broking" | null;
+const SECTIONS = ["deposits", "upi", "stock-broking"];
+const TOP: Record<string, string> = { casa: "deposits", "term-deposits": "deposits" };
+/** The header tab a product belongs to. */
+const sectionOf = (product: string | undefined | null): Section => {
+  if (!product) return null;
+  const slug = TOP[productSlug(product)] ?? productSlug(product);
+  return SECTIONS.includes(slug) ? (slug as Section) : null;
+};
 
 export function layout(ctx: Ctx, title: string, body: Html, active: Section = null, bare = false): string {
   const nav = (key: Section, path: string, label: string) =>
@@ -45,7 +53,7 @@ export function layout(ctx: Ctx, title: string, body: Html, active: Section = nu
   return "<!doctype html>" + html`<html lang="en" data-radius="sharp" data-buttons="tonal"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${title} · Regex</title>
-<meta name="description" content="RBI and NPCI rule changes for bank tech teams: what each circular amends, who must act and by when.">
+<meta name="description" content="RBI, NPCI and SEBI rule changes for bank and broker tech teams: what each circular amends, who must act and by when.">
 <link rel="preload" href="/fonts/funnel-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/funnel-display.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/styles.css"><link rel="manifest" href="/manifest.webmanifest">
@@ -53,12 +61,12 @@ export function layout(ctx: Ctx, title: string, body: Html, active: Section = nu
 <script src="/app.js" defer></script></head>
 <body><header class="nav"><div class="wrap nav__bar"><a class="skip-link" href="#top">Skip to content</a>
 <a class="nav__logo" href="/"><span class="mark" aria-hidden="true"></span>Regex</a>
-<nav class="nav__links" aria-label="Sections">${nav("home", "/", "Overview")}${nav("deposits", "/products/deposits", "Deposits")}${nav("upi", "/products/upi", "UPI")}</nav>
+<nav class="nav__links" aria-label="Sections">${nav("home", "/", "Overview")}${nav("deposits", "/products/deposits", "Deposits")}${nav("upi", "/products/upi", "UPI")}${nav("stock-broking", "/products/stock-broking", "Stock broking")}</nav>
 </div></header>
 <main id="top">${bare ? body : html`<div class="wrap page">${body}</div>`}</main>
 <footer class="footer closing"><div class="wrap footer__in">
 <p class="footer__name">Regex</p>
-<div class="footer__cols"><div><h3>Products</h3><ul>${link("/products/deposits", "Deposits")}${link("/products/casa", "CASA")}${link("/products/term-deposits", "Term deposits")}${link("/products/upi", "UPI")}</ul></div>
+<div class="footer__cols"><div><h3>Products</h3><ul>${link("/products/deposits", "Deposits")}${link("/products/casa", "CASA")}${link("/products/term-deposits", "Term deposits")}${link("/products/upi", "UPI")}${link("/products/stock-broking", "Stock broking")}</ul></div>
 <div class="footer__note"><h3>How to read it</h3><p>Regex summarises circulars and links every statement to the regulator's paragraph. The regulator's own text is the authority.
 Anything marked <span class="interp-word">interpretation</span> is Regex's reading, not the regulator's.</p></div></div>
 <p class="footer__legal">Regex, regulator explorer · ${ctx.today.slice(0, 4)}</p>
@@ -141,7 +149,7 @@ export function landing(ctx: Ctx, d: { products: ProductTile[]; deadlines: (Dead
   const day = (iso: string) => iso.slice(8, 10).replace(/^0/, "");
   const body = html`<section class="hero" data-enter aria-labelledby="hero-h"><div class="wrap hero__grid">
 <div class="hero__text"><p class="notice">${d.stats.due} ${d.stats.due === 1 ? "date" : "dates"} due by ${showDate(d.until)}</p>
-<h1 id="hero-h">RBI and NPCI rule changes for bank tech teams</h1>
+<h1 id="hero-h">RBI, NPCI and SEBI rule changes for bank and broker tech teams</h1>
 <p class="hero__lead">Each circular becomes a change entry: the paragraph it amends, the old and new text side by side, who must act and the date to comply by.</p>
 <div class="btn-row"><a class="btn btn--primary" href="#due">See dates due</a><a class="btn btn--secondary" href="/products/deposits">Read deposit rules</a></div></div>
 ${d.preview ? html`<a class="hero__window" href="${`/changes/${d.preview.c.slug}`}">${previewFrame(ctx, d.preview)}</a>` : ""}
@@ -161,7 +169,7 @@ ${p.children.length ? html`<p class="sub">${p.children.map((c) => html`<a href="
 
 <section class="band"><div class="wrap"><h2>Latest change entries</h2><ul class="rows">${d.latest.map((c) => changeRow(ctx, c))}</ul>
 <div class="btn-row closing-row"><a class="btn btn--secondary" href="/products/upi">Read UPI rules</a></div></div></section>`;
-  return layout(ctx, "RBI and NPCI rule changes", body, "home", true);
+  return layout(ctx, "RBI, NPCI and SEBI rule changes", body, "home", true);
 }
 
 // ---- product page
@@ -212,7 +220,7 @@ ${b.groups.map((g) => {
     return html`<section class="group" id="${anchor(g.name)}"><h3 class="cap">${g.name}${g.fromMap ? "" : html` <span class="small">(chapter, not yet mapped)</span>`}</h3>
 ${g.items.map((i) => rule(ctx, d.name, i, base))}</section>`;
   })}</div>`)}</section></div>`;
-  return layout(ctx, productName(d.name), body, productSlug(top) === "upi" ? "upi" : top === "deposits" ? "deposits" : null);
+  return layout(ctx, productName(d.name), body, sectionOf(top));
 }
 
 // ---- change detail
@@ -324,7 +332,7 @@ ${awaiting.length ? html`<p class="verify verify-awaiting">Named by the circular
 ${c.depends_number ? html`<section class="field"><h2>Depends on</h2><dl class="plain"><dt>Depends on</dt><dd>${c.depends_title ?? c.depends_number} (${c.depends_number})${c.depends_url ? html`, <a href="${c.depends_url}" rel="noopener">original</a>` : ""}</dd></dl></section>` : ""}
 </aside>
 </div>`;
-  return layout(ctx, c.title, body, product === "upi" ? "upi" : product ? "deposits" : null);
+  return layout(ctx, c.title, body, sectionOf(product));
 }
 
 // ---- paragraph page

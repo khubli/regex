@@ -6,7 +6,7 @@ This repo is the **engine**. It is private now and will be made public later. Th
 
 ## Status
 
-Planning and the four spikes are done. Build step 1 is done: both baselines load by paragraph (`job/regex_job/`, `schema/0001_baselines.sql`), into a local SQLite file for now; D1 runs the same schema. Build step 2's engine side is done: hand-written entries (TOML) are entered and a regulator's newly published version is applied by paragraph diff (`regex_job.amend`, `schema/0002_changes.sql`); entering the real amendments is done from `regex-data`. Build step 3 is done: the three screens are a Worker in `app/` that renders HTML from D1 (`schema/0003_topic_map.sql` adds the topic map the product page groups by; `regex_job.export` writes the SQL that loads D1). CI and deployment follow the 100x pattern: tests here on every change, the deploy runs from `regex-data` to regex.khubli.in behind Cloudflare Access (`docs/technical-design.md`, "Deployment and CI"); deploys happen only from CI. Build steps 4 and 5 are built: the nightly reader (`regex_job.sources`, `reader`, `draft`, `llm`; wired in `regex-data/reader/nightly.py`, run nightly by GitHub Actions there) lists new RBI and NPCI circulars, keeps originals in R2, drafts AI-labelled entries checked by code, and applies an RBI amendment's paragraphs when RBI publishes its updated version (`schema/0004_awaiting.sql`). Not built yet: extracting provisional paragraph text at issue (operation extraction) and its verify step. Throwaway spike code lives in `regex-data/spikes/`; rewrite anything worth keeping here, against invented samples.
+Planning and the four spikes are done. Build step 1 is done: both baselines load by paragraph (`job/regex_job/`, `schema/0001_baselines.sql`), into a local SQLite file for now; D1 runs the same schema. Build step 2's engine side is done: hand-written entries (TOML) are entered and a regulator's newly published version is applied by paragraph diff (`regex_job.amend`, `schema/0002_changes.sql`); entering the real amendments is done from `regex-data`. Build step 3 is done: the three screens are a Worker in `app/` that renders HTML from D1 (`schema/0003_topic_map.sql` adds the topic map the product page groups by; `regex_job.export` writes the SQL that loads D1). CI and deployment follow the 100x pattern: tests here on every change, the deploy runs from `regex-data` to regex.khubli.in behind Cloudflare Access (`docs/technical-design.md`, "Deployment and CI"); deploys happen only from CI. Build steps 4 and 5 are built: the nightly reader (`regex_job.sources`, `reader`, `draft`, `llm`; wired in `regex-data/reader/nightly.py`, run nightly by GitHub Actions there) lists new RBI, NPCI and SEBI circulars, keeps originals in R2, drafts AI-labelled entries checked by code, and applies an RBI amendment's paragraphs when RBI publishes its updated version (`schema/0004_awaiting.sql`). Not built yet: extracting provisional paragraph text at issue (operation extraction) and its verify step. Throwaway spike code lives in `regex-data/spikes/`; rewrite anything worth keeping here, against invented samples.
 
 ## Hard rules
 
@@ -20,11 +20,11 @@ Planning and the four spikes are done. Build step 1 is done: both baselines load
 
 ## MVP scope
 
-- Regulators: RBI and NPCI only.
-- Products: deposits (CASA, term deposits) and UPI.
-- Baselines: RBI Commercial Banks - Interest Rate on Deposits Directions, 2025; NPCI UPI Consolidated Circular v1.0.
+- Regulators: RBI, NPCI and SEBI (SEBI added 20 Nov 2026; its own circulars only, not the exchanges').
+- Products: deposits (CASA, term deposits), UPI and stock broking.
+- Baselines: RBI Commercial Banks - Interest Rate on Deposits Directions, 2025; NPCI UPI Consolidated Circular v1.0; SEBI Master Circular for Stock Brokers, 17 Jun 2025.
 - Screens: landing, product page, change detail.
-- Later, not now: ask bar, MCP server, weekly digest, SEBI and the exchanges, insurance.
+- Later, not now: ask bar, MCP server, weekly digest, other SEBI master circulars, the exchanges and depositories, insurance.
 
 Do not build "later" items unless asked, even if they look easy.
 
@@ -32,7 +32,7 @@ Do not build "later" items unless asked, even if they look easy.
 
 | Part | Choice |
 | --- | --- |
-| Nightly job | Python, run by a GitHub Actions scheduled workflow that lives in `regex-data`. RBI is parsed from HTML; NPCI PDFs with pdfplumber |
+| Nightly job | Python, run by a GitHub Actions scheduled workflow that lives in `regex-data`. RBI is parsed from HTML; NPCI and SEBI PDFs with pdfplumber |
 | Raw documents | Cloudflare R2, private |
 | Structured data | Cloudflare D1 |
 | Web app | Cloudflare Worker serving a PWA (TypeScript) |
@@ -72,4 +72,4 @@ A baseline document is split into numbered paragraphs (RBI: 7(3), 27(3)(iv); NPC
 - `docs/concept.md` - the idea, the entry template, lessons from the three walkthroughs
 - `docs/prd.md` - MVP scope, screens, pipeline, decisions, source terms
 - `docs/technical-design.md` - stack, data model, ingestion, diff and drafting, LLM provider, repo split, spikes
-- `docs/spike-findings.md` - results of the four spikes (all run, 14-15 Nov 2026)
+- `docs/spike-findings.md` - results of the spikes (1-4 run 14-15 Nov 2026; 5 and 6 on 20 Nov)

@@ -1,13 +1,14 @@
-You draft one change entry for Regex, a reference that tells bank and payments software developers and architects what a regulator's new circular changes, who must act, by when, and what it means for their systems.
+You draft one change entry for Regex, a reference that tells bank, payments and broking software developers and architects what a regulator's new circular changes, who must act, by when, and what it means for their systems.
 
 You are given one newly published circular from {regulator}. {circular_hint}
 
 Decide first whether it belongs in Regex. Regex covers only these products:
 - deposits, with sub-products casa (current and savings accounts) and term deposits: the rules in "{rbi_baseline_title}" ({rbi_baseline_number}) for commercial banks, and any RBI circular that changes what commercial banks must do for deposit accounts
 - upi: everything NPCI publishes for UPI, and RBI circulars about UPI
+- stock broking: the rules in "{sebi_baseline_title}" ({sebi_baseline_number}), and any SEBI circular that changes what stock brokers, trading members or clearing members must do for their clients, client funds and securities, accounts, orders, trading apps and systems, margins or reporting. A SEBI circular only for other intermediaries (mutual funds, portfolio managers, investment advisers, research analysts, debenture trustees, issuers, REITs, InvITs, AIFs) is not relevant
 Answer relevance:
 - "amends_baseline": the circular amends numbered paragraphs of the baseline named for this regulator ({baseline_title}, {baseline_number})
-- "relevant": it changes what banks, apps or other participants must do for these products, without amending numbered paragraphs of that baseline (an NPCI operating circular is almost always this)
+- "relevant": it changes what banks, apps, brokers or other participants must do for these products, without amending numbered paragraphs of that baseline (an NPCI operating circular is almost always this, and so is a SEBI circular that adds a new requirement without naming a paragraph of the master circular)
 - "not_relevant": anything else, for example a circular only for other kinds of bank (small finance banks, co-operative banks, payments banks, NBFCs) or about another subject. Then give the reason and leave entry null.
 
 Rules for the entry:

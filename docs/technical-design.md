@@ -10,6 +10,7 @@ Regex serves from Cloudflare like the rest of the khub suite: a nightly job on a
 flowchart TD
     RBI[RBI notifications] -->|once a night| JOB
     NPCI[NPCI UPI circulars] --> JOB
+    SEBI[SEBI circulars] --> JOB
     LLM[LLM provider] <-->|extract, draft| JOB
     subgraph JOB[Nightly job: GitHub Actions, scheduled]
         F[1 Fetch] --> P[2 Parse] --> A[3 Extract, apply] --> D[4 Draft entry] --> V[5 Verify against regulator's version]
@@ -129,15 +130,33 @@ Each source gets a small adapter with the same three jobs: list new items, fetch
 | Paragraph numbering | Paragraph, sub-paragraph, item, sub-item: 7(3), 27(3)(iv), 32(2)(i)(a). Rebuilt from each paragraph's leading marker, because the page is a flat run of paragraphs. Some items have no printed marker and take their number from list position | Part, section, clause, sub-clause: 12, 12.8, 12.9.1; annexures A to G. Split from the extracted text on the leading number, accepting a marker only when it is the next in sequence (spike 2). Sections 34 and 35 have clauses but no heading line; five sections have no numbered clauses and are single units; lettered items below sub-clause level stay inside their clause |
 | Restricted items | None seen | Listed without a document; stored as restricted |
 
+### SEBI (added 20 Nov 2026)
+
+SEBI follows the same three jobs. Spike 6 (20 Nov 2026, from a GitHub runner) settled the shape.
+
+| | SEBI |
+| --- | --- |
+| List source | The circulars listing and the master circulars listing (HTML, the 25 newest a page): one row per circular with its date (`Nov 17, 2026`) and a link to its page, `/legal/<kind>/<mon-yyyy>/<slug>_<id>.html`. Keyed on the id at the end of the link. The RSS feed was empty. A night reads the first page of each; SEBI issues a few a week |
+| Timeout and retry | Default timeout, no retry |
+| Format | A page per circular that embeds the PDF through the site's viewer; the PDF's own address (`/sebi_data/attachdocs/...`) is on the page too, and that is what is fetched. PDFs are text-based. Parsed with pdfplumber (`regex_job.sebi_pdf`) |
+| Tables, footnotes, page furniture | Tables found by position, as for NPCI; a table running over a page is joined. Footnotes in smaller print under their paragraph, most of them "Reference: Circular ..." naming the circular the paragraph came from, with a raised marker of one to three digits. Page numbers removed |
+| Published versions | None between reissues. SEBI reissues a master circular in full, roughly once a year, superseding the last; the new one is a new document with a new number |
+| Identifier | SEBI/HO/MIRSD/MIRSD-PoD/P/CIR/2025/90 style, printed at the top of the PDF with the date; read from the PDF, since the list carries only the title and date |
+| Baseline | Master Circular for Stock Brokers, 17 June 2025 (399 pages) |
+| Paragraph numbering | Parts with a roman numeral and an upper-case title (I. REGISTRATION OF STOCK BROKERS), sections numbered through the whole document (1 to 98), dotted paragraphs up to four levels below a section printed with a trailing dot (15.3.2.1.), then annexures (Annexure-1 onwards) and an appendix of rescinded circulars. Ids: `PART I`, `15`, `15.3.2.1`, `Annexure-1`, `Appendix`. As for NPCI, a number starts a paragraph only when it is the next one expected; a number with no trailing dot followed by a lower-case word is a wrapped cross-reference. The body starts at the part I heading followed by section 1 and paragraph 1.1, because the covering letter has roman paragraphs and the contents pages repeat the headings. The contents give section numbers only, and the check is that every one is found |
+| Restricted items | None seen |
+
+**Decided 20 Nov 2026:** an AI-drafted SEBI circular that names paragraphs of the master circular is entered with them awaiting, as RBI's are. Most SEBI circulars name none and are standalone. When SEBI reissues the master circular, the reader raises an alert and applies nothing: a reissue renumbers sections as it folds in the year's circulars, so a diff by paragraph id would not line up. Loading a reissue as the next baseline, with its own map, is a person's job for now.
+
 ### The nightly reader (built 20 Nov 2026)
 
 Decided 20 Nov 2026: the reader runs as a scheduled GitHub Actions workflow in `regex-data` (02:00 India time), because project cloud sessions cannot reach the regulators' sites and hosted runners can. The engine holds the parts, each tested against invented samples; `regex-data/reader/nightly.py` wires them together.
 
 | Part | Module | What it does |
 | --- | --- | --- |
-| List | `regex_job.sources` | RBI: the notifications index, a date row then one row per notification, keyed on the page's `Id`; the index carries no circular number, so it is read from the page. NPCI: the JSON list for the year in one request (`size=100`), keyed on the OC number from the title plus the file path. The file path is in `media`, itself a JSON string, and is empty for a restricted circular. Both check the shape of what they read and fail on anything else |
+| List | `regex_job.sources` | SEBI: the first page of the circulars and master circulars listings, keyed on the id in each link; the PDF's address is read from the circular's page. RBI: the notifications index, a date row then one row per notification, keyed on the page's `Id`; the index carries no circular number, so it is read from the page. NPCI: the JSON list for the year in one request (`size=100`), keyed on the OC number from the title plus the file path. The file path is in `media`, itself a JSON string, and is empty for a restricted circular. Both check the shape of what they read and fail on anything else |
 | Fetch | `sources.Fetcher` | One attempt per URL, a fixed delay, an honest user agent, status and timing logged; the NPCI retry described below; a 4xx or a block page fails |
-| Read | `regex_job.reader` | An RBI notification page becomes plain lines (footnote markers, list positions and table rows kept); its number and date come from the lines above the body. An NPCI PDF's text layer is read; a scan has none, and the model is given the PDF itself |
+| Read | `regex_job.reader` | A SEBI PDF's text layer is read, and its number and date from the top of the first page. An RBI notification page becomes plain lines (footnote markers, list positions and table rows kept); its number and date come from the lines above the body. An NPCI PDF's text layer is read; a scan has none, and the model is given the PDF itself |
 | Draft | `regex_job.draft`, prompt `prompts/draft-entry-v2.txt` | The model decides relevance (amends the baseline, relevant, not relevant) and drafts the entry. Code checks it: every paragraph named must exist in the baseline (an insert's parent must), dates are ISO, products are known, and what changed cites every paragraph named, or the entry is flagged; a topic not in the topic map is flagged too. v2 (26 Nov 2026) caps the length of title, what changed and system impact and keeps topics to the map, after the first real tries (the RBI second amendment and NPCI OC-234) matched the hand entries on paragraphs, operations, dates and roles but ran long and invented topics |
 | Provider | `regex_job.llm` | The provider interface below |
 
@@ -244,7 +263,7 @@ Anyone who deploys the engine runs their own nightly fetch into their own databa
 
 ## Spikes and risks
 
-Four spikes ran before the build, in the private repo. All four are done; numbers and detail are in `spike-findings.md`, and their effects are folded into the sections above.
+Four spikes ran before the build, in the private repo, and two more since (5: the listings for the reader; 6: SEBI). All are done; numbers and detail are in `spike-findings.md`, and their effects are folded into the sections above.
 
 | Spike | Answer | What it changed here |
 | --- | --- | --- |
@@ -252,13 +271,15 @@ Four spikes ran before the build, in the private repo. All four are done; number
 | 2. NPCI PDF to paragraphs | Yes for numbered clauses; tables and the footnote need layout data | pdfplumber. Dotted clause ids. Tables stored as rows and cells |
 | 3. RBI paragraph parse | Yes; every paragraph the amendments name resolves to one parsed paragraph | RBI's published versions are the ground truth. Paragraph versions include continuations, tables and footnotes. Verify states. Parser self-checks |
 | 4. Operation extraction | What changed, where and from when were right every time; extracted text was not always what RBI later published | Extraction is provisional and is replaced by the version diff. Three operation scopes. Narrowest scope preferred. Normalised comparison |
+| 6. SEBI (20 Nov 2026) | Hosted runners reach sebi.gov.in; the listings are plain HTML; the stock brokers master circular is a 399-page text PDF numbered like NPCI's, four levels deep | `regex_job.sebi_pdf`, the SEBI list adapter, the SEBI section above |
 
 Still open after the spikes:
 
 - A second LLM provider has not been tested. The Claude API and OpenRouter providers exist in `regex_job.llm` but have not been through the parity check.
 - NPCI has not yet amended the Consolidated Circular, so it is unknown whether a new version renumbers clauses. The eight UPI operating circulars issued between its cut-off and mid-November 2026 cite no clause of it: each refers only to earlier operating circulars by number, so all were entered as standalone changes linked to their parent circular.
 - NPCI's recent circular PDFs are image scans with no text layer, and the list endpoint carries no dates. Reading them needs page images or OCR, and the issue date has to come from the document itself, not the list or the file's metadata.
-- Only one RBI Master Direction and one NPCI document have been parsed. Other documents may be laid out differently.
+- Only one RBI Master Direction, one NPCI document and one SEBI master circular have been parsed. Other documents may be laid out differently.
+- SEBI's site terms have not been read in full.
 - No amendment tested deletes a paragraph, and none is worded loosely without paragraph numbers.
 - Whether NPCI's intermittent failures recur night after night.
 - Whether an unchanged re-fetch is stored again in R2.

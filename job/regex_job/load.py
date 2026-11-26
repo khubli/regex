@@ -22,6 +22,9 @@ def parse_file(source: str, path: str):
     if source == "npci":
         from . import npci_pdf
         return npci_pdf.parse(path)
+    if source == "sebi":
+        from . import sebi_pdf
+        return sebi_pdf.parse(path)
     raise ValueError("unknown source %r" % source)
 
 
@@ -94,8 +97,8 @@ def write(db, doc, *, schema_sql=None, source_url=None, valid_from=None, r2_key=
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--source", required=True, choices=["rbi", "npci"])
-    ap.add_argument("--file", required=True, help="HTML page (rbi) or PDF (npci)")
+    ap.add_argument("--source", required=True, choices=["rbi", "npci", "sebi"])
+    ap.add_argument("--file", required=True, help="HTML page (rbi) or PDF (npci, sebi)")
     ap.add_argument("--db", help="SQLite file to write; omit with --dry-run")
     ap.add_argument("--schema", help="schema SQL to apply first (safe to re-apply)")
     ap.add_argument("--source-url")

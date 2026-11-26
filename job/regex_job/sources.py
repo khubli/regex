@@ -10,6 +10,10 @@ the run instead of reading as "nothing new".
     NPCI  the JSON endpoint behind the UPI circulars page, by year. Roughly newest first,
           can repeat a circular, carries no dates. Keyed on the OC number parsed from the
           title plus the file path, never on list position or the list's ids.
+    SEBI  the circulars and master circulars listings (HTML, 25 newest a page): one row per
+          circular with its date and a link to its page (/legal/<kind>/<mon-yyyy>/<slug>_<id>.html).
+          Keyed on the id at the end of the link. The page embeds the PDF; its number is read
+          from the PDF. The RSS feed was empty when spike 6 looked (20 Nov 2026).
 
 The Fetcher is polite: one attempt per URL, a fixed delay between requests, an honest
 user agent, and status and timing logged for every request. The one retry allowed is
@@ -31,6 +35,8 @@ USER_AGENT = "regex-reader/0.1 (regulator explorer; private, one low-volume read
 RBI_INDEX = "https://www.rbi.org.in/Scripts/NotificationUser.aspx"
 NPCI_LIST = "https://www.npci.org.in/api/circulars/upi?year={year}&sortBy=desc&size=100"
 NPCI_FILES = "https://www.npci.org.in"
+SEBI_LISTS = {"circulars": "https://www.sebi.gov.in/sebiweb/home/HomeAction.do?doListing=yes&sid=1&ssid=7&smid=0",
+              "master-circulars": "https://www.sebi.gov.in/sebiweb/home/HomeAction.do?doListing=yes&sid=1&ssid=6&smid=0"}
 BLOCK_MARKERS = ("access denied", "request rejected", "captcha", "are you a human", "unusual traffic")
 
 
@@ -237,6 +243,46 @@ def _npci_path(f) -> str | None:
     return None
 
 
+# ---- SEBI
+
+RE_SEBI_LINK = re.compile(r"""href=["'](https?://www\.sebi\.gov\.in)?(/legal/(circulars|master-circulars)/[a-z]{3}-\d{4}/[^"'#?]+_(\d+)\.html)["'][^>]*>(.*?)</a>""",
+                          re.S | re.I)
+RE_SEBI_DATE = re.compile(r"\b([A-Z][a-z]{2} \d{1,2}, \d{4})\b")
+RE_SEBI_PDF = re.compile(r"""(https?://www\.sebi\.gov\.in)?(/sebi_data/attachdocs/[a-z]{3}-\d{4}/[\w.-]+\.pdf)""", re.I)
+SEBI_SITE = "https://www.sebi.gov.in"
+
+
+def parse_sebi_list(page: bytes | str, kind: str = "circulars") -> list[Item]:
+    """Rows of one SEBI listing page: date, title, link. Every row with a circular link must have a date."""
+    text = page.decode("utf-8", "replace") if isinstance(page, bytes) else page
+    items = []
+    for row in RE_ROW.findall(text):
+        m = RE_SEBI_LINK.search(row)
+        if not m:
+            continue
+        d = RE_SEBI_DATE.search(_text(row))
+        listed = _us_date(d.group(1)) if d else None
+        if listed is None:
+            raise SourceError("SEBI list: circular %s has no date in its row" % m.group(4))
+        title = _text(m.group(5))
+        if not title:
+            raise SourceError("SEBI list: circular %s has no title" % m.group(4))
+        items.append(Item(source="sebi", key="sebi:%s" % m.group(4), title=title, url=SEBI_SITE + m.group(2),
+                          doc_url=SEBI_SITE + m.group(2), listed=listed, extra={"kind": m.group(3).lower()}))
+    if not items:
+        raise SourceError("SEBI list (%s): no dated circular rows found; the page layout may have changed" % kind)
+    return dedupe(items)
+
+
+def sebi_pdf_url(page: bytes | str) -> str:
+    """The PDF a SEBI circular page embeds (the file itself, not the site's PDF viewer)."""
+    text = page.decode("utf-8", "replace") if isinstance(page, bytes) else page
+    m = RE_SEBI_PDF.search(text)
+    if not m:
+        raise SourceError("SEBI circular page: no attached PDF found")
+    return SEBI_SITE + m.group(2)
+
+
 def dedupe(items: list[Item]) -> list[Item]:
     seen, out = set(), []
     for i in items:
@@ -250,6 +296,14 @@ def dedupe(items: list[Item]) -> list[Item]:
 
 def list_rbi(fetch: Fetcher) -> list[Item]:
     return parse_rbi_index(fetch.get(RBI_INDEX, accept="text/html"))
+
+
+def list_sebi(fetch: Fetcher) -> list[Item]:
+    """The newest page of SEBI's circulars and of its master circulars."""
+    out = []
+    for kind, url in SEBI_LISTS.items():
+        out += parse_sebi_list(fetch.get(url, accept="text/html"), kind)
+    return dedupe(out)
 
 
 def list_npci(fetch: Fetcher, year: int) -> list[Item]:

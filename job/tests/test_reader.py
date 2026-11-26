@@ -48,6 +48,33 @@ class ListTest(unittest.TestCase):
         self.assertEqual(len(sources.dedupe(items)), 4)
         self.assertIsNone(by_id[797].number)                      # not an operating circular
 
+    def test_sebi_list(self):
+        items = sources.parse_sebi_list((LISTINGS / "harbourline-circulars.html").read_bytes())
+        self.assertEqual([(i.key, i.listed) for i in items], [("sebi:9203", "2031-03-21"), ("sebi:9202", "2031-03-14"),
+                                                              ("sebi:9201", "2031-03-07")])     # the repeat is dropped
+        self.assertEqual(items[2].title, "Amendment to Master Circular for Wharf Brokers – client funds")
+        self.assertEqual(items[1].url, "https://www.sebi.gov.in/legal/circulars/mar-2031/review-of-the-framework-for-lighthouse-funds_9202.html")
+        self.assertEqual(items[0].extra["kind"], "circulars")
+
+    def test_sebi_list_that_changed_shape_fails(self):
+        with self.assertRaises(sources.SourceError):
+            sources.parse_sebi_list("<html><table><tr><td>Nothing here</td></tr></table></html>")
+        with self.assertRaises(sources.SourceError):         # a circular row with no date
+            sources.parse_sebi_list('<table><tr><td><a href="/legal/circulars/mar-2031/x_1.html">X</a></td></tr></table>')
+
+    def test_sebi_page_gives_the_pdf_not_the_viewer(self):
+        url = sources.sebi_pdf_url((LISTINGS / "harbourline-circular-page.html").read_bytes())
+        self.assertEqual(url, "https://www.sebi.gov.in/sebi_data/attachdocs/mar-2031/1931234567890.pdf")
+        with self.assertRaises(sources.SourceError):
+            sources.sebi_pdf_url("<html><p>No file</p></html>")
+
+    def test_sebi_number_and_date_from_the_pdf_text(self):
+        got = reader.sebi_circular("[page 1]\nCIRCULAR\nHSB/HO/WBD/WBD-PoD/P/CIR/2031/52 March 07, 2031\nTo,\nAll wharf brokers")
+        self.assertEqual(got, {"number": "HSB/HO/WBD/WBD-PoD/P/CIR/2031/52", "issued": "2031-03-07"})
+        got = reader.sebi_circular("CIRCULAR\nHSB/HO/WBD/P/CIR/2031/53\nMarch 9, 2031")
+        self.assertEqual(got["issued"], "2031-03-09")
+        self.assertEqual(reader.sebi_circular("no number here"), {"number": None, "issued": None})
+
     def test_npci_numbers(self):
         cases = {("UPI | OC No. 186A | FY 2026-27 | x", None): "NPCI/UPI/OC-186A/2026-27",
                  ("UPI OC-229A_ ISD GSTIN", "FY 26-27"): "NPCI/UPI/OC-229A/2026-27",

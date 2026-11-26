@@ -2,13 +2,13 @@
 
 Last updated 20 Nov 2026. Living version: https://claude.ai/artifact/4f53EFLSSQMgbXaKx2N5hc
 
-The MVP shows a developer or architect what changed in RBI deposit rules and NPCI UPI rules, by when it must be live, and what it means for their system.
+The MVP shows a developer or architect what changed in RBI deposit rules, NPCI UPI rules and SEBI rules for stock brokers, by when it must be live, and what it means for their system.
 
 ## Goal and users
 
 Regex turns regulatory circulars into change entries a developer can act on. The MVP proves this for two products.
 
-- **Primary user:** developers and architects in banking and payments IT.
+- **Primary user:** developers and architects in banking, payments and broking IT.
 - **Not the target:** compliance teams. They can use it, but it is not built to their audit needs.
 - **Problems solved:** knowing which rules apply to a product, seeing what a new circular changed against what existed, and knowing the deadline.
 
@@ -16,14 +16,14 @@ Regex turns regulatory circulars into change entries a developer can act on. The
 
 | | In the MVP | Later |
 | --- | --- | --- |
-| Regulators | RBI, NPCI | SEBI, exchanges, depositories, CERT-In; insurance in phase two |
-| Products | Deposits (CASA, term deposits), UPI | Payments beyond UPI, equity and trade flow, order booking |
-| Baseline | RBI Commercial Banks - Interest Rate on Deposits Directions, 2025; NPCI UPI Consolidated Circular v1.0 | Other bank types, other Master Directions |
+| Regulators | RBI, NPCI, SEBI (its own circulars) | Exchanges, depositories, CERT-In; insurance in phase two |
+| Products | Deposits (CASA, term deposits), UPI, stock broking | Payments beyond UPI, other SEBI intermediaries (mutual funds, portfolio managers, advisers) |
+| Baseline | RBI Commercial Banks - Interest Rate on Deposits Directions, 2025; NPCI UPI Consolidated Circular v1.0; SEBI Master Circular for Stock Brokers (17 June 2025) | Other bank types, other Master Directions, other SEBI master circulars |
 | History | Baselines plus every amendment since | Older superseded circulars |
 | Outputs | Landing page, product page, change detail, deadline view | Ask bar, MCP server, weekly digest |
-| Ingestion | Nightly check of the two sources | Draft and consultation tracking |
+| Ingestion | Nightly check of the three sources | Draft and consultation tracking |
 
-SEBI waits because its rules cascade through exchange and depository circulars. RBI and NPCI each have one consolidated baseline to diff against.
+**SEBI (decided 20 Nov 2026, Krishna).** SEBI was deferred because its rules cascade through exchange and depository circulars. It is now in, limited to SEBI's own circulars, with one baseline like the other two: the Master Circular for Stock Brokers, the consolidated text for one kind of intermediary. The exchange and depository circulars that pass SEBI's rules on to members stay later. Many SEBI circulars add a requirement without naming a paragraph of the master circular; those are standalone entries, as NPCI's are. SEBI folds them into the next master circular, which it reissues about once a year.
 
 ## Change entry
 
@@ -33,7 +33,7 @@ Every change is one entry with the same fields.
 | --- | --- |
 | Amends | The baseline document and the paragraphs replaced, added or removed |
 | What changed | Plain-language summary, old rule against new rule |
-| Who must act | By role: bank type for RBI; PSP bank, remitter bank, acquirer or app for NPCI |
+| Who must act | By role: bank type for RBI; PSP bank, remitter bank, acquirer or app for NPCI; stock broker, trading member, clearing member, exchange, depository participant for SEBI |
 | Timeline | Draft date, final issued, comply by, expires, status |
 | Depends on | Another document that fixes a relative deadline |
 | System impact | Regex's own reading of what a system must do, labelled as interpretation |
@@ -66,7 +66,7 @@ The ask bar and the MCP server share one query engine, so they ship together onc
 
 The nightly job runs six steps. Steps 1 to 3 are mechanical. AI is used in step 4, to read an amendment into structured operations, and in step 5, to draft the entry; applying the operations and checking the result is code.
 
-1. **Fetch.** Check the RBI notifications list and the NPCI UPI circulars list for new items.
+1. **Fetch.** Check the RBI notifications list, the NPCI UPI circulars list and SEBI's circulars and master circulars lists for new items.
 2. **Store.** Keep the original PDF or page unchanged, with its circular number and dates.
 3. **Parse.** Split the document into numbered paragraphs.
 4. **Link.** Find what it amends: the baseline document and paragraph numbers, or the parent circular from its number (OC 227A points to OC 227). For an amendment, extract the operations it makes on those paragraphs and apply them.
@@ -77,9 +77,9 @@ For RBI, an entry is provisional until RBI publishes its own updated version of 
 
 ## Done means
 
-- Both baselines are loaded by paragraph, and every amendment since is an entry.
+- All three baselines are loaded by paragraph, and every amendment since is an entry.
 - Generated entries for the RBI second amendment and NPCI OC-234 match the hand-written versions on amends, timeline and who must act.
-- A new circular published by RBI or NPCI appears as an entry the next morning.
+- A new circular published by RBI, NPCI or SEBI appears as an entry the next morning.
 - The product page for deposits answers "what are the interest rules for savings accounts" by reading, without search.
 - Every statement on screen links to its source paragraph.
 
@@ -91,7 +91,7 @@ For RBI, an entry is provisional until RBI publishes its own updated version of 
 3. Build the three screens over that data. Built in `app/` (see the technical design, "Screens"), against the invented samples; the product page groups rules by a hand-written topic map per baseline.
 4. Automate fetch, parse and link for new circulars. Built 20 Nov 2026: the nightly reader in `regex-data`, with the engine's `sources`, `reader` and `draft` modules (technical design, "The nightly reader"). An RBI amendment's paragraphs are applied when RBI publishes its updated version; extracting provisional text at issue is not built.
 5. Add AI drafting of entries, with the AI-drafted label and correction link. Built with step 4; drafting needs the LLM token in `regex-data`.
-6. After the MVP: ask bar and MCP server, then the digest, then SEBI.
+6. After the MVP: ask bar and MCP server, then the digest. SEBI was brought forward on 20 Nov 2026 (scope above).
 
 ## Decisions
 
@@ -103,11 +103,12 @@ For RBI, an entry is provisional until RBI publishes its own updated version of 
 
 ## Source terms
 
-Both sites carry terms that affect how Regex fetches and shows content. This is a reading of the published terms, not legal advice.
+The sites carry terms that affect how Regex fetches and shows content. This is a reading of the published terms, not legal advice.
 
 | Source | What the terms say | Design response |
 | --- | --- | --- |
 | RBI | The [disclaimer](https://rbi.org.in/commonman/English/Scripts/Disclaimer.aspx) prohibits caching and framing, asks for permission before linking to internal pages, and reserves the right to block an address. | Show Regex's own summaries with a link to the original. Keep fetched copies private, for diffing only. Fetch once a night at low volume. |
 | NPCI | The [brand centre](https://www.npci.org.in/npci-in-news/brand-centre) terms bar use of copyrighted material from the site without written permission. NPCI can also block an address. | Same approach: summaries and links, no re-hosting of circular PDFs. |
+| SEBI | Not yet read in full. Its robots.txt allows everything but scripts and stylesheets (spike 6). | Same approach until read: summaries and links, originals kept private. |
 
 Asking RBI and NPCI for permission is not an option, so the design stays conservative instead: the open-source release is the engine only. Anyone who runs it fetches the circulars themselves; the project ships no regulator content. The hosted site at regex.khubli.in stays private until the terms question is settled.
