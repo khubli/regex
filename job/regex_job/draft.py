@@ -18,7 +18,7 @@ import json
 import pathlib
 import re
 
-PROMPT_VERSION = "draft-entry-v1"
+PROMPT_VERSION = "draft-entry-v2"
 PROMPTS = pathlib.Path(__file__).resolve().parent / "prompts"
 PRODUCTS = ("deposits", "casa", "term deposits", "upi")
 DEFAULT_ROLES = ("commercial banks", "remitter banks", "beneficiary banks", "psp banks", "payee psps",
@@ -193,6 +193,11 @@ def check(answer: dict, item: dict, ctx: dict) -> dict:
         flags.append("paragraphs named for a circular that does not amend the baseline; dropped")
     if not e["who_must_act"]:
         flags.append("who must act is not stated")
+    known_topics = set(ctx.get("topics") or [])
+    for p in e["products"]:
+        t = (p["topic"] or "").strip().lower()
+        if known_topics and t and t not in known_topics:
+            flags.append("new topic %r for %s: add it to the topic map or change it" % (t, p["product"]))
 
     links = []
     for link in e["links"]:

@@ -219,6 +219,12 @@ class DraftTest(unittest.TestCase):
         out = draft.check(ok, ITEM, context())
         self.assertEqual(out["flags"], ["what_changed does not cite 4(9)"])
 
+    def test_a_topic_not_in_the_map_is_flagged(self):
+        a = copy.deepcopy(ANSWER)
+        a["entry"]["products"].append({"product": "term deposits", "topic": "Rate Cards"})
+        out = draft.check(a, ITEM, context())
+        self.assertEqual(out["flags"], ["new topic 'rate cards' for term deposits: add it to the topic map or change it"])
+
     def test_not_relevant_and_restricted(self):
         out = draft.check(dict(ANSWER, relevance="not_relevant", entry=None), ITEM, context())
         self.assertEqual((out["decision"], out["entry"]), ("not relevant", None))
