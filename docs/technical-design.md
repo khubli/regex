@@ -90,10 +90,10 @@ The app is a Worker in `app/` that renders plain HTML from D1, with no frontend 
 | --- | --- |
 | `/` | Landing: product picker, dates due in the next 90 days (comply by, takes effect, expires; a date an entry gives twice is shown once), latest changes as a list. Restricted circulars are rows with no content |
 | `/products/<name>` | Product page: tabs to widen or narrow the product, the product's change history first, then rules in force grouped by topic with a topic list beside them, each paragraph linked to its own page, a mark and a note on any paragraph changed since issue or with a change still to take effect. A product page covers its sub-products and the products above it: CASA shows rules for all deposits and for CASA, not for term deposits |
-| `/changes/<slug>` | Change detail: the timeline as steps with the viewed day marked, every entry field, old and new text side by side with words removed and added marked, footnotes compared too, system impact in a box labelled as interpretation, the source link |
+| `/changes/<slug>` | Change detail: the timeline as steps with today marked, every entry field, old and new text side by side with words removed and added marked, footnotes compared too, system impact in a box labelled as interpretation, the source link |
 | `/paragraphs/<id>` | One paragraph's versions, newest first, each with the change that introduced it. The target of every paragraph link |
 
-Every page takes `?on=YYYY-MM-DD` to show the rules as on that date; links keep it, and the date picker in the header sets it. Without it, "today" is the date in India. Status is derived on each request.
+Every page shows the rules in force today, the date in India; there is no way to view another date (an "as on" date picker was built and then removed on 26 Nov 2026 as confusing). Past versions stay visible on each paragraph's page and in the change entries. Status is derived on each request. Local runs of the demo data, which is dated 2031, can fix today with the `DEMO_TODAY` variable.
 
 Paragraph numbers that an entry's "what changed" cites become links, but only the numbers of the paragraphs that entry changes, so a stray number is never linked to the wrong place.
 
