@@ -109,16 +109,6 @@ a:hover { text-decoration-color: currentColor; transition-duration: var(--m-in);
 .nav__link:hover::before { transform: scaleX(1); transform-origin: left; transition-duration: var(--m-in); }
 .nav__link[aria-current="page"] { color: var(--ink); }
 .nav__link[aria-current="page"]::after { content: ""; position: absolute; left: var(--s-3); right: var(--s-3); bottom: calc((var(--nav) - var(--btn-h)) / -2 - 1px); height: 2px; background: var(--ink); }
-.asof-form { justify-self: end; display: flex; align-items: center; gap: var(--s-2); }
-.asof-form label { font-size: var(--t-label); font-weight: 500; color: var(--muted); white-space: nowrap; }
-.asof-form input { height: var(--btn-h); font: 400 15px var(--font-text); color: var(--ink); background: var(--window); border: 1px solid var(--line-strong);
-  border-radius: var(--r-sm); padding: 0 var(--s-3); font-variant-numeric: tabular-nums; transition: border-color var(--m-in) var(--ease), box-shadow var(--m-in) var(--ease); }
-.asof-form input:focus { border-color: var(--action); box-shadow: 0 0 0 3px color-mix(in oklab, var(--action) 18%, transparent); outline: none; }
-.js .asof-form .btn { display: none; }
-.asof { margin: 0; padding: var(--s-2) var(--s-5); background: color-mix(in oklab, var(--warn) 10%, var(--bg)); color: var(--ink); border-bottom: 1px solid var(--line);
-  display: flex; align-items: center; justify-content: center; gap: var(--s-2); font-size: var(--t-small); }
-.asof .i { color: var(--warn); }
-.asof a { color: var(--ink); font-weight: 500; }
 
 /* ---- footer, dark: the name large, the columns right */
 .footer { background: var(--p-inv-bg); color: var(--p-inv-ink); margin-top: var(--s-8); }
@@ -366,8 +356,6 @@ ins { background: var(--ins); color: var(--ins-ink); text-decoration: none; padd
   .nav { --nav-rows: 2; }
   .nav__bar { height: auto; padding-block: var(--s-2) 0; }
   .nav__link[aria-current="page"]::after { bottom: 0; }
-  .asof-form { justify-self: end; }
-  .asof-form label { display: none; }
   .hero { padding-top: var(--s-6); }
   .hero__facts { gap: var(--s-5); }
   .btn-row .btn { flex: 1 1 100%; }

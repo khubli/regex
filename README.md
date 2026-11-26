@@ -38,7 +38,7 @@ cd app
 npm install
 npm test                 # builds the demo database from samples/ and checks the screens
 npm run db:local         # loads the demo database into a local D1
-npm run dev              # http://localhost:8787 ; add ?on=2031-08-01 to see the samples' amendments in force
+npm run dev -- --var DEMO_TODAY:2031-08-01   # http://localhost:8787 , dated so the samples' amendments are in force
 ```
 
-The demo data is invented and dated 2031, so today's view shows the Meridia rules as not yet in force.
+The demo data is invented and dated 2031, so without `DEMO_TODAY` the Meridia rules show as not yet in force.
