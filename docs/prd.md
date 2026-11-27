@@ -20,7 +20,7 @@ Regex turns regulatory circulars into change entries a developer can act on. The
 | Products | Deposits (CASA, term deposits), UPI, stock broking | Payments beyond UPI, other SEBI intermediaries (mutual funds, portfolio managers, advisers) |
 | Baseline | RBI Commercial Banks - Interest Rate on Deposits Directions, 2025; NPCI UPI Consolidated Circular v1.0; SEBI Master Circular for Stock Brokers (17 June 2025) | Other bank types, other Master Directions, other SEBI master circulars |
 | History | Baselines plus every amendment since | Older superseded circulars |
-| Outputs | Landing page, product page, change detail, deadline view | Ask bar, MCP server, weekly digest |
+| Outputs | Landing page, product page, change detail, deadline view; MCP server (added 27 Nov 2026) | Ask bar, weekly digest |
 | Ingestion | Nightly check of the three sources | Draft and consultation tracking |
 
 **SEBI (decided 20 Nov 2026, Krishna).** SEBI was deferred because its rules cascade through exchange and depository circulars. It is now in, limited to SEBI's own circulars, with one baseline like the other two: the Master Circular for Stock Brokers, the consolidated text for one kind of intermediary. The exchange and depository circulars that pass SEBI's rules on to members stay later. Many SEBI circulars add a requirement without naming a paragraph of the master circular; those are standalone entries, as NPCI's are. SEBI folds them into the next master circular, which it reissues about once a year.
@@ -58,9 +58,9 @@ The MVP has three screens, all views over the change entries.
 | Change detail | One entry in full: all fields, old and new text side by side, source link | Yes |
 | Ask bar | Plain-language question, answer cites the clause | Later |
 | Digest sign-up | Weekly email filtered by product | Later |
-| MCP connect | Setup snippet for chat assistants | Later |
+| MCP connect | Setup snippet for chat assistants | Yes: `/mcp`, set up in `regex-data`'s README |
 
-The ask bar and the MCP server share one query engine, so they ship together once the entry data is trusted.
+The MCP server came first (27 Nov 2026, Krishna): it reads the same queries as the screens, and the ask bar can reuse them later. Its answers keep regulator text, Regex's summary and its interpretation apart, as the screens do.
 
 ## Pipeline
 
@@ -91,7 +91,7 @@ For RBI, an entry is provisional until RBI publishes its own updated version of 
 3. Build the three screens over that data. Built in `app/` (see the technical design, "Screens"), against the invented samples; the product page groups rules by a hand-written topic map per baseline.
 4. Automate fetch, parse and link for new circulars. Built 20 Nov 2026: the nightly reader in `regex-data`, with the engine's `sources`, `reader` and `draft` modules (technical design, "The nightly reader"). An RBI amendment's paragraphs are applied when RBI publishes its updated version; extracting provisional text at issue is not built.
 5. Add AI drafting of entries, with the AI-drafted label and correction link. Built with step 4; drafting needs the LLM token in `regex-data`.
-6. After the MVP: ask bar and MCP server, then the digest. SEBI was brought forward on 20 Nov 2026 (scope above).
+6. After the MVP: ask bar, then the digest. SEBI was brought forward on 20 Nov 2026 (scope above) and the MCP server on 27 Nov 2026 (technical design, "MCP server").
 
 ## Decisions
 

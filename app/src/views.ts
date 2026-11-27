@@ -7,9 +7,9 @@ import { type Piece, wordDiff } from "./textdiff.ts";
 export type Ctx = { today: string; corrections?: string };
 
 const REGULATOR: Record<string, string> = { rbi: "RBI", npci: "NPCI", sebi: "SEBI" };
-const regulator = (s: string) => REGULATOR[s] ?? s.toUpperCase();
-const REVIEW: Record<string, string> = { hand_written: "Hand-written entry", ai_drafted: "AI-drafted entry", corrected: "Corrected entry" };
-const VERIFY: Record<string, string> = {
+export const regulator = (s: string) => REGULATOR[s] ?? s.toUpperCase();
+export const REVIEW: Record<string, string> = { hand_written: "Hand-written entry", ai_drafted: "AI-drafted entry", corrected: "Corrected entry" };
+export const VERIFY: Record<string, string> = {
   provisional: "Provisional: read from the circular, not yet checked against the regulator's updated version",
   awaiting: "Awaiting the regulator's updated version",
   mismatch: "Differs from the regulator's updated version; being redrafted",
