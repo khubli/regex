@@ -94,26 +94,40 @@ def today_in_india() -> str:
 
 
 RE_SEBI_NUMBER = re.compile(r"\b((?:SEBI|HSB)/HO/[A-Za-z0-9\-]+(?:/[A-Za-z0-9\-]+){2,})")
+# The numbering SEBI moved to in 2026: HO/38/14/(25)2026-MIRSD-POD3, HO/47/16/14(3)2026-MRD-POD1/I/25885/2026.
+# No regulator prefix, so the samples use the same shape.
+RE_SEBI_NUMBER_2026 = re.compile(r"(?<![\w/])(HO/\d+/\d+/[A-Za-z0-9()\-]+(?:/[A-Za-z0-9()\-]+)*)")
 RE_LONG_DATE = re.compile(r"\b([A-Z][a-z]+ \d{1,2}, \d{4})\b")
+
+
+def _sebi_number(m) -> str:
+    n = m.group(1).rstrip("/-")
+    while n.endswith(")") and n.count(")") > n.count("("):
+        n = n[:-1]
+    return n
 
 
 def sebi_circular(text: str) -> dict:
     """A SEBI circular's number and issue date, from the first lines of its PDF text.
 
-    The number is printed at the top (SEBI/HO/MIRSD/MIRSD-PoD/P/CIR/2026/123), with the
-    date on the same line or the next. HSB is the invented regulator of the samples.
+    The number is printed at the top (SEBI/HO/MIRSD/MIRSD-PoD/P/CIR/2026/123, or since 2026
+    HO/38/14/(25)2026-MIRSD-POD3), with the date on the same line or the next. A circular in the
+    2026 numbering often cites an older SEBI/HO/... circular near the top, so a number in the new
+    numbering wins over one in the old; within one numbering the first wins. HSB is the invented
+    regulator of the samples.
     """
     head = [ln.strip() for ln in text.splitlines() if ln.strip()][:15]
-    for n, ln in enumerate(head):
-        m = RE_SEBI_NUMBER.search(ln)
-        if m:
-            rest = " ".join([ln[m.end():]] + head[n + 1:n + 3])
-            d = RE_LONG_DATE.search(rest)
-            issued = None
-            if d:
-                try:
-                    issued = datetime.datetime.strptime(d.group(1), "%B %d, %Y").date().isoformat()
-                except ValueError:
-                    issued = None
-            return {"number": m.group(1).rstrip("/"), "issued": issued}
+    for pattern in (RE_SEBI_NUMBER_2026, RE_SEBI_NUMBER):
+        for n, ln in enumerate(head):
+            m = pattern.search(ln)
+            if m:
+                rest = " ".join([ln[m.end():]] + head[n + 1:n + 3])
+                d = RE_LONG_DATE.search(rest)
+                issued = None
+                if d:
+                    try:
+                        issued = datetime.datetime.strptime(d.group(1), "%B %d, %Y").date().isoformat()
+                    except ValueError:
+                        issued = None
+                return {"number": _sebi_number(m), "issued": issued}
     return {"number": None, "issued": None}
