@@ -75,6 +75,17 @@ class ListTest(unittest.TestCase):
         self.assertEqual(got["issued"], "2031-03-09")
         self.assertEqual(reader.sebi_circular("no number here"), {"number": None, "issued": None})
 
+    def test_sebi_2026_numbering_wins_over_a_cited_older_circular(self):
+        text = ("[page 1]\nCIRCULAR\nHO/38/14/(25)2031-WBD-POD3 March 25, 2031\nTo,\nAll wharf brokers\n"
+                "Ref: HSB/HO/WBD/SECFATF/P/CIR/2028/169 (Master Circular on Know Your Client)")
+        self.assertEqual(reader.sebi_circular(text), {"number": "HO/38/14/(25)2031-WBD-POD3", "issued": "2031-03-25"})
+        text = ("Subject: review of wharf margins, see Master Circular HSB/HO/WBD/P/CIR/2028/12\n"
+                "Circular No. HO/47/16/14(3)2031-WBD-POD1/I/25885/2031\nMarch 17, 2031")
+        self.assertEqual(reader.sebi_circular(text),
+                         {"number": "HO/47/16/14(3)2031-WBD-POD1/I/25885/2031", "issued": "2031-03-17"})
+        got = reader.sebi_circular("(HO/24/13/(1)2031-WBD-POD-2/I/25242/2031)\nNovember 5, 2031")
+        self.assertEqual(got["number"], "HO/24/13/(1)2031-WBD-POD-2/I/25242/2031")
+
     def test_npci_numbers(self):
         cases = {("UPI | OC No. 186A | FY 2026-27 | x", None): "NPCI/UPI/OC-186A/2026-27",
                  ("UPI OC-229A_ ISD GSTIN", "FY 26-27"): "NPCI/UPI/OC-229A/2026-27",
