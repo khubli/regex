@@ -1,6 +1,6 @@
 # Regex - Technical design
 
-Last updated 20 Nov 2026. Living version: https://claude.ai/artifact/Nfehb9sxfmXfE3rYnZmVe5
+Last updated 27 Nov 2026. Living version: https://claude.ai/artifact/Nfehb9sxfmXfE3rYnZmVe5
 
 Regex serves from Cloudflare like the rest of the khub suite: a nightly job on a runner stores each circular by paragraph, applies amendments as versioned edits, and serves change entries from one database. It implements the MVP PRD (`prd.md`).
 
@@ -19,10 +19,10 @@ flowchart TD
     JOB --> D1[(D1: paragraphs, versions, change entries)]
     D1 --> APP[Worker app: regex.khubli.in]
     APP --> UI[Screens: PWA]
-    APP -.-> MCP[MCP server: later]
+    APP --> MCP[MCP server: /mcp]
 ```
 
-The job writes originals to R2 and structured data to D1; the app only ever reads D1. The MCP server comes after the MVP.
+The job writes originals to R2 and structured data to D1; the app, screens and MCP server alike, only ever reads D1.
 
 ## Stack
 
@@ -35,7 +35,7 @@ Serving sits on Cloudflare, matching the other khub apps. The nightly job runs o
 | Structured data | D1 | Paragraphs, versions and entries are relational and small |
 | Web app | Worker serving a PWA at regex.khubli.in | One deploy for API and screens |
 | AI | Pluggable provider: Claude API, `claude -p` on the Pro subscription, or OpenRouter | Used for two steps only: reading amendment instructions and drafting the entry |
-| MCP server (later) | A second route on the same Worker | Reuses the same queries as the ask bar |
+| MCP server | A second route on the same Worker, `/mcp` | Same queries as the screens, behind the same Access sign-in; the ask bar can reuse them later |
 | PDF text | Python in the nightly job, using pdfplumber | NPCI publishes PDFs only. pdfplumber gave the same clause text as pypdf and also exposes character sizes and table positions, which tables and footnotes need (spike 2) |
 
 RBI publishes each notification as an HTML page as well as a PDF, so RBI ingestion reads HTML and avoids PDF parsing.
@@ -103,6 +103,15 @@ Paragraph numbers that an entry's "what changed" cites become links, but only th
 **Getting data into D1.** The job writes a local SQLite file. `regex_job.export` turns it into one SQL file that deletes every row and inserts it again, parents first, which D1 runs as a batch. The schema files are D1's migrations (`wrangler.toml` points at `schema/`).
 
 AI-drafted entries carry a label and a correction link (see "The nightly reader").
+
+## MCP server
+
+**Decided 27 Nov 2026 (Krishna), ahead of the ask bar.** Chat assistants (Claude on the web, desktop, phone and Claude Code) query Regex through an MCP server at `https://regex.khubli.in/mcp`. It is `app/src/mcp.ts`, a route on the same Worker, reading D1 through the same queries as the screens (`app/src/db.ts`). It changes nothing.
+
+- **Transport.** MCP Streamable HTTP, stateless: each POST carries one JSON-RPC message and gets one JSON answer, or 202 for a notification. No sessions and no server-sent events, so a GET is refused with 405. Protocol versions 2025-03-26 to 2025-11-25.
+- **Sign-in.** The route sits inside the same Cloudflare Access application as the site, under the same one-email policy, and the Worker checks the Access token on `/mcp` exactly as on every page. MCP clients sign in with Access's Managed OAuth (an Access application setting): Access answers a client that has no token with a 401 pointing at its OAuth metadata, runs the sign-in, and forwards the request with the usual signed assertion. The Worker holds no OAuth code or secret of its own.
+- **Tools.** `list_products`; `search` (words in paragraphs in force today and in change entries, optionally one product); `get_rules` (a product's rules in force by topic, excerpts or one topic in full); `get_paragraph` (every version, with the change that made it); `list_changes` (filter by product, regulator, status, issue date; restricted circulars listed with no content); `get_change` (one entry in full); `upcoming_deadlines`. Each tool is marked read-only. A bad argument comes back as a tool error the model can read and correct.
+- **Keeping the hard rules.** Every answer keeps `regulator_text` (what the regulator published, with each version's verify state), `regex_summary` (Regex's own words, with its review state, and provider and model when AI-drafted) and `regex_interpretation` (system impact, labelled as Regex's reading) apart, and every paragraph carries its link on regex.khubli.in. The server's instructions tell the assistant to keep them apart and to cite the paragraph for every rule it states.
 
 ## Deployment and CI
 

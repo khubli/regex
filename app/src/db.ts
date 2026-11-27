@@ -161,3 +161,32 @@ export const versions = (db: Db, paragraphId: number) =>
     FROM paragraph_version v JOIN document d ON d.id = v.introduced_by
     LEFT JOIN change_paragraph cp ON cp.version_after = v.id LEFT JOIN change c ON c.id = cp.change_id
     WHERE v.paragraph_id = ? ORDER BY v.valid_from DESC, v.id DESC`, paragraphId);
+
+// For the MCP server: search, and the paragraph tree that topic rules resolve over.
+
+export const paragraphNodes = (db: Db, documentId: number) =>
+  all<{ id: number; para_id: string; parent_id: number | null }>(db,
+    "SELECT id, para_id, parent_id FROM paragraph WHERE document_id = ? ORDER BY position", documentId);
+
+export type MatchRow = { id: number; para_id: string; heading: string | null; document_id: number; circular_number: string;
+  doc_title: string; source_url: string | null; source: string; text: string; tables: string; footnotes: string;
+  valid_from: string; origin: string; verify_state: string };
+
+const like = (w: string) => "%" + w.toLowerCase().replace(/[\\%_]/g, (c) => "\\" + c) + "%";
+
+/** Paragraphs in force on the date whose text, tables or footnotes contain every word, in document order. */
+export function searchParagraphs(db: Db, words: string[], on: string) {
+  const where = words.map(() => "AND lower(v.text || ' ' || v.tables || ' ' || v.footnotes) LIKE ? ESCAPE '\\'").join(" ");
+  return all<MatchRow>(db, `SELECT p.id, p.para_id, p.heading, p.document_id, d.circular_number, d.title AS doc_title, d.source_url,
+      s.name AS source, v.text, v.tables, v.footnotes, v.valid_from, v.origin, v.verify_state
+    FROM paragraph p JOIN document d ON d.id = p.document_id JOIN source s ON s.id = d.source_id
+    JOIN paragraph_version v ON v.paragraph_id = p.id AND v.valid_from <= ? AND (v.valid_to IS NULL OR v.valid_to > ?)
+    WHERE d.access = 'public' ${where} ORDER BY p.document_id, p.position LIMIT 200`, on, on, ...words.map(like));
+}
+
+/** Change ids whose title or summary contains every word. */
+export async function searchChanges(db: Db, words: string[]): Promise<Set<number>> {
+  const where = words.map(() => "AND lower(c.title || ' ' || c.what_changed || ' ' || COALESCE(c.system_impact, '')) LIKE ? ESCAPE '\\'").join(" ");
+  const rows = await all<{ id: number }>(db, `SELECT c.id FROM change c WHERE 1 = 1 ${where}`, ...words.map(like));
+  return new Set(rows.map((r) => r.id));
+}

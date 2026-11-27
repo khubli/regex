@@ -1,5 +1,6 @@
 // The Worker: routes, today's date, headers. Static files in public/ are served before this runs.
 import { verifyAccess } from "./access.ts";
+import { handleMcp } from "./mcp.ts";
 import type { Db } from "./db.ts";
 import { isIsoDate, todayInIndia } from "./model.ts";
 import * as P from "./pages.ts";
@@ -22,6 +23,7 @@ const HEADERS = {
 
 export async function handle(request: Request, db: Db, today = todayInIndia(), corrections?: string): Promise<Response> {
   const url = new URL(request.url);
+  if (url.pathname === "/mcp") return handleMcp(request, db, today);
   if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
   const ctx: Ctx = { today, corrections };
   const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
