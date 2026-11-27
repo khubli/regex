@@ -85,6 +85,8 @@ class ListTest(unittest.TestCase):
                          {"number": "HO/47/16/14(3)2031-WBD-POD1/I/25885/2031", "issued": "2031-03-17"})
         got = reader.sebi_circular("(HO/24/13/(1)2031-WBD-POD-2/I/25242/2031)\nNovember 5, 2031")
         self.assertEqual(got["number"], "HO/24/13/(1)2031-WBD-POD-2/I/25242/2031")
+        got = reader.sebi_circular("HO/(320)2031-WBD-POD2/I/24141/2031\nRef: HSB/HO/WBD/P/CIR/2028/12")
+        self.assertEqual(got["number"], "HO/(320)2031-WBD-POD2/I/24141/2031")
 
     def test_npci_numbers(self):
         cases = {("UPI | OC No. 186A | FY 2026-27 | x", None): "NPCI/UPI/OC-186A/2026-27",
