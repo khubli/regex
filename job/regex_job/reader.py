@@ -94,9 +94,10 @@ def today_in_india() -> str:
 
 
 RE_SEBI_NUMBER = re.compile(r"\b((?:SEBI|HSB)/HO/[A-Za-z0-9\-]+(?:/[A-Za-z0-9\-]+){2,})")
-# The numbering SEBI moved to in 2026: HO/38/14/(25)2026-MIRSD-POD3, HO/47/16/14(3)2026-MRD-POD1/I/25885/2026.
+# The numbering SEBI moved to in 2026: HO/38/14/(25)2026-MIRSD-POD3, HO/47/16/14(3)2026-MRD-POD1/I/25885/2026,
+# HO/(320)2026-MRD-POD2/I/24141/2026: HO/, an optional two numbers, then (n)YEAR-department.
 # No regulator prefix, so the samples use the same shape.
-RE_SEBI_NUMBER_2026 = re.compile(r"(?<![\w/])(HO/\d+/\d+/[A-Za-z0-9()\-]+(?:/[A-Za-z0-9()\-]+)*)")
+RE_SEBI_NUMBER_2026 = re.compile(r"(?<![\w/])(HO/(?:\d+/\d+/)?[A-Za-z0-9()\-]*\(\d+\)20\d\d-[A-Za-z0-9()\-]+(?:/[A-Za-z0-9()\-]+)*)")
 RE_LONG_DATE = re.compile(r"\b([A-Z][a-z]+ \d{1,2}, \d{4})\b")
 
 
