@@ -100,7 +100,7 @@ Paragraph numbers that an entry's "what changed" cites become links, but only th
 
 **Topic map (decided 17 Nov 2026).** Paragraphs carry no product or topic of their own, and the regulators' chapter headings are too coarse to group by. Each baseline gets a small hand-written map (TOML, written by `regex_job.topics`): a product for the whole document, then rules that give a paragraph, and everything under it, a product, a topic or both. The deepest rule wins, so paragraphs an amendment inserts later are covered without editing the map. A paragraph no rule gives a topic is shown under its chapter heading, marked as not yet mapped. Maps for real baselines live in `regex-data`; the samples' maps are in `samples/topics/`.
 
-**Getting data into D1.** The job writes a local SQLite file. `regex_job.export` turns it into one SQL file that deletes every row and inserts it again, parents first, which D1 runs as a batch. The schema files are D1's migrations (`wrangler.toml` points at `schema/`).
+**Getting data into D1.** The job writes a local SQLite file. `regex_job.export` turns it into one SQL file that deletes every row and inserts it again, parents first, which D1 runs as a batch. The schema files are D1's migrations (`wrangler.toml` points at `schema/`). D1 checks foreign keys, so every column that points at another row has an index (`schema/0006_fk_indexes.sql`, checked by `job/tests/test_schema.py`): without one, deleting the parent rows scans the child table once per row, and with the SEBI baseline that was millions of row reads a deploy, past D1's free daily limit (27 Nov 2026).
 
 AI-drafted entries carry a label and a correction link (see "The nightly reader").
 
