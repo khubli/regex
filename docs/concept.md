@@ -51,6 +51,8 @@ The MVP narrows this to RBI and NPCI; see `prd.md`.
 
 ### Product taxonomy (initial)
 
+Superseded on 28 Nov 2026 by sectors, suites and products (PRD, "Sectors, suites and products"): Banking, Broking, Wealth and asset management, and Across all sectors.
+
 - Banking: CASA, term deposits, loans (later), payments (UPI, RTGS, NEFT, NACH, IMPS)
 - Wealth / securities: equity trade flow, order booking, settlement, demat, mutual funds (later)
 - Cross-cutting: KYC/AML, data protection, IT and cyber security outsourcing

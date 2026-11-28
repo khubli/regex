@@ -1,6 +1,6 @@
 # Regex - MVP PRD
 
-Last updated 20 Nov 2026.
+Last updated 28 Nov 2026.
 
 The MVP shows a developer or architect what changed in RBI deposit rules, NPCI UPI rules and SEBI rules for stock brokers, by when it must be live, and what it means for their system.
 
@@ -17,13 +17,33 @@ Regex turns regulatory circulars into change entries a developer can act on. The
 | | In the MVP | Later |
 | --- | --- | --- |
 | Regulators | RBI, NPCI, SEBI (its own circulars) | Exchanges, depositories, CERT-In; insurance in phase two |
-| Products | Deposits (CASA, term deposits), UPI, stock broking | Payments beyond UPI, other SEBI intermediaries (mutual funds, portfolio managers, advisers) |
+| Products | CASA, term deposits, UPI, stock broking (see "Sectors, suites and products") | The rest of the map: loans, cards, payments beyond UPI, trade finance, FX, other SEBI intermediaries (mutual funds, portfolio managers, advisers) |
 | Baseline | RBI Commercial Banks - Interest Rate on Deposits Directions, 2025; NPCI UPI Consolidated Circular v1.0; SEBI Master Circular for Stock Brokers (17 June 2025) | Other bank types, other Master Directions, other SEBI master circulars |
 | History | Baselines plus every amendment since | Older superseded circulars |
 | Outputs | Landing page, product page, change detail, deadline view; MCP server (added 27 Nov 2026) | Ask bar, weekly digest |
 | Ingestion | Nightly check of the three sources | Draft and consultation tracking |
 
 **SEBI (decided 20 Nov 2026).** SEBI was deferred because its rules cascade through exchange and depository circulars. It is now in, limited to SEBI's own circulars, with one baseline like the other two: the Master Circular for Stock Brokers, the consolidated text for one kind of intermediary. The exchange and depository circulars that pass SEBI's rules on to members stay later. Many SEBI circulars add a requirement without naming a paragraph of the master circular; those are standalone entries, as NPCI's are. SEBI folds them into the next master circular, which it reissues about once a year.
+
+## Sectors, suites and products
+
+**Decided 28 Nov 2026.** Regex aims to cover every regulator a bank, a broker or a wealth manager answers to, so the product list will grow well past three. The MVP organised products by regulator document (deposits was RBI's deposit-rate directions, UPI was NPCI's circular), with a tab per product and CASA as a child of deposits. That does not scale, and banks treat CASA and term deposits as separate product suites. The taxonomy is now four levels:
+
+1. **Sector**: Banking, Broking, Wealth and asset management, and Across all sectors.
+2. **Suite**: a product line as a bank or broker organises it.
+3. **Product**: what a product page covers.
+4. **Topic**: the groups inside a product page (interest rates, premature withdrawal, margins).
+
+| Sector | Suites (products in brackets where they differ) |
+| --- | --- |
+| Banking | CASA (savings, current), Deposits (term deposits), Loans, Cards, Payments (UPI, NEFT, RTGS, IMPS, NACH, BBPS), Trade finance, FX, Third-party products |
+| Broking | Stock broking, Depository participants, Commodity broking |
+| Wealth and asset management | Mutual funds, Portfolio management, Investment advisers, Alternative investment funds, Distribution; insurance and NPS later |
+| Across all sectors | KYC and AML, Cyber and IT, Outsourcing, Customer service and grievances, Regulatory reporting |
+
+Rules that apply to every sector live once, under Across all sectors, rather than being copied into each suite.
+
+Products are peers: no product is the parent of another. One regulator document can feed several products, and a product can draw on several documents and regulators. The RBI deposit-rate directions feed both CASA and term deposits; paragraphs that apply to both (the interest rate framework, definitions) show on both pages. Covered today: CASA (Banking, CASA), Term deposits (Banking, Deposits), UPI (Banking, Payments), Stock broking (Broking, Stock broking). The rest of the map is shown greyed out as not covered yet, so the Products screen also reads as the roadmap.
 
 ## Change entry
 
@@ -47,14 +67,23 @@ Rules that follow from the walkthroughs:
 - A circular that exists but is not public is listed as restricted, not left out.
 - Regulator text and Regex interpretation are always visually separate.
 
+**Rule summary (decided 28 Nov 2026).** A product page opens with Regex's own summary of the rules in force, so a reader gets the product's rules without reading the regulator's document. It is Regex's summary in the same sense as "what changed": labelled as Regex's words, with its review state (hand-written, AI-drafted, corrected), and every line cites the paragraphs it rests on. A line that cannot cite a paragraph is not shown. When a cited paragraph changes, the summary is marked out of date until it is redrafted. The regulator's text stays one click away, on the topic page.
+
 ## Screens
 
-The MVP has three screens, all views over the change entries.
+The site has two sections, and the header names only those two, so it does not grow as products are added (decided 28 Nov 2026, replacing a tab per product):
+
+- **Circulars**: what the regulators published recently, one crisp line each.
+- **Products**: for each product, the rules that apply, gathered into one short, sharp page.
+
+Each screen does one job. A screen that holds a whole regulator document, as the first product pages did (the stock broking page was 1,520 paragraphs), is split.
 
 | Screen | What it does | MVP |
 | --- | --- | --- |
-| Landing | Product picker, deadlines due in the next 90 days, latest changes as cards | Yes |
-| Product page | Rules in force for one product, grouped by topic (interest, penalties, disclosures), each linked to its source paragraph, plus that product's change history | Yes |
+| Circulars (the landing) | A short strip of dates due in the next 90 days, then the latest change entries, one line each (regulator, status, title, product, date), filtered by sector, product or regulator. No hero or counts | Yes |
+| Products | The map of sectors, suites and products, with a filter box. Products not covered yet are greyed out and not links | Yes |
+| Product page | Opens with a rule summary: per topic, the few rules that matter, in Regex's words, each citing its paragraphs. Then the product's upcoming and recent changes (the latest few, linking to the rest), then its topics | Yes |
+| Topic page | The regulator's text in force for one topic of one product, each paragraph linked to its history | Yes |
 | Change detail | One entry in full: all fields, old and new text side by side, source link | Yes |
 | Ask bar | Plain-language question, answer cites the clause | Later |
 | Digest sign-up | Weekly email filtered by product | Later |
@@ -80,7 +109,7 @@ For RBI, an entry is provisional until RBI publishes its own updated version of 
 - All three baselines are loaded by paragraph, and every amendment since is an entry.
 - Generated entries for the RBI second amendment and NPCI OC-234 match the hand-written versions on amends, timeline and who must act.
 - A new circular published by RBI, NPCI or SEBI appears as an entry the next morning.
-- The product page for deposits answers "what are the interest rules for savings accounts" by reading, without search.
+- The CASA product page answers "what are the interest rules for savings accounts" from its rule summary, without search, each rule linked to its paragraph.
 - Every statement on screen links to its source paragraph.
 
 ## Build order
@@ -91,7 +120,8 @@ For RBI, an entry is provisional until RBI publishes its own updated version of 
 3. Build the three screens over that data. Built in `app/` (see the technical design, "Screens"), against the invented samples; the product page groups rules by a hand-written topic map per baseline.
 4. Automate fetch, parse and link for new circulars. Built 20 Nov 2026: the nightly reader in `regex-data`, with the engine's `sources`, `reader` and `draft` modules (technical design, "The nightly reader"). An RBI amendment's paragraphs are applied when RBI publishes its updated version; extracting provisional text at issue is not built.
 5. Add AI drafting of entries, with the AI-drafted label and correction link. Built with step 4; drafting needs the LLM token in `regex-data`.
-6. After the MVP: ask bar, then the digest. SEBI was brought forward on 20 Nov 2026 (scope above) and the MCP server on 27 Nov 2026 (technical design, "MCP server").
+6. Rework navigation and the taxonomy (decided 28 Nov 2026): sectors, suites and products; Circulars and Products as the only two sections; product pages that open with a rule summary, with the regulator's text on topic pages. See "Sectors, suites and products" and "Screens"; the technical design has the data and routes.
+7. After the MVP: ask bar, then the digest. SEBI was brought forward on 20 Nov 2026 (scope above) and the MCP server on 27 Nov 2026 (technical design, "MCP server").
 
 ## Decisions
 
