@@ -78,6 +78,16 @@ export async function requestAccess(request: Request, env: RequestEnv, wait: Wai
   const errors = validate(f);
   if (Object.keys(errors).length) return page(formPage(f, errors), 400);
 
+  try {
+    return await store(env, wait, url, f, now);
+  } catch (err) {
+    // D1 can refuse writes for a while (the free plan's daily write limit, say). Keep what they typed and say so.
+    console.error("access request not stored", err instanceof Error ? `${err.name}: ${err.message.slice(0, 200)}` : "error");
+    return page(formPage(f, {}, "We could not save your request just now. Please try again in a few hours."), 503);
+  }
+}
+
+async function store(env: RequestEnv, wait: Wait, url: URL, f: Form, now: Date): Promise<Response> {
   const at = now.toISOString();
   const dayAgo = new Date(now.getTime() - 86_400_000).toISOString();
   const today = await env.DB.prepare("SELECT count(*) AS n FROM access_request WHERE created_at >= ?1").bind(dayAgo).first<{ n: number }>();
