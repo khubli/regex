@@ -72,6 +72,15 @@ class DemoTest(unittest.TestCase):
             con.close()
             copy.close()
 
+    def test_export_leaves_access_requests_alone(self):
+        con = sqlite3.connect(self.db)
+        try:
+            con.executescript((pathlib.Path(__file__).resolve().parents[2] / "schema" / "0007_access_requests.sql").read_text())
+            sql = list(export.statements(con))
+        finally:
+            con.close()
+        self.assertFalse([s for s in sql if "access_request" in s], "never deleted or filled by a deploy")
+
     def test_export_refuses_an_unknown_table(self):
         con = sqlite3.connect(":memory:")
         con.execute("CREATE TABLE surprise (x)")

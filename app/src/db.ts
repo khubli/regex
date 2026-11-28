@@ -5,6 +5,7 @@ export interface Stmt {
   bind(...values: unknown[]): Stmt;
   all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
   first<T = Record<string, unknown>>(): Promise<T | null>;
+  run(): Promise<unknown>;
 }
 export interface Db { prepare(sql: string): Stmt }
 

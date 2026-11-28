@@ -46,27 +46,33 @@ const bareHost = (v: string) => v.trim().replace(/^https?:\/\//i, "").replace(/\
 
 /** True only for a token Access signed for this application that has not expired. */
 export async function verifyAccess(request: Request, cfg: AccessConfig, fetchCerts = defaultFetchCerts, now = Date.now()): Promise<boolean> {
+  return (await accessIdentity(request, cfg, fetchCerts, now)) !== null;
+}
+
+/** The signed-in reader's email ("" for a service token), or null when the token does not pass. */
+export async function accessIdentity(request: Request, cfg: AccessConfig, fetchCerts = defaultFetchCerts, now = Date.now()): Promise<string | null> {
   const token = tokenFromRequest(request);
-  if (!token) return false;
+  if (!token) return null;
   const parts = token.split(".");
-  if (parts.length !== 3) return false;
+  if (parts.length !== 3) return null;
   try {
     const header = json(parts[0]), payload = json(parts[1]);
-    if (header.alg !== "RS256" || typeof header.kid !== "string") return false;
+    if (header.alg !== "RS256" || typeof header.kid !== "string") return null;
     const issuer = "https://" + bareHost(cfg.teamDomain);
     const aud = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
     const secs = now / 1000;
-    if (payload.iss !== issuer || !aud.includes(cfg.aud)) return false;
-    if (typeof payload.exp !== "number" || payload.exp <= secs) return false;
-    if (typeof payload.nbf === "number" && payload.nbf > secs + 60) return false;
+    if (payload.iss !== issuer || !aud.includes(cfg.aud)) return null;
+    if (typeof payload.exp !== "number" || payload.exp <= secs) return null;
+    if (typeof payload.nbf === "number" && payload.nbf > secs + 60) return null;
     const jwk = await keyFor(header.kid, issuer + "/cdn-cgi/access/certs", fetchCerts, now);
-    if (!jwk) return false;
+    if (!jwk) return null;
     const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
     const signed = new TextEncoder().encode(parts[0] + "." + parts[1]);
-    return await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64url(parts[2]), signed);
+    if (!(await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64url(parts[2]), signed))) return null;
+    return typeof payload.email === "string" ? payload.email.toLowerCase() : "";
   } catch (err) {
     console.error("access check failed", err instanceof Error ? err.name : "error");
-    return false;
+    return null;
   }
 }
 

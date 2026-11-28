@@ -6,6 +6,7 @@ compatibility_date = "2026-11-01"
 
 [assets]
 directory = "./public"
+binding = "ASSETS"   # the public request page serves its own copy of the stylesheet and fonts
 
 [[d1_databases]]
 binding = "DB"

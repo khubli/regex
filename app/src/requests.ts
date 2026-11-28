@@ -1,0 +1,233 @@
+// Requests to read a private deployment. The site sits behind Cloudflare Access; a visitor whose
+// email is not on its allow list lands on /request-access (a path the deployment leaves outside
+// Access), says who they are, and the owner adds approved emails to Access by hand.
+// The request page is the only thing the Worker serves without a sign-in. It shows no Regex content.
+import { type Db } from "./db.ts";
+import { Html, html, raw } from "./html.ts";
+import { layout, type Ctx } from "./views.ts";
+
+// REQUESTS_REPO ("owner/name") and REQUESTS_GITHUB_TOKEN (a secret with Issues write on that repo):
+// each new request opens an issue there, so the owner hears of it. Unset, requests are only stored.
+// ACCESS_ADMINS: comma-separated emails that may read the requests at /access-requests.
+export type RequestEnv = { DB: Db; ASSETS?: { fetch(r: Request): Promise<Response> };
+  REQUESTS_REPO?: string; REQUESTS_GITHUB_TOKEN?: string; ACCESS_ADMINS?: string };
+type Wait = { waitUntil(p: Promise<unknown>): void };
+
+export const PUBLIC_PATH = "/request-access";
+const ASSET_PREFIX = PUBLIC_PATH + "/assets";
+// The public page cannot load /styles.css or /fonts, which sit behind Access, so it gets them here.
+const ASSETS = new Set(["/styles.css", "/icon.svg", "/fonts/funnel-display.woff2", "/fonts/funnel-sans.woff2",
+  "/fonts/dm-mono-400.woff2", "/fonts/dm-mono-500.woff2"]);
+const DAILY_LIMIT = 50;        // requests a day from everyone together; past it the form says try tomorrow
+const REPEAT_DAYS = 30;        // a second request from the same email while one is open is not stored again
+const LIMITS = { name: 100, email: 200, organisation: 150, role: 100, reason: 1500 };
+
+const HEADERS = {
+  "content-type": "text/html; charset=utf-8",
+  "cache-control": "no-store",
+  "content-security-policy": "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+};
+const page = (body: string, status = 200) => new Response(body, { status, headers: HEADERS });
+
+export const isPublic = (path: string) => path === PUBLIC_PATH || path.startsWith(PUBLIC_PATH + "/");
+
+type Form = { name: string; email: string; organisation: string; role: string; reason: string };
+type Errors = Partial<Record<keyof Form, string>>;
+const EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]{2,}$/;
+
+export function validate(f: Form): Errors {
+  const e: Errors = {};
+  if (!f.name) e.name = "Your name, please.";
+  if (!f.email) e.email = "The email you will sign in with.";
+  else if (!EMAIL.test(f.email)) e.email = "That does not look like an email address.";
+  if (!f.organisation) e.organisation = "Where you work, or “independent”.";
+  if (!f.reason) e.reason = "A line or two on what you would use Regex for.";
+  for (const k of Object.keys(LIMITS) as (keyof Form)[]) {
+    if (f[k].length > LIMITS[k]) e[k] = `Please keep this under ${LIMITS[k]} characters.`;
+  }
+  return e;
+}
+
+const clean = (v: unknown) => (typeof v === "string" ? v : "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, "").trim();
+
+/** The page, its form, its own copy of the stylesheet and fonts. No sign-in needed. */
+export async function requestAccess(request: Request, env: RequestEnv, wait: Wait, now = new Date()): Promise<Response> {
+  const url = new URL(request.url);
+  if (url.pathname.startsWith(ASSET_PREFIX + "/")) {
+    const path = url.pathname.slice(ASSET_PREFIX.length);
+    if (request.method !== "GET" || !ASSETS.has(path) || !env.ASSETS) return new Response("Not found", { status: 404 });
+    const res = await env.ASSETS.fetch(new Request(new URL(path, url.origin)));
+    const out = new Response(res.body, res);
+    out.headers.set("cache-control", "public, max-age=86400");
+    return out;
+  }
+  if (url.pathname !== PUBLIC_PATH) return page(shell("Not found", html`<h1>Not found</h1><p class="lead"><a href="${PUBLIC_PATH}">Request access</a>.</p>`), 404);
+  if (request.method === "GET" || request.method === "HEAD") {
+    return page(url.searchParams.get("sent") === "1" ? sentPage() : formPage(empty(), {}));
+  }
+  if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+  if (!sameOrigin(request, url)) return new Response("Forbidden", { status: 403 });
+
+  const data = await request.formData().catch(() => null);
+  if (!data) return page(formPage(empty(), { reason: "The form did not arrive. Please try again." }), 400);
+  const f: Form = { name: clean(data.get("name")), email: clean(data.get("email")).toLowerCase(), organisation: clean(data.get("organisation")),
+    role: clean(data.get("role")), reason: clean(data.get("reason")) };
+  if (clean(data.get("website"))) return sent(url);                     // the hidden field: a bot filled it in
+  const errors = validate(f);
+  if (Object.keys(errors).length) return page(formPage(f, errors), 400);
+
+  const at = now.toISOString();
+  const dayAgo = new Date(now.getTime() - 86_400_000).toISOString();
+  const today = await env.DB.prepare("SELECT count(*) AS n FROM access_request WHERE created_at >= ?1").bind(dayAgo).first<{ n: number }>();
+  if ((today?.n ?? 0) >= DAILY_LIMIT) return page(formPage(f, {}, "Too many requests have come in today. Please try again tomorrow."), 429);
+  const since = new Date(now.getTime() - REPEAT_DAYS * 86_400_000).toISOString();
+  const open = await env.DB.prepare("SELECT id FROM access_request WHERE email = ?1 AND state = 'new' AND created_at >= ?2").bind(f.email, since).first();
+  if (open) return sent(url);                                           // already waiting: say the same thing, store nothing new
+
+  const row = await env.DB.prepare(`INSERT INTO access_request (created_at, name, email, organisation, role, reason)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING id`).bind(at, f.name, f.email, f.organisation, f.role || null, f.reason).first<{ id: number }>();
+  console.log("access request stored", row?.id);
+  if (row && env.REQUESTS_REPO && env.REQUESTS_GITHUB_TOKEN) wait.waitUntil(notify(env, row.id, f, url.origin));
+  return sent(url);
+}
+
+const sent = (url: URL) => new Response(null, { status: 303, headers: { location: new URL(PUBLIC_PATH + "?sent=1", url.origin).toString(), "cache-control": "no-store" } });
+const empty = (): Form => ({ name: "", email: "", organisation: "", role: "", reason: "" });
+
+// A form posted from another site is refused. Browsers send Origin on every POST.
+function sameOrigin(request: Request, url: URL): boolean {
+  const origin = request.headers.get("origin");
+  if (origin) return origin === url.origin;
+  return request.headers.get("sec-fetch-site") !== "cross-site";
+}
+
+/** Opens an issue in the owner's repo, which GitHub emails to them. What the visitor wrote goes in a fenced block, so it cannot mention anyone. */
+export async function notify(env: RequestEnv, id: number, f: Form, origin: string, fetcher: typeof fetch = fetch): Promise<void> {
+  const fence = (s: string) => "~~~text\n" + s.replace(/~{3,}/g, "~~") + "\n~~~";
+  const body = [
+    `Someone asked to read ${origin}.`, "",
+    "**Name**", fence(f.name), "**Email**", fence(f.email), "**Organisation**", fence(f.organisation),
+    ...(f.role ? ["**Role**", fence(f.role)] : []), "**What they would use it for**", fence(f.reason), "",
+    "To let them in: Cloudflare Zero Trust, Access, Applications, the site's application, its Allow policy, add the email above.",
+    `Then mark it approved at ${origin}/access-requests and close this issue.`,
+    "", `Request ${id}.`,
+  ].join("\n");
+  try {
+    const res = await fetcher(`https://api.github.com/repos/${env.REQUESTS_REPO}/issues`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${env.REQUESTS_GITHUB_TOKEN}`, accept: "application/vnd.github+json",
+        "content-type": "application/json", "user-agent": "regex-worker", "x-github-api-version": "2022-11-28" },
+      body: JSON.stringify({ title: `Access request ${id}: ${f.name.slice(0, 60)}`.replace(/@/g, "(at)"), body }),
+    });
+    if (!res.ok) { console.error("access request notify failed", id, res.status); return; }
+    await env.DB.prepare("UPDATE access_request SET notified = 1 WHERE id = ?1").bind(id).run();
+  } catch (err) {
+    console.error("access request notify failed", id, err instanceof Error ? err.name : "error");
+  }
+}
+
+// ---- the owner's list, behind Access
+
+type Row = Form & { id: number; created_at: string; state: string; decided_at: string | null; notified: number; role: string | null };
+
+/** /access-requests: the owner reads requests and marks each one approved or declined. */
+export async function adminRequests(request: Request, env: RequestEnv, ctx: Ctx, email: string | null, open: boolean, now = new Date()): Promise<Response> {
+  const admins = (env.ACCESS_ADMINS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+  const allowed = open || (email !== null && email !== "" && admins.includes(email));
+  if (!allowed) return page(layout(ctx, "Not found", html`<div class="page-head"><h1>Not found</h1><p>There is no page here. <a href="/">Back to the start</a>.</p></div>`), 404);
+  const url = new URL(request.url);
+  const m = url.pathname.match(/^\/access-requests\/(\d+)$/);
+  if (request.method === "POST" && m) {
+    if (!sameOrigin(request, url)) return new Response("Forbidden", { status: 403 });
+    const state = clean((await request.formData()).get("state"));
+    if (!["approved", "declined", "new"].includes(state)) return new Response("Bad request", { status: 400 });
+    await env.DB.prepare("UPDATE access_request SET state = ?1, decided_at = ?2 WHERE id = ?3")
+      .bind(state, state === "new" ? null : now.toISOString(), Number(m[1])).run();
+    return new Response(null, { status: 303, headers: { location: "/access-requests", "cache-control": "no-store" } });
+  }
+  if (url.pathname !== "/access-requests") return page(layout(ctx, "Not found", html`<div class="page-head"><h1>Not found</h1></div>`), 404);
+  if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
+  const rows = (await env.DB.prepare("SELECT * FROM access_request ORDER BY state = 'new' DESC, created_at DESC LIMIT 500").all<Row>()).results;
+  return page(adminPage(ctx, rows));
+}
+
+const STATE: Record<string, string> = { new: "Waiting", approved: "Approved", declined: "Declined" };
+
+function adminPage(ctx: Ctx, rows: Row[]): string {
+  const waiting = rows.filter((r) => r.state === "new").length;
+  const button = (r: Row, state: string, label: string, cls: string) => html`<form method="post" action="${`/access-requests/${r.id}`}">
+<input type="hidden" name="state" value="${state}"><button class="btn ${cls} btn--small" type="submit">${label}</button></form>`;
+  const body = html`<div class="page-head"><p class="crumbs">Owner only</p><h1>Access requests</h1>
+<p class="meta">${waiting} waiting. Marking a request approved does not change Access: add the email to the Allow policy of the Access application first.</p></div>
+${rows.length ? html`<ul class="rows requests">${rows.map((r) => html`<li class="row request request-${r.state}">
+<div class="row-top"><span class="status status-${r.state === "new" ? "upcoming" : r.state === "approved" ? "in-force" : "expired"}">${STATE[r.state] ?? r.state}</span>
+<span class="meta">${r.created_at.slice(0, 16).replace("T", " ")} UTC${r.notified ? "" : " · no issue opened"}</span></div>
+<h3>${r.name} <span class="meta">${r.organisation}${r.role ? html` · ${r.role}` : ""}</span></h3>
+<p class="mono request-email">${r.email}</p>
+<p class="text">${r.reason}</p>
+<div class="btn-row">${r.state !== "approved" ? button(r, "approved", "Mark approved", "btn--primary") : ""}${r.state !== "declined" ? button(r, "declined", "Decline", "btn--secondary") : ""}${r.state !== "new" ? button(r, "new", "Back to waiting", "btn--secondary") : ""}</div>
+</li>`)}</ul>` : html`<p class="empty">No requests yet. The request page is at <a href="${PUBLIC_PATH}">${PUBLIC_PATH}</a>.</p>`}`;
+  return layout(ctx, "Access requests", body);
+}
+
+// ---- the public page
+
+function shell(title: string, main: Html): string {
+  const a = ASSET_PREFIX;
+  return "<!doctype html>" + html`<html lang="en" data-radius="sharp" data-buttons="tonal"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>${title} · Regex</title><meta name="robots" content="noindex">
+<link rel="preload" href="${a}/fonts/funnel-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="${a}/fonts/funnel-display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="${a}/styles.css"><link rel="icon" href="${a}/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#eef0f3"></head>
+<body><header class="nav"><div class="wrap nav__bar nav__bar--ask"><a class="nav__logo" href="/"><span class="mark" aria-hidden="true"></span>Regex</a>
+<a class="nav__signin" href="/">Sign in</a></div></header>
+<main id="top"><section class="hero ask" data-enter><div class="wrap">${main}</div></section></main>
+<footer class="footer closing"><div class="wrap footer__in"><p class="footer__name">Regex</p>
+<p class="footer__legal">Regex, regulator explorer. RBI, NPCI and SEBI rule changes for bank and broker tech teams.</p></div></footer>
+</body></html>`.value;
+}
+
+function field(f: Form, e: Errors, k: keyof Form, label: string, opts: { type?: string; hint?: string; optional?: boolean; area?: boolean; auto?: string } = {}): Html {
+  const id = "f-" + k, err = e[k];
+  const describe = [opts.hint ? id + "-hint" : "", err ? id + "-err" : ""].filter(Boolean).join(" ");
+  const common = raw(`id="${id}" name="${k}" maxlength="${LIMITS[k]}"${opts.optional ? "" : " required"}${describe ? ` aria-describedby="${describe}"` : ""}${err ? ' aria-invalid="true"' : ""}${opts.auto ? ` autocomplete="${opts.auto}"` : ""}`);
+  return html`<div class="ask__field${err ? " has-error" : ""}"><label for="${id}">${label}${opts.optional ? html` <span class="optional">optional</span>` : ""}</label>
+${opts.hint ? html`<p class="ask__hint" id="${id}-hint">${opts.hint}</p>` : ""}
+${opts.area ? html`<textarea ${common} rows="4">${f[k]}</textarea>` : html`<input type="${opts.type ?? "text"}" ${common} value="${f[k]}">`}
+${err ? html`<p class="ask__error" id="${id}-err">${err}</p>` : ""}</div>`;
+}
+
+function intro(): Html {
+  return html`<div class="hero__text"><p class="notice">Private preview</p>
+<h1 id="ask-h">Request access to Regex</h1>
+<p class="hero__lead">Regex turns RBI, NPCI and SEBI circulars into change entries a tech team can act on: the paragraph each circular amends, the old and new text side by side, who must act and the date to comply by.</p>
+<p class="hero__lead ask__more">It is open to a few readers while it is built. Tell us who you are, and once your email is added you can sign in with it.</p>
+<ul class="ask__facts"><li><b>3</b> regulators</li><li><b>Deposits, UPI, stock broking</b></li><li><b>Every line</b> linked to its paragraph</li></ul></div>`;
+}
+
+export function formPage(f: Form, e: Errors, banner?: string): string {
+  const failed = Object.keys(e).length > 0;
+  return shell("Request access", html`<div class="hero__grid ask__grid" aria-labelledby="ask-h">${intro()}
+<form class="window ask__form" method="post" action="${PUBLIC_PATH}" novalidate>
+<h2>Your details</h2>
+${banner ? html`<p class="ask__banner" role="alert">${banner}</p>` : failed ? html`<p class="ask__banner" role="alert">Please check the fields marked below.</p>` : ""}
+${field(f, e, "name", "Name", { auto: "name" })}
+${field(f, e, "email", "Email", { type: "email", auto: "email", hint: "The one you will sign in with. If you already tried to sign in, use that same address." })}
+${field(f, e, "organisation", "Organisation", { auto: "organization" })}
+${field(f, e, "role", "Role", { optional: true, auto: "organization-title" })}
+${field(f, e, "reason", "What would you use Regex for?", { area: true })}
+<div class="ask__trap" aria-hidden="true"><label for="f-website">Website</label><input id="f-website" name="website" tabindex="-1" autocomplete="off"></div>
+<button class="btn btn--primary ask__send" type="submit">Request access</button>
+<p class="small">Your details are read by the owner of Regex only, to decide on this request.</p>
+</form></div>`);
+}
+
+function sentPage(): string {
+  return shell("Request sent", html`<div class="ask__done" aria-labelledby="ask-h"><p class="notice">Request sent</p>
+<h1 id="ask-h">Thanks. Your request is in.</h1>
+<p class="hero__lead">The owner reads each request by hand. Once your email is added you can sign in at this address with it; nothing else needs doing on your side.</p>
+<div class="btn-row"><a class="btn btn--secondary" href="/">Try signing in</a></div></div>`);
+}
