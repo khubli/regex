@@ -29,3 +29,4 @@ dist/
 
 # The app's demo database, built from samples/
 app/.demo/
+_site/

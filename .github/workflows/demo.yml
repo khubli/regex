@@ -1,0 +1,45 @@
+# The public demo: every screen rendered from the invented samples, published to GitHub Pages.
+# Runs only once the repository is public.
+name: demo
+on:
+  push:
+    branches: [main]
+    paths: ["app/**", "samples/**", "job/**", "schema/**", ".github/workflows/demo.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  build:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -r job/requirements.txt
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - run: npm ci
+        working-directory: app
+      - run: npm run demo -- ../_site "/${{ github.event.repository.name }}/"
+        working-directory: app
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@v4
