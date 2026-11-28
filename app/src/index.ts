@@ -4,13 +4,15 @@ import { handleMcp } from "./mcp.ts";
 import type { Db } from "./db.ts";
 import { isIsoDate, todayInIndia } from "./model.ts";
 import * as P from "./pages.ts";
-import { adminRequests, isPublic, requestAccess, type RequestEnv } from "./requests.ts";
+import { PUBLIC_PATH, adminRequests, isPublic, requestAccess, type RequestEnv } from "./requests.ts";
 import { notFound, type Ctx } from "./views.ts";
 
 // ACCESS_TEAM_DOMAIN and ACCESS_AUD are set by a deployment behind Cloudflare Access; local runs leave both unset.
 // DEMO_TODAY (YYYY-MM-DD) fixes "today" for local runs of the demo data, which is dated 2031; deployments leave it unset.
 // CORRECTIONS_URL is where "report a correction" goes, with {slug} and {title} filled in; unset, no link is shown.
-// /request-access is the one path served without a sign-in (the deployment leaves it outside Access);
+// Signed-out visitors: a deployment puts Access in front of /signin and /mcp only. Every other path reaches the
+// Worker, which checks the Access token itself and sends a browser without one to /request-access, the public
+// page where they can sign in (/signin, which Access guards, then back here) or ask to be let in.
 // REQUESTS_REPO, REQUESTS_GITHUB_TOKEN and ACCESS_ADMINS are described in requests.ts.
 export type Env = RequestEnv & { DB: Db; ACCESS_TEAM_DOMAIN?: string; ACCESS_AUD?: string; CORRECTIONS_URL?: string; DEMO_TODAY?: string };
 
@@ -42,6 +44,13 @@ export async function handle(request: Request, db: Db, today = todayInIndia(), c
     : new Response(page, { headers: HEADERS });
 }
 
+/** /signin sits behind Access, so reaching the Worker means the reader is signed in: back to where they were going. */
+export function signedIn(url: URL): Response {
+  const next = url.searchParams.get("next") ?? "/";
+  const safe = next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : "/";
+  return new Response(null, { status: 302, headers: { location: safe, "cache-control": "no-store" } });
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: { waitUntil(p: Promise<unknown>): void } = { waitUntil() {} }): Promise<Response> {
     try {
@@ -55,8 +64,15 @@ export default {
           return new Response("This site is not configured correctly.", { status: 500, headers: TEXT });
         }
         email = await accessIdentity(request, { teamDomain: env.ACCESS_TEAM_DOMAIN, aud: env.ACCESS_AUD });
-        if (email === null) return new Response("Sign in to see this page.", { status: 403, headers: TEXT });
+        if (email === null) {
+          // A browser asking for a page goes to the request page; anything else (the MCP server, a POST) is refused.
+          if (path !== "/mcp" && path !== "/signin" && (request.method === "GET" || request.method === "HEAD")) {
+            return new Response(null, { status: 302, headers: { location: PUBLIC_PATH, "cache-control": "no-store" } });
+          }
+          return new Response("Sign in to see this page.", { status: 403, headers: TEXT });
+        }
       }
+      if (path === "/signin") return signedIn(new URL(request.url));
       const today = isIsoDate(env.DEMO_TODAY ?? null) ? env.DEMO_TODAY! : todayInIndia();
       if (path === "/access-requests" || path.startsWith("/access-requests/")) {
         return await adminRequests(request, env, { today, corrections: env.CORRECTIONS_URL }, email, !guarded);

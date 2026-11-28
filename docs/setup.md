@@ -151,6 +151,8 @@ Visitors who aren't on your Access policy see Cloudflare's "access denied" page.
 
 Approving a request means adding the person's email to the Access policy, by hand.
 
+**Show the request page first (optional).** With the setup above, a signed-out visitor still meets Cloudflare's sign-in page, and with the one-time PIN login Access sends no code to an email it doesn't allow, so they never reach the block page. To have every signed-out visitor land on the request page instead, with a **Sign in** button for those who have access: edit your main Regex application's destinations so it covers only the paths `signin` and `mcp` on your domain (not the bare domain). Access then signs people in at `/signin` and guards the MCP server; every other path reaches the Worker, which checks the Access token itself on every request and sends a browser without one to `/request-access`. The trade-off: Cloudflare no longer stops signed-out requests at the edge for pages, so the Worker's own token check is the only gate (it checks signature, audience, issuer and expiry; the static files in `app/public` become readable, as they are in this repository).
+
 ## Updating
 
 Your workflows use `khubli/regex@v1`, which moves with fixes and new features that don't change your settings. A change that needs you to edit `regex.toml` comes as `v2`, with the steps in [CHANGELOG.md](../CHANGELOG.md).

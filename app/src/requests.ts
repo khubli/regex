@@ -183,7 +183,7 @@ function shell(title: string, main: Html): string {
 <link rel="preload" href="${a}/fonts/funnel-display.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${a}/styles.css"><link rel="icon" href="${a}/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#eef0f3"></head>
 <body><header class="nav"><div class="wrap nav__bar nav__bar--ask"><a class="nav__logo" href="/"><span class="mark" aria-hidden="true"></span>Regex</a>
-<a class="nav__signin" href="/">Sign in</a></div></header>
+<a class="nav__signin" href="/signin">Sign in</a></div></header>
 <main id="top"><section class="hero ask" data-enter><div class="wrap">${main}</div></section></main>
 <footer class="footer closing"><div class="wrap footer__in"><p class="footer__name">Regex</p>
 <p class="footer__legal">Regex, regulator explorer. RBI, NPCI and SEBI rule changes for bank and broker tech teams.</p></div></footer>
@@ -205,6 +205,7 @@ function intro(): Html {
 <h1 id="ask-h">Request access to Regex</h1>
 <p class="hero__lead">Regex turns RBI, NPCI and SEBI circulars into change entries a tech team can act on: the paragraph each circular amends, the old and new text side by side, who must act and the date to comply by.</p>
 <p class="hero__lead ask__more">It is open to a few readers while it is built. Tell us who you are, and once your email is added you can sign in with it.</p>
+<div class="btn-row ask__signin"><a class="btn btn--secondary" href="/signin">I have access: sign in</a></div>
 <ul class="ask__facts"><li><b>3</b> regulators</li><li><b>Deposits, UPI, stock broking</b></li><li><b>Every line</b> linked to its paragraph</li></ul></div>`;
 }
 
@@ -229,5 +230,5 @@ function sentPage(): string {
   return shell("Request sent", html`<div class="ask__done" aria-labelledby="ask-h"><p class="notice">Request sent</p>
 <h1 id="ask-h">Thanks. Your request is in.</h1>
 <p class="hero__lead">The owner reads each request by hand. Once your email is added you can sign in at this address with it; nothing else needs doing on your side.</p>
-<div class="btn-row"><a class="btn btn--secondary" href="/">Try signing in</a></div></div>`);
+<div class="btn-row"><a class="btn btn--secondary" href="/signin">Try signing in</a></div></div>`);
 }
