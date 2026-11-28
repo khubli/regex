@@ -132,7 +132,7 @@ def build(inst):
             raise InstanceError("raw/%s not found: fetch it (fetch-baselines) or get it from R2 (originals get)" % b["file"])
         doc = load.parse_file(b["source"], str(path))
         checks.run(doc)
-        result = load.write(db, doc, source_url=b["url"], r2_key=b["file"], valid_from=b.get("valid_from"))
+        result = load.write(db, doc, source_url=b["url"], r2_key=b["file"], valid_from=str(b["valid_from"]) if b.get("valid_from") else None)
         report["baselines"].append({"source": b["source"], "number": doc.number, "paragraphs": len(doc.units), "result": result})
     numbers = baseline_numbers(db)
     chain = inst.version_chain()

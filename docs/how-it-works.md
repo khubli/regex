@@ -1,0 +1,96 @@
+# How Regex works
+
+Two runs in your own private repository's GitHub Actions: a nightly read, and a deploy whenever something changed.
+
+```mermaid
+flowchart LR
+  subgraph you["Your private repository"]
+    cfg["regex.toml<br/>baselines · reader · site"]
+    ent[("entries/<br/>change entries")]
+    maps["topics/<br/>topic maps"]
+    seen[("seen.json<br/>what the reader has seen")]
+  end
+  regs[["Regulators' sites<br/>RBI · NPCI · SEBI"]]
+  model[["Your model<br/>Claude · OpenRouter"]]
+  r2[("Your R2 bucket<br/>originals, private")]
+  subgraph night["Every night: GitHub Actions running khubli/regex"]
+    list["1 List<br/>new circulars"] --> fetch["2 Fetch<br/>and keep"] --> draft["3 Draft and check<br/>AI writes · code checks"] --> apply["4 Apply<br/>the regulator's own<br/>updated version"]
+  end
+  cfg --> list
+  seen <--> list
+  regs --> list
+  regs --> fetch
+  fetch --> r2
+  model <--> draft
+  draft --> ent
+  apply --> ent
+  subgraph deploy["Deploy"]
+    build["5 Build<br/>paragraphs · versions · entries"] --> d1[("Cloudflare D1")]
+  end
+  r2 --> build
+  ent --> build
+  maps --> build
+  d1 --> site["6 Your site and MCP server<br/>behind Cloudflare Access"]
+  site --> people["You, in a browser<br/>or from Claude, ChatGPT, Cursor"]
+```
+
+## The model underneath
+
+A **baseline** is a regulator's consolidated document: for the MVP, RBI's Interest Rate on Deposits Directions, 2025, NPCI's UPI Consolidated Circular v1.0 and SEBI's Master Circular for Stock Brokers. It is split into its own numbered **paragraphs** (RBI: 7(3), 27(3)(iv); NPCI and SEBI: 12.8, 12.9.1). A paragraph has **versions** with the dates they were in force; a version holds the paragraph's text, its tables and its footnotes together.
+
+A **change entry** describes one circular: what it amends, what changed, who must act (by role), its timeline (draft, issued, comply by, expires, depends on), what it means for a system (Regex's interpretation, labelled as such), the products it touches and a link to the source. An amendment links the paragraph's version before to its version after. A change's status (upcoming, in force, expired) is worked out from its dates every time, never stored.
+
+The full data model is in [technical-design.md](technical-design.md).
+
+## 0. Setup: the baselines
+
+The **setup** workflow fetches each baseline named in `regex.toml` once, three requests a few seconds apart, and keeps the files in your R2 bucket with their hashes in `originals.sha256`. The parsers split each into paragraphs and run their own checks (paragraphs numbered in sequence, no text lost, every section the contents list found) before anything is written. A document that fails a check is not loaded.
+
+## 1. List
+
+Each night the reader reads the lists the regulators publish: RBI's notifications index, NPCI's UPI circulars for the year (from the JSON its own page loads), and the first page of SEBI's circulars and master circulars. A circular already in `seen.json` is skipped. An RBI or SEBI circular whose title has none of your configured words is recorded as not relevant without being fetched. A list that fails, or comes back in a shape the reader doesn't recognise, raises an alert: it is never read as "nothing new".
+
+## 2. Fetch
+
+A few new circulars a night, a fixed delay apart. RBI circulars are read from their HTML pages, NPCI and SEBI circulars from their PDFs. Each original is kept under `raw/circulars/` and copied to your R2 bucket. A circular NPCI lists without a document (a restricted one) is entered as "exists, restricted", with no content.
+
+## 3. Draft and check
+
+Your model is given the circular, the list of the baseline's paragraph ids in force today, the known products, topics and roles, and a few of your own entries as examples. It answers in JSON: whether the circular is relevant, and if so the entry. Regex's own code then checks the answer:
+
+- it must match the schema, whichever provider produced it (a bad answer is asked for once more, then the circular waits for the next night);
+- every paragraph it names must exist in the baseline, with an operation (substitute, insert, delete) and a scope (the paragraph, a footnote or a phrase);
+- every date must be a real ISO date, and every product one Regex knows.
+
+The entry is written to `entries/<source>/` labelled `ai_drafted`, with the provider, model and prompt version, and a header saying where the original is kept. An RBI amendment's paragraphs are written as **awaiting**: the text an amendment prints is not always what the regulator's consolidated version later says (see [spike-findings.md](spike-findings.md), spike 4), so Regex doesn't show it as the rule.
+
+## 4. Apply the regulator's own version
+
+RBI publishes an updated version of the Direction when an amendment takes effect. Each night the reader reads the Direction's page; when its content has changed, it diffs the new version against the one before, paragraph by paragraph, after normalising the text (lower-case letters and digits only). The paragraphs that changed must be exactly the ones the awaiting entries named. If they are, the version is added to `versions.toml`, the original to R2, and the entries' paragraphs become applied: each gets a new version, dated, linked to its entry. If not, nothing is written for that version and the run alerts with the paragraphs that differ.
+
+NPCI and SEBI circulars that don't name a paragraph of the baseline are entered as standalone changes, linked to the circular they build on. SEBI reissues its master circular about once a year; the reader alerts when it does, and the new one is loaded as the next baseline.
+
+The run then rebuilds the database to check everything still loads, commits `seen.json`, the entries and any new version to your repository, and deploys. A run that needs a person still commits what worked, so the next night doesn't repeat it, and then fails, so GitHub emails you.
+
+## 5. Build and deploy
+
+The deploy fetches nothing from a regulator. It takes the originals from R2 (each checked against `originals.sha256`), loads the baselines, applies RBI's published versions in order with their entries, enters every other entry, writes the topic maps and exports the whole database as one SQL file. It applies the schema to D1 as migrations, replaces D1's data, deploys the Worker, then requests the site and `/mcp` without signing in and fails unless both are refused.
+
+## 6. Read it
+
+The Worker renders three screens from D1 as plain HTML, with no frontend framework:
+
+- **Overview:** dates due in the next 90 days, the latest change entries, the products.
+- **Product page:** the rules in force today for deposits, CASA, term deposits, UPI or stock broking, grouped by your topic map, with what changed and what is on the way.
+- **Change detail:** the entry, its timeline, each paragraph before and after with the changed words marked, and the interpretation, labelled.
+
+Each paragraph has its own page with every version. The site installs as an app on a phone and keeps pages you have read for offline use.
+
+The **MCP server** at `/mcp` reads the same queries: `search`, `get_rules`, `get_paragraph`, `list_changes`, `get_change`, `upcoming_deadlines`, `list_products`. Every answer keeps `regulator_text`, `regex_summary` (with its review state) and `regex_interpretation` apart, and carries each paragraph's link on your site.
+
+## Privacy
+
+- **The regulators' documents stay in your accounts.** Originals are in your private R2 bucket and in `raw/`, which git ignores. The database is in your D1. This repository holds only code and invented samples.
+- **The site requires a sign-in.** It runs only on your domain, behind your Cloudflare Access application, with the `workers.dev` address and preview URLs off. The Worker also checks every request's Access token itself (signature, audience, issuer, expiry), and refuses everything if only half of the Access settings are present. Every deploy requests the site and the MCP server as a stranger and fails unless both are refused.
+- **What leaves your accounts:** each new relevant circular's text or PDF goes to the model provider you chose, with the baseline's paragraph ids and your example entries. Nothing else is sent anywhere.
+- **Logs carry ids and counts,** never document text, so a run's log is safe to read anywhere.

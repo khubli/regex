@@ -1,0 +1,117 @@
+# Configuration
+
+Everything about your instance lives in your private repository. This page lists every setting, the GitHub Action's inputs, the secrets and variables, and the files Regex writes. [setup.md](setup.md) walks through it in order.
+
+## Your repository
+
+| Path | Written by | What |
+|---|---|---|
+| `regex.toml` | you | Settings (below) |
+| `entries/rbi/`, `entries/npci/`, `entries/sebi/` | the reader, and you | Change entries, one TOML file per circular. Format: [`job/regex_job/entry.py`](../job/regex_job/entry.py); invented examples in [`samples/entries/`](../samples/entries/) |
+| `topics/*.toml` | you | Topic maps, one per baseline. Format: [`job/regex_job/topics.py`](../job/regex_job/topics.py) |
+| `seen.json` | the reader | Every circular it has listed, with what it did: `before reader`, `not relevant` (and why), `waiting`, `drafted`, `listed only`, `entered`, `baseline` |
+| `originals.sha256` | setup and the reader | Every original the build needs, with its SHA-256. The path is under `raw/` and is the key in R2 |
+| `versions.toml` | the reader, and you | The RBI baseline's own published versions since the one loaded, oldest first, each with the entries whose paragraph changes it carries |
+| `raw/` | every run | Downloaded originals, the database and run reports. Ignored by git, never committed |
+| `.github/workflows/` | you (from the starter) | `setup`, `nightly`, `deploy`, `check` |
+
+Files in `raw/` after a run: `regex.sqlite` (the database), `d1.sql` (the SQL that replaces D1's data), `wrangler.toml` (the Worker's config, written from `[site]`), `nightly-report.json` and `nightly-new-files.txt` (what the reader did and kept), `tries/` (drafts from `--try`).
+
+## regex.toml
+
+### `[[baseline]]`, one per regulator document
+
+| Key | Example | Meaning |
+|---|---|---|
+| `source` | `"rbi"` | `rbi` (an RBI Master Direction's HTML page), `npci` (an NPCI PDF) or `sebi` (a SEBI PDF) |
+| `file` | `"baselines/rbi-deposits.html"` | Where the original is kept, under `raw/` and in R2 |
+| `url` | `"https://www.rbi.org.in/..."` | Where the regulator publishes it. Fetched once by setup; shown as the source link |
+| `valid_from` | `2025-11-28` | Optional: the date the baseline's paragraphs are in force from. Default: the issue date printed in the document |
+
+The parsers are built for the three MVP baselines. Another document from the same regulator may be laid out differently; the parser's checks fail loudly rather than load it wrong.
+
+### `[reader]`, the nightly reader
+
+Each source table present is read every night; leave one out to skip that regulator.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `examples` | none | Per source, file names in `entries/<source>/` shown to the model as examples of your style: `{ rbi = ["x.toml"], npci = [], sebi = [] }` |
+| `user_agent` | `regex-reader/0.1 (regulator explorer; private, one low-volume read a night)` | Sent with every request. Keep it honest. Some sites refuse a user agent with a URL in it |
+| `[reader.rbi] title_words` | none | A notification whose title has none of these words is recorded as not relevant without a fetch. Without it, every notification is fetched and the model decides |
+| `[reader.rbi] baseline_page` | none | The Master Direction's own page. When RBI publishes an updated version there, the reader checks it against the entries awaiting it |
+| `[reader.npci]` | | Every UPI circular in this year's list is fetched; the model drops the ones that are not about UPI. In the first week of January, last year's list is read too |
+| `[reader.sebi] title_words` | none | As for RBI, over SEBI's circulars and master circulars listings |
+| `[reader.sebi] baseline_title` | none | A new master circular with this title supersedes the loaded baseline: the run alerts, and you load it by hand |
+| `[reader.sebi] baseline_listed` | none | The loaded baseline's listing date, so the baseline itself isn't taken for a reissue |
+| `[reader.limits] drafts_per_night` | 6 | More waits for the next night |
+| `[reader.limits] attempts` | 3 | A circular that fails to draft this many times is left for you |
+| `[reader.limits] delay_seconds` | 6 | Between requests to one site |
+
+### `[site]`, your private site
+
+| Key | Required | Meaning |
+|---|---|---|
+| `domain` | yes | The site's address, on a domain in your Cloudflare account. The only route: no `workers.dev` address and no preview URLs |
+| `access_team_domain` | yes | Your Zero Trust team domain, `yourteam.cloudflareaccess.com` |
+| `access_aud` | yes | The Access application's Audience (AUD) tag. The Worker checks every request's Access token against it |
+| `d1_database_id` | yes | The D1 database's id |
+| `d1_database_name` | no, `regex` | The D1 database's name |
+| `worker_name` | no, `regex` | The Worker's name |
+| `r2_bucket` | no, `regex-raw` | The private bucket that holds the originals |
+| `corrections_url` | no | Where "Report a correction" on an entry goes; `{slug}` and `{title}` are filled in. Without it, no link is shown |
+
+## The GitHub Action
+
+`uses: khubli/regex@v1`, after `actions/checkout`.
+
+| Input | Default | Meaning |
+|---|---|---|
+| `command` | required | `setup` (once: fetch the baselines, keep them in R2, seed the reader), `nightly`, `deploy` or `build` (check the database builds; for pull requests) |
+| `mode` | `nightly` | For `nightly`: `nightly`, `seed` (record everything listed now as seen), `no-draft` (list, fetch and keep, but call no model) or `try` (draft one circular into the log only) |
+| `try-source`, `try-url` | | For `try`: `rbi`, `npci` or `sebi`, and the circular's page (RBI, SEBI) or PDF (NPCI) |
+| `dir` | `.` | The folder holding `regex.toml`, if not the repository's root |
+| `cloudflare-api-token`, `cloudflare-account-id` | required | For R2, D1 and the Worker |
+| `llm-provider` | `claude_cli` | `claude_cli` (a Claude subscription), `anthropic` (the Claude API) or `openrouter` |
+| `llm-model` | the provider's default | `sonnet` for `claude_cli`; a Claude model id for `anthropic`; required for `openrouter` |
+| `claude-code-oauth-token`, `anthropic-api-key`, `openrouter-api-key` | | The key for the provider you chose. An Anthropic key is passed only to the `anthropic` provider, since the claude command line would bill it in preference to your subscription |
+
+Output: `changed` is `true` when a nightly run committed something the site shows, so the starter's nightly workflow deploys only then.
+
+The `nightly` and `setup` commands commit to the branch they run on, so they need `permissions: contents: write`.
+
+## Secrets and variables
+
+In your repository: Settings → Secrets and variables → Actions.
+
+| Name | Kind | Used for |
+|---|---|---|
+| `CLOUDFLARE_API_TOKEN` | secret | Workers, D1 and R2. Template "Edit Cloudflare Workers" plus D1 Edit |
+| `CLOUDFLARE_ACCOUNT_ID` | secret | Your Cloudflare account |
+| `CLAUDE_CODE_OAUTH_TOKEN` | secret | `claude_cli`: from `claude setup-token`, valid about a year |
+| `ANTHROPIC_API_KEY` | secret | `anthropic` |
+| `OPENROUTER_API_KEY` | secret | `openrouter` |
+| `REGEX_LLM_PROVIDER` | variable | The provider, if not `claude_cli` |
+| `REGEX_LLM_MODEL` | variable | The model, if not the provider's default |
+
+## Environment variables
+
+For running the engine on your own computer.
+
+| Name | Meaning |
+|---|---|
+| `REGEX_LLM_PROVIDER`, `REGEX_LLM_MODEL` | As above |
+| `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` | As above |
+| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | For `originals get` and `put`, or sign in with `npx wrangler login` instead |
+| `REGEX_R2_BUCKET` | Overrides `[site] r2_bucket` |
+| `WRANGLER` | The wrangler command to use; default `npx --yes wrangler@4` |
+
+## The Worker
+
+Set by the deploy from `[site]`; for reference when running the app yourself.
+
+| Variable | Meaning |
+|---|---|
+| `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` | With both set, every request must carry a valid Access token for that application. With only one set, the Worker refuses everything. With neither (local runs), it is open |
+| `CORRECTIONS_URL` | "Report a correction" link, with `{slug}` and `{title}` |
+| `DEMO_TODAY` | Fixes "today" for local runs of the invented samples, which are dated 2031 |

@@ -1,0 +1,77 @@
+<!doctype html>
+<!-- The README's overview picture. Rendered by docs/images/render.js in light and dark:
+     node docs/images/render.js   (from the repository root; needs Playwright)
+     Keep the stage names in step with docs/how-it-works.md. -->
+<html lang="en"><head><meta charset="utf-8"><title>How Regex works</title>
+<style>
+@font-face { font-family: "Funnel Display"; src: url("../../app/public/fonts/funnel-display.woff2") format("woff2"); font-weight: 300 800; }
+@font-face { font-family: "Funnel Sans"; src: url("../../app/public/fonts/funnel-sans.woff2") format("woff2"); font-weight: 300 800; }
+@font-face { font-family: "DM Mono"; src: url("../../app/public/fonts/dm-mono-400.woff2") format("woff2"); font-weight: 400; }
+:root { --bg: #eef0f3; --card: #ffffff; --ink: #0b0c0e; --muted: #5d6470; --line: #d4d8de; --accent: #1f2de6; --soft: #e2e5ea; }
+:root.dark { --bg: #0b0c0e; --card: #17181a; --ink: #eef0f3; --muted: #8e8f92; --line: #2a2c30; --accent: #8a93ff; --soft: #1e2023; }
+* { box-sizing: border-box; margin: 0; }
+body { width: 1400px; padding: 56px; background: var(--bg); color: var(--ink); font: 400 17px/1.45 "Funnel Sans", sans-serif; }
+h1 { font: 400 40px/1.1 "Funnel Display", sans-serif; letter-spacing: -0.03em; margin-bottom: 8px; }
+.sub { color: var(--muted); margin-bottom: 40px; font-size: 19px; }
+.grid { display: grid; grid-template-columns: 250px 1fr 270px; gap: 28px; align-items: stretch; }
+.col { display: flex; flex-direction: column; gap: 14px; }
+.label { font: 500 13px/1 "DM Mono", monospace; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 4px; }
+.box { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; }
+.box b { display: block; font-weight: 600; margin-bottom: 2px; }
+.box span { color: var(--muted); font-size: 15px; }
+.mono { font-family: "DM Mono", monospace; font-size: 15px; }
+.run { border: 1.5px solid var(--accent); border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+.run .label { color: var(--accent); }
+.stages { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.stage { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
+.stage .n { font: 500 14px/1 "DM Mono", monospace; color: var(--accent); margin-bottom: 8px; }
+.stage b { display: block; font-weight: 600; font-size: 18px; margin-bottom: 4px; }
+.stage span { color: var(--muted); font-size: 14.5px; }
+.ext { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ext .box { background: var(--soft); }
+.deploy { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.out .box { border-color: var(--accent); }
+.arrow { color: var(--accent); font: 500 15px "DM Mono", monospace; }
+</style></head>
+<body>
+<h1>How Regex works</h1>
+<p class="sub">A nightly read and a deploy, in your own GitHub and Cloudflare accounts. The regulator's own text stays the authority.</p>
+<div class="grid">
+  <div class="col">
+    <p class="label">Your private repository</p>
+    <div class="box"><b class="mono">regex.toml</b><span>baselines, reader, site</span></div>
+    <div class="box"><b class="mono">entries/</b><span>change entries, AI-drafted or yours</span></div>
+    <div class="box"><b class="mono">topics/</b><span>which topic each paragraph is in</span></div>
+    <div class="box"><b class="mono">seen.json</b><span>every circular the reader has seen</span></div>
+  </div>
+  <div class="col">
+    <div class="ext">
+      <div class="box"><b>RBI · NPCI · SEBI</b><span>lists and circulars, read once a night, politely</span></div>
+      <div class="box"><b>Your model</b><span>Claude subscription, Claude API or OpenRouter</span></div>
+    </div>
+    <div class="run">
+      <p class="label">Every night · GitHub Actions running khubli/regex</p>
+      <div class="stages">
+        <div class="stage"><p class="n">1</p><b>List</b><span>new circulars on each regulator's list</span></div>
+        <div class="stage"><p class="n">2</p><b>Fetch</b><span>the relevant ones; originals to your R2</span></div>
+        <div class="stage"><p class="n">3</p><b>Draft and check</b><span>the model writes the entry; code checks every paragraph and date</span></div>
+        <div class="stage"><p class="n">4</p><b>Apply</b><span>the regulator's updated version, by paragraph diff</span></div>
+      </div>
+    </div>
+    <div class="run">
+      <p class="label">Deploy</p>
+      <div class="deploy">
+        <div class="stage"><p class="n">5</p><b>Build</b><span>paragraphs, versions and entries into Cloudflare D1</span></div>
+        <div class="stage"><p class="n">6</p><b>Serve</b><span>the site and MCP server, then check a stranger is refused</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="col out">
+    <p class="label">Behind your Cloudflare Access sign-in</p>
+    <div class="box"><b>Overview</b><span>dates due, latest changes</span></div>
+    <div class="box"><b>Product pages</b><span>rules in force by topic, what is on the way</span></div>
+    <div class="box"><b>Change detail</b><span>before and after, who must act, by when, interpretation labelled</span></div>
+    <div class="box"><b class="mono">/mcp</b><span>Claude, ChatGPT, Cursor, VS Code, scripts</span></div>
+  </div>
+</div>
+</body></html>

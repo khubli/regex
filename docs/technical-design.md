@@ -118,10 +118,10 @@ AI-drafted entries carry a label and a correction link (see "The nightly reader"
 **Decided 17 Nov 2026.** The hosted site is private (see the PRD, "Source terms"), so it runs only at regex.khubli.in behind a Cloudflare Access application that allows the owner alone. `workers.dev` and preview URLs are off, so there is no second address outside Access. The Worker also checks the Access token itself on every request (`app/src/access.ts`: signature, audience, issuer, expiry). A deployment sets `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD`; with only one set, the Worker refuses everything. Local runs and tests set neither and are open.
 
 - **Engine CI** (`.github/workflows/ci.yml` here): every pull request and push runs the job tests, the type check and the app tests. No secrets. When main passes, it sends `engine-updated` to `regex-data`, which is the only step that needs a token.
-- **Deploy** (`regex-data/.github/workflows/deploy.yml`): runs on that dispatch, on pushes to `regex-data` main that change entries, maps or the build, and on demand. It checks out the engine beside `regex-data`, takes the regulator originals the build needs from the private R2 bucket (each checked against a SHA-256 list), rebuilds the SQLite file from them, the entries and the topic maps, applies the schema as D1 migrations, loads the data with `regex_job.export`, deploys the Worker, and checks that an unauthenticated request to the site is refused. It fetches nothing from a regulator. The deployed `wrangler.toml`, the real D1 id and every secret live in `regex-data`.
+- **Deploy** (the `deploy` command of the engine's GitHub Action, `action.yml`, run by an instance's `deploy.yml`; for the owner's deployment, `regex-data`): runs on that dispatch, on pushes to the instance's main that change entries, maps or settings, and on demand. It takes the regulator originals the build needs from the private R2 bucket (each checked against a SHA-256 list), rebuilds the SQLite file from them, the entries and the topic maps, applies the schema as D1 migrations, loads the data with `regex_job.export`, deploys the Worker, and checks that an unauthenticated request to the site is refused. It fetches nothing from a regulator. The Worker's `wrangler.toml` is written at deploy time from the instance's `regex.toml` `[site]` (`regex_job.instance site-config`); the real D1 id and every secret live in the instance.
 - Deploys happen only from CI. The deploy refuses to run while the Access values or the D1 id are unset.
 
-The nightly reader (below) writes new originals to R2, commits what it found to `regex-data` main and then calls the same deploy, since a push made by a workflow cannot start another.
+The nightly reader (below) writes new originals to R2, commits what it found to the instance's main and then calls the same deploy, since a push made by a workflow cannot start another.
 
 ## Ingestion
 
@@ -159,7 +159,7 @@ SEBI follows the same three jobs. Spike 6 (20 Nov 2026, from a GitHub runner) se
 
 ### The nightly reader (built 20 Nov 2026)
 
-Decided 20 Nov 2026: the reader runs as a scheduled GitHub Actions workflow in `regex-data` (02:00 India time), because project cloud sessions cannot reach the regulators' sites and hosted runners can. The engine holds the parts, each tested against invented samples; `regex-data/reader/nightly.py` wires them together.
+Decided 20 Nov 2026: the reader runs as a scheduled GitHub Actions workflow in the instance's private repository (02:00 India time), because project cloud sessions cannot reach the regulators' sites and hosted runners can. The engine holds the parts, each tested against invented samples, and `regex_job.nightly` wires them together (moved from `regex-data` into the engine on 28 Nov 2026 for the public release, with the sources read, the example entries and the limits as `[reader]` settings in `regex.toml`).
 
 | Part | Module | What it does |
 | --- | --- | --- |
@@ -169,7 +169,7 @@ Decided 20 Nov 2026: the reader runs as a scheduled GitHub Actions workflow in `
 | Draft | `regex_job.draft`, prompt `prompts/draft-entry-v2.txt` | The model decides relevance (amends the baseline, relevant, not relevant) and drafts the entry. Code checks it: every paragraph named must exist in the baseline (an insert's parent must), dates are ISO, products are known, and what changed cites every paragraph named, or the entry is flagged; a topic not in the topic map is flagged too. v2 (26 Nov 2026) caps the length of title, what changed and system impact and keeps topics to the map, after the first real tries (the RBI second amendment and NPCI OC-234) matched the hand entries on paragraphs, operations, dates and roles but ran long and invented topics |
 | Provider | `regex_job.llm` | The provider interface below |
 
-State is a file, `regex-data/reader/seen.json`: every item listed, with what was done (entered already, not relevant with the reason, drafted, listed only, waiting, failed). A first run with `--seed` records everything listed at the time as seen. RBI items are filtered on their title first (configured words such as deposit, savings, UPI) so unrelated notifications are never fetched. A circular whose number already has an entry is left alone, so hand-written entries are never overwritten.
+State is a file in the instance, `seen.json`: every item listed, with what was done (entered already, not relevant with the reason, drafted, listed only, waiting, failed). A first run with `--seed` records everything listed at the time as seen. RBI items are filtered on their title first (configured words such as deposit, savings, UPI) so unrelated notifications are never fetched. A circular whose number already has an entry is left alone, so hand-written entries are never overwritten.
 
 **AI-drafted RBI amendments are entered at issue with their paragraphs "awaiting"** (`[[awaiting]]` in the entry, table `change_awaiting`), not with provisional text: the change detail page names the paragraphs and says the regulator's updated text is not out yet. Each night the reader reads the Direction's own page. When RBI publishes a new version, it is checked with `regex_job.amend` (a dry run) against the entries awaiting it whose effective date has come. If the diff equals what they name, the version is added to the chain (`regex-data/amendments/rbi-versions.toml`) and their awaiting paragraphs become applied ones, with RBI's text. If not, including a paragraph that changed with no entry naming it (a missed amendment), the run raises an alert and changes nothing for that version. Extracting provisional new text at issue (steps 1 and 2 of "Diff and drafting") is not built; until it is, old and new text appear when RBI publishes.
 
@@ -259,16 +259,16 @@ Sources: [Claude Code authentication](https://code.claude.com/docs/en/team), [Us
 
 ## Repo split
 
-The engine repo (`khubli/regex`, public) holds no regulator content. The private repo (`krishnatejh/regex-data`) holds the deployment.
+The engine repo (`khubli/regex`, public, MIT) holds no regulator content. Each deployment is an instance: a private repository copied from `examples/instance/` that runs the engine's GitHub Action. The owner's instance is `krishnatejh/regex-data`.
 
-| | Engine repo | Private repo |
+| | Engine repo | An instance (private) |
 | --- | --- | --- |
-| Code | Source adapters, parser, apply and verify logic, prompts, screens, MCP server | The nightly workflow that checks out and runs the engine |
+| Code | Source adapters, parser, apply and verify logic, prompts, the nightly reader, the build, screens, MCP server, the GitHub Action | Four short workflows that call the action |
 | Schema | D1 migrations, product taxonomy | Nothing |
-| Data | Invented sample circulars and sample entries for tests and the demo | Hand-written entries (TOML), spike outputs; the D1 database and R2 bucket hold the real documents |
-| Config | Example config | API keys, tokens, the deployed Worker's secrets |
+| Data | Invented sample circulars, entries and listings for tests and the demo | Entries (TOML), topic maps, `seen.json`, `versions.toml`, `originals.sha256`; the D1 database and R2 bucket hold the real documents |
+| Config | The starter `regex.toml` | `regex.toml` with the real `[site]`, API keys and tokens as GitHub secrets |
 
-Anyone who deploys the engine runs their own nightly fetch into their own database.
+Anyone who deploys the engine runs their own nightly fetch into their own database (`docs/setup.md`).
 
 ## Spikes and risks
 

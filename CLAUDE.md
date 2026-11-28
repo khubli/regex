@@ -6,7 +6,7 @@ This repo is the **engine**, public under the MIT licence. The owner's deploymen
 
 ## Status
 
-Planning and the four spikes are done. Build step 1 is done: both baselines load by paragraph (`job/regex_job/`, `schema/0001_baselines.sql`), into a local SQLite file for now; D1 runs the same schema. Build step 2's engine side is done: hand-written entries (TOML) are entered and a regulator's newly published version is applied by paragraph diff (`regex_job.amend`, `schema/0002_changes.sql`); entering the real amendments is done from `regex-data`. Build step 3 is done: the three screens are a Worker in `app/` that renders HTML from D1 (`schema/0003_topic_map.sql` adds the topic map the product page groups by; `regex_job.export` writes the SQL that loads D1). CI and deployment follow the 100x pattern: tests here on every change, the deploy runs from `regex-data` to regex.khubli.in behind Cloudflare Access (`docs/technical-design.md`, "Deployment and CI"); deploys happen only from CI. Build steps 4 and 5 are built: the nightly reader (`regex_job.sources`, `reader`, `draft`, `llm`; wired in `regex-data/reader/nightly.py`, run nightly by GitHub Actions there) lists new RBI, NPCI and SEBI circulars, keeps originals in R2, drafts AI-labelled entries checked by code, and applies an RBI amendment's paragraphs when RBI publishes its updated version (`schema/0004_awaiting.sql`). The MCP server is built (27 Nov 2026): `app/src/mcp.ts` answers at `/mcp` on the same Worker, read-only, behind the same Access sign-in (`docs/technical-design.md`, "MCP server"). Not built yet: extracting provisional paragraph text at issue (operation extraction) and its verify step. Throwaway spike code lives in `regex-data/spikes/`; rewrite anything worth keeping here, against invented samples.
+Planning and the four spikes are done. Build step 1 is done: both baselines load by paragraph (`job/regex_job/`, `schema/0001_baselines.sql`), into a local SQLite file for now; D1 runs the same schema. Build step 2's engine side is done: hand-written entries (TOML) are entered and a regulator's newly published version is applied by paragraph diff (`regex_job.amend`, `schema/0002_changes.sql`); entering the real amendments is done from `regex-data`. Build step 3 is done: the three screens are a Worker in `app/` that renders HTML from D1 (`schema/0003_topic_map.sql` adds the topic map the product page groups by; `regex_job.export` writes the SQL that loads D1). CI and deployment: tests here on every change; an instance deploys with the engine's GitHub Action (`action.yml`), the owner's from `regex-data` to regex.khubli.in behind Cloudflare Access (`docs/technical-design.md`, "Deployment and CI"); deploys happen only from CI. Build steps 4 and 5 are built: the nightly reader (`regex_job.sources`, `reader`, `draft`, `llm`; wired in `regex_job.nightly`, run nightly by an instance's GitHub Actions through `action.yml`) lists new RBI, NPCI and SEBI circulars, keeps originals in R2, drafts AI-labelled entries checked by code, and applies an RBI amendment's paragraphs when RBI publishes its updated version (`schema/0004_awaiting.sql`). The MCP server is built (27 Nov 2026): `app/src/mcp.ts` answers at `/mcp` on the same Worker, read-only, behind the same Access sign-in (`docs/technical-design.md`, "MCP server"). Released as open source (28 Nov 2026): `regex_job.instance` runs a private instance (`examples/instance/`), `app/scripts/demo.ts` builds the public demo, and `docs/setup.md`, `configuration.md` and `how-it-works.md` are written for strangers. Not built yet: extracting provisional paragraph text at issue (operation extraction) and its verify step. Throwaway spike code lives in `regex-data/spikes/`; rewrite anything worth keeping here, against invented samples.
 
 ## Hard rules
 
@@ -32,7 +32,7 @@ Do not build "later" items unless asked, even if they look easy.
 
 | Part | Choice |
 | --- | --- |
-| Nightly job | Python, run by a GitHub Actions scheduled workflow that lives in `regex-data`. RBI is parsed from HTML; NPCI and SEBI PDFs with pdfplumber |
+| Nightly job | Python, run by a GitHub Actions scheduled workflow in each instance's private repository, through the engine's action. RBI is parsed from HTML; NPCI and SEBI PDFs with pdfplumber |
 | Raw documents | Cloudflare R2, private |
 | Structured data | Cloudflare D1 |
 | Web app | Cloudflare Worker serving a PWA (TypeScript) |
@@ -40,16 +40,16 @@ Do not build "later" items unless asked, even if they look easy.
 
 Settings: `REGEX_LLM_PROVIDER`, `REGEX_LLM_MODEL`. Every model response is validated against a JSON schema in our own code, whichever provider produced it. Each entry records provider, model and prompt version.
 
-## Planned layout
-
-All five folders exist.
+## Layout
 
 ```
-job/        Python: source adapters, parser, apply, verify, LLM provider interface, prompts
-app/        TypeScript Worker: API and PWA screens
+job/        Python: source adapters, parser, apply, verify, LLM provider interface, prompts, the instance runner
+app/        TypeScript Worker: API and PWA screens, MCP server; scripts/demo.ts builds the demo
 schema/     D1 migrations and the product taxonomy
 samples/    Invented circulars for tests and the demo
-docs/       Concept note, PRD, technical design, spike findings
+examples/   instance/: the starter private repository
+docs/       Setup, configuration, how it works; concept note, PRD, technical design, spike findings
+action.yml  The GitHub Action instances run
 ```
 
 ## Core model
