@@ -79,7 +79,8 @@ export default {
       }
       return await handle(request, env.DB, today, env.CORRECTIONS_URL);
     } catch (err) {
-      console.error("request failed", new URL(request.url).pathname, err instanceof Error ? err.name : "error");
+      // The message says what broke (a D1 error, say); it carries no document text. Cut short all the same.
+      console.error("request failed", new URL(request.url).pathname, err instanceof Error ? `${err.name}: ${err.message.slice(0, 200)}` : "error");
       return new Response("Something went wrong. Please try again later.", { status: 500, headers: TEXT });
     }
   },
