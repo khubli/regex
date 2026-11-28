@@ -62,11 +62,14 @@ test("access: a failure to fetch the signing keys refuses the request", async ()
   assert.equal(await verifyAccess(req(await token()), CFG, failing, NOW), false);
 });
 
-test("worker: with Access configured, a request without a token gets 403; half a configuration gets 500", async () => {
+test("worker: with Access configured, a page without a token goes to the request page, anything else gets 403; half a configuration gets 500", async () => {
   const DB = demoDb();
-  const refused = await worker.fetch(req(), { DB, ACCESS_TEAM_DOMAIN: CFG.teamDomain, ACCESS_AUD: CFG.aud });
+  const sent = await worker.fetch(req(), { DB, ACCESS_TEAM_DOMAIN: CFG.teamDomain, ACCESS_AUD: CFG.aud });
+  assert.equal(sent.status, 302);
+  assert.equal(sent.headers.get("location"), "/request-access");
+  assert.doesNotMatch(await sent.text(), /<html/i);
+  const refused = await worker.fetch(new Request("https://regex.test/", { method: "POST" }), { DB, ACCESS_TEAM_DOMAIN: CFG.teamDomain, ACCESS_AUD: CFG.aud });
   assert.equal(refused.status, 403);
-  assert.doesNotMatch(await refused.text(), /<html/i);
   const half = await worker.fetch(req(), { DB, ACCESS_AUD: CFG.aud });
   assert.equal(half.status, 500);
   const local = await worker.fetch(req(), { DB });

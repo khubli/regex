@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { notify } from "../src/requests.ts";
+import { signedIn } from "../src/index.ts";
 import worker, { type Env } from "../src/index.ts";
 import { requestsDb } from "./sqlite-d1.ts";
 
@@ -27,9 +28,17 @@ test("request page: served without a sign-in, with its own stylesheet, while the
   assert.match(body, /href="\/request-access\/assets\/styles.css"/);
   assert.doesNotMatch(body, /href="\/styles.css"|\/app.js/, "nothing that sits behind Access");
   assert.match(res.headers.get("content-security-policy")!, /form-action 'self'/);
-  assert.equal((await worker.fetch(new Request(ORIGIN + "/"), guarded(), ctx)).status, 403);
-  assert.equal((await worker.fetch(new Request(ORIGIN + "/access-requests"), guarded(), ctx)).status, 403);
-  assert.equal((await worker.fetch(new Request(ORIGIN + "/request-accessx"), guarded(), ctx)).status, 403, "only the path itself is public");
+  for (const p of ["/", "/products/deposits", "/access-requests", "/request-accessx"]) {
+    const r = await worker.fetch(new Request(ORIGIN + p), guarded(), ctx);
+    assert.equal(r.status, 302, p + " without a sign-in goes to the request page, never shows content");
+    assert.equal(r.headers.get("location"), "/request-access");
+  }
+  assert.equal((await worker.fetch(new Request(ORIGIN + "/", { method: "POST" }), guarded(), ctx)).status, 403);
+  const mcp = new Request(ORIGIN + "/mcp", { method: "POST", body: "{}" });
+  assert.equal((await worker.fetch(mcp, guarded(), ctx)).status, 403, "the MCP server is refused, not redirected");
+  assert.equal((await worker.fetch(new Request(ORIGIN + "/mcp"), guarded(), ctx)).status, 403);
+  assert.equal((await worker.fetch(new Request(ORIGIN + "/signin"), guarded(), ctx)).status, 403, "no loop when /signin is reached without Access");
+  assert.match(body, /href="\/signin"/);
 });
 
 test("request page assets come from the static files, and only the listed ones", async () => {
@@ -130,4 +139,13 @@ test("owner list: local runs open it; a deployment shows it only to the listed a
   const cross = new Request(ORIGIN + "/access-requests/1", { method: "POST", headers: { origin: "https://elsewhere.test" }, body: new URLSearchParams({ state: "declined" }) });
   assert.equal((await worker.fetch(cross, open, ctx)).status, 403);
   assert.equal(rows()[0].state, "approved");
+});
+
+test("/signin sends a signed-in reader back to a path on this site, never elsewhere", () => {
+  const go = (q: string) => signedIn(new URL(ORIGIN + "/signin" + q)).headers.get("location");
+  assert.equal(go(""), "/");
+  assert.equal(go("?next=/products/upi"), "/products/upi");
+  assert.equal(go("?next=//evil.test"), "/");
+  assert.equal(go("?next=https://evil.test"), "/");
+  assert.equal(go("?next=/%5Cevil.test"), "/");
 });
