@@ -7,7 +7,8 @@ The schema files are applied to D1 first, as migrations; this file carries data
 only. It deletes every row, children first, then inserts every row, parents
 first, so D1's foreign key checks pass. D1 runs the file as one batch. A table
 in the database that this module does not know about stops the export, so a new
-migration cannot be left out silently.
+migration cannot be left out silently. Tables in D1_ONLY are written by the Worker,
+not the build, so the export leaves them alone: neither deleted nor filled.
 """
 import argparse
 import pathlib
@@ -18,6 +19,8 @@ import sys
 TABLES = ("source", "document", "paragraph", "paragraph_version", "document_version", "product", "topic",
           "change", "change_paragraph", "timeline", "applicability", "change_product", "document_link", "topic_map",
           "change_awaiting")
+# Written by the Worker in D1 and never rebuilt: the export must not delete them.
+D1_ONLY = ("access_request",)
 
 
 def literal(v) -> str:
@@ -30,7 +33,7 @@ def literal(v) -> str:
 
 def statements(con):
     present = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")}
-    unknown = sorted(present - set(TABLES))
+    unknown = sorted(present - set(TABLES) - set(D1_ONLY))
     if unknown:
         raise ValueError("tables the export does not know: %s" % ", ".join(unknown))
     tables = [t for t in TABLES if t in present]

@@ -121,6 +121,15 @@ AI-drafted entries carry a label and a correction link (see "The nightly reader"
 - **Deploy** (the `deploy` command of the engine's GitHub Action, `action.yml`, run by an instance's `deploy.yml`; for the owner's deployment, `regex-data`): runs on that dispatch, on pushes to the instance's main that change entries, maps or settings, and on demand. It takes the regulator originals the build needs from the private R2 bucket (each checked against a SHA-256 list), rebuilds the SQLite file from them, the entries and the topic maps, applies the schema as D1 migrations, loads the data with `regex_job.export`, deploys the Worker, and checks that an unauthenticated request to the site is refused. It fetches nothing from a regulator. The Worker's `wrangler.toml` is written at deploy time from the instance's `regex.toml` `[site]` (`regex_job.instance site-config`); the real D1 id and every secret live in the instance.
 - Deploys happen only from CI. The deploy refuses to run while the Access values or the D1 id are unset.
 
+### Request access (added 28 Nov 2026)
+
+A visitor whose email is not on the Access allow list can ask to be let in at `/request-access`, the one path the Worker serves without a sign-in. The deployment leaves that path outside Access with a second Access application (Bypass, everyone) for `regex.khubli.in/request-access`, and points the main application's block page there. The page shows no Regex content and loads nothing that sits behind Access: its stylesheet, fonts and icon come from `/request-access/assets/`, which the Worker reads from the static files through the `ASSETS` binding (the stylesheet names its fonts by relative address so both copies work).
+
+- The form asks for name, email (the one they will sign in with), organisation, role (optional) and what they would use Regex for. It checks lengths and the email's shape, refuses a post from another site, has a hidden field that bots fill in, stores nothing new while the same email has an open request from the last 30 days, and takes at most 50 requests a day from everyone together. Nothing the visitor wrote is logged.
+- Requests go in `access_request` (`schema/0007_access_requests.sql`). It is written by the Worker in D1 only; `regex_job.export` skips it, so a deploy never deletes it.
+- With `REQUESTS_REPO` and the secret `REQUESTS_GITHUB_TOKEN` set, each request opens an issue in that repo, which reaches the owner by GitHub's email. What the visitor wrote goes in fenced blocks, so it cannot mention anyone.
+- The owner reads requests at `/access-requests`, behind Access, shown only to the emails in `ACCESS_ADMINS` (any reader on local runs). Marking a request approved records the decision; adding the email to the Access policy stays a manual step in Cloudflare.
+
 The nightly reader (below) writes new originals to R2, commits what it found to the instance's main and then calls the same deploy, since a push made by a workflow cannot start another.
 
 ## Ingestion

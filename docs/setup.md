@@ -141,6 +141,16 @@ Your site answers MCP at `https://<your domain>/mcp`: read-only tools to search 
 
 For a script, or a client without OAuth, create an Access **service token** (Zero Trust → Access → Service credentials → Service Tokens → Create), add a second policy to the application with action **Service Auth** that includes it, and send `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers with each request. Keep the secret in the client's own secret store.
 
+## 10. Let people ask for access (optional)
+
+Visitors who aren't on your Access policy see Cloudflare's "access denied" page. To let them ask instead:
+
+1. Zero Trust → Access → Applications → **Add an application** → Self-hosted, name `Regex request page`, public hostname your domain with path `request-access`. Policy: action **Bypass**, include **Everyone**. Save. This one path is then served without a sign-in; it shows a form and no Regex content.
+2. In your main Regex application → Edit → Experience settings (or Block page), set the block page to redirect to `https://<your domain>/request-access`.
+3. In `regex.toml` `[site]`, set `access_admins = ["you@example.com"]` to read requests at `/access-requests`, and optionally `requests_repo = "<you>/my-regex"` with a fine-grained token (Issues read and write on that repository only) as the secret `REQUESTS_GITHUB_TOKEN`, so each request opens an issue and GitHub emails you.
+
+Approving a request means adding the person's email to the Access policy, by hand.
+
 ## Updating
 
 Your workflows use `khubli/regex@v1`, which moves with fixes and new features that don't change your settings. A change that needs you to edit `regex.toml` comes as `v2`, with the steps in [CHANGELOG.md](../CHANGELOG.md).

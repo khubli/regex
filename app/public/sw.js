@@ -1,5 +1,5 @@
 // Pages: network first, falling back to the last copy read. Static files: from the cache, refreshed behind.
-const CACHE = "regex-v3";
+const CACHE = "regex-v4";
 const STATIC = ["/styles.css", "/app.js", "/icon.svg", "/manifest.webmanifest", "/fonts/funnel-display.woff2", "/fonts/funnel-sans.woff2", "/fonts/dm-mono-400.woff2", "/fonts/dm-mono-500.woff2"];
 
 self.addEventListener("install", (e) => {

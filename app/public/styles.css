@@ -1,10 +1,11 @@
 /* Regex: one system, after the taste skill (github.com/Leonxlnx/taste-skill, MIT): a software page for a
    fintech audience. Dealt: palette cool-grey-cobalt, type Funnel Display / Funnel Sans + DM Mono,
-   radius sharp, buttons tonal, nav centre, mark ring. Fonts are served from /fonts (SIL OFL). */
-@font-face { font-family: "Funnel Display"; src: url("/fonts/funnel-display.woff2") format("woff2"); font-weight: 300 800; font-display: swap; }
-@font-face { font-family: "Funnel Sans"; src: url("/fonts/funnel-sans.woff2") format("woff2"); font-weight: 300 800; font-display: swap; }
-@font-face { font-family: "DM Mono"; src: url("/fonts/dm-mono-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "DM Mono"; src: url("/fonts/dm-mono-500.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+   radius sharp, buttons tonal, nav centre, mark ring. Fonts are served from fonts/ beside this file (SIL OFL); the
+   relative address lets the public request page serve its own copy of both. */
+@font-face { font-family: "Funnel Display"; src: url("fonts/funnel-display.woff2") format("woff2"); font-weight: 300 800; font-display: swap; }
+@font-face { font-family: "Funnel Sans"; src: url("fonts/funnel-sans.woff2") format("woff2"); font-weight: 300 800; font-display: swap; }
+@font-face { font-family: "DM Mono"; src: url("fonts/dm-mono-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "DM Mono"; src: url("fonts/dm-mono-500.woff2") format("woff2"); font-weight: 500; font-display: swap; }
 
 /* ---- tokens: the palette as start.mjs printed it, then the system's derived ones */
 :root {
@@ -323,6 +324,43 @@ ins { background: var(--ins); color: var(--ins-ink); text-decoration: none; padd
 .version.later::before { border-color: var(--warn); }
 .version .para-meta { margin: 0 0 var(--s-2); }
 .version .para-meta strong { color: var(--ink); font-weight: 500; }
+
+/* ---- request access: the public page for visitors not yet on the allow list, and the owner's list */
+.nav__bar.nav__bar--ask { grid-template-columns: 1fr auto; height: var(--nav); padding-block: 0; }
+.nav__signin { justify-self: end; color: var(--ink); font: 500 15px/1 var(--font-text); text-decoration: none; }
+.nav__signin:hover { text-decoration: underline; }
+.ask .hero__grid { grid-template-rows: auto; align-items: start; }
+.ask .hero__text { padding-top: var(--s-6); }
+.ask__more { margin-top: 0; }
+.ask__facts { list-style: none; padding: var(--s-5) 0 0; margin: 0; display: grid; gap: var(--s-2); border-top: 1px solid var(--line); color: var(--muted); font-size: var(--t-small); }
+.ask__facts b { color: var(--ink); font-weight: 500; }
+.ask__form { padding: var(--s-6); display: grid; gap: var(--s-5); }
+.ask__form h2 { font-size: var(--t-h3); }
+.ask__field { display: grid; gap: var(--s-2); }
+.ask__field label { font-weight: 500; font-size: 15px; }
+.ask__field .optional { color: var(--muted); font-weight: 400; font-size: var(--t-label); margin-left: var(--s-1); }
+.ask__hint { color: var(--muted); font-size: var(--t-small); margin-top: calc(-1 * var(--s-1)); }
+.ask__field input, .ask__field textarea { width: 100%; font: 400 var(--t-body)/1.5 var(--font-text); color: var(--ink); background: var(--bg);
+  border: 1px solid var(--line-strong); border-radius: var(--r-md); padding: 10px var(--s-3); min-height: var(--btn-h);
+  transition: border-color var(--m-out) var(--ease), box-shadow var(--m-out) var(--ease); }
+.ask__field textarea { resize: vertical; min-height: 112px; }
+.ask__field input:hover, .ask__field textarea:hover { border-color: color-mix(in oklab, var(--ink) 34%, transparent); }
+.ask__field input:focus, .ask__field textarea:focus { outline: none; border-color: var(--action); box-shadow: 0 0 0 3px color-mix(in oklab, var(--action) 20%, transparent); }
+.ask__field.has-error input, .ask__field.has-error textarea { border-color: var(--del-ink); }
+.ask__error { color: var(--del-ink); font-size: var(--t-small); }
+.ask__banner { padding: var(--s-3) var(--s-4); border-left: 2px solid var(--del-ink); background: color-mix(in oklab, var(--del) 60%, var(--window)); font-size: var(--t-small); }
+.ask__trap { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.ask__send { justify-self: start; }
+.ask__done { max-width: 40rem; padding-block: var(--s-8); }
+.ask__done h1 { font-size: var(--t-h1); line-height: 1.02; letter-spacing: var(--display-tracking-xl); font-weight: 500; }
+.ask__done .hero__lead { margin: var(--s-5) 0 var(--s-6); }
+.btn--small { height: 36px; padding: 0 var(--s-4); font-size: 15px; }
+.request { padding-right: var(--s-5); }
+.request h3 .meta { font-family: var(--font-text); margin-left: var(--s-2); }
+.request-email { font-size: 15px; }
+.request .btn-row { margin-top: var(--s-3); }
+.request-approved, .request-declined { background: color-mix(in oklab, var(--ink) 2%, var(--window)); }
+@media (max-width: 639px) { .ask__form { padding: var(--s-5); } .ask__send { justify-self: stretch; } }
 
 /* ---- the hero's entrance: once on load, transform and opacity only; at rest without motion */
 @media (prefers-reduced-motion: no-preference) {

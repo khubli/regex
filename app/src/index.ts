@@ -1,15 +1,18 @@
 // The Worker: routes, today's date, headers. Static files in public/ are served before this runs.
-import { verifyAccess } from "./access.ts";
+import { accessIdentity } from "./access.ts";
 import { handleMcp } from "./mcp.ts";
 import type { Db } from "./db.ts";
 import { isIsoDate, todayInIndia } from "./model.ts";
 import * as P from "./pages.ts";
+import { adminRequests, isPublic, requestAccess, type RequestEnv } from "./requests.ts";
 import { notFound, type Ctx } from "./views.ts";
 
 // ACCESS_TEAM_DOMAIN and ACCESS_AUD are set by a deployment behind Cloudflare Access; local runs leave both unset.
 // DEMO_TODAY (YYYY-MM-DD) fixes "today" for local runs of the demo data, which is dated 2031; deployments leave it unset.
 // CORRECTIONS_URL is where "report a correction" goes, with {slug} and {title} filled in; unset, no link is shown.
-export type Env = { DB: Db; ACCESS_TEAM_DOMAIN?: string; ACCESS_AUD?: string; CORRECTIONS_URL?: string; DEMO_TODAY?: string };
+// /request-access is the one path served without a sign-in (the deployment leaves it outside Access);
+// REQUESTS_REPO, REQUESTS_GITHUB_TOKEN and ACCESS_ADMINS are described in requests.ts.
+export type Env = RequestEnv & { DB: Db; ACCESS_TEAM_DOMAIN?: string; ACCESS_AUD?: string; CORRECTIONS_URL?: string; DEMO_TODAY?: string };
 
 const TEXT = { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" };
 
@@ -40,18 +43,24 @@ export async function handle(request: Request, db: Db, today = todayInIndia(), c
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: { waitUntil(p: Promise<unknown>): void } = { waitUntil() {} }): Promise<Response> {
     try {
-      if (env.ACCESS_TEAM_DOMAIN || env.ACCESS_AUD) {
+      const path = new URL(request.url).pathname;
+      if (isPublic(path)) return await requestAccess(request, env, ctx);
+      const guarded = Boolean(env.ACCESS_TEAM_DOMAIN || env.ACCESS_AUD);
+      let email: string | null = null;
+      if (guarded) {
         if (!env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD) {
           console.error("access is half configured");
           return new Response("This site is not configured correctly.", { status: 500, headers: TEXT });
         }
-        if (!(await verifyAccess(request, { teamDomain: env.ACCESS_TEAM_DOMAIN, aud: env.ACCESS_AUD }))) {
-          return new Response("Sign in to see this page.", { status: 403, headers: TEXT });
-        }
+        email = await accessIdentity(request, { teamDomain: env.ACCESS_TEAM_DOMAIN, aud: env.ACCESS_AUD });
+        if (email === null) return new Response("Sign in to see this page.", { status: 403, headers: TEXT });
       }
       const today = isIsoDate(env.DEMO_TODAY ?? null) ? env.DEMO_TODAY! : todayInIndia();
+      if (path === "/access-requests" || path.startsWith("/access-requests/")) {
+        return await adminRequests(request, env, { today, corrections: env.CORRECTIONS_URL }, email, !guarded);
+      }
       return await handle(request, env.DB, today, env.CORRECTIONS_URL);
     } catch (err) {
       console.error("request failed", new URL(request.url).pathname, err instanceof Error ? err.name : "error");

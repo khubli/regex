@@ -26,3 +26,4 @@ jobs:
           command: deploy
           cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           cloudflare-account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          requests-github-token: ${{ secrets.REQUESTS_GITHUB_TOKEN }}   # optional: an issue for each access request

@@ -27,6 +27,9 @@ inputs:
   cloudflare-account-id:
     description: Cloudflare account id
     required: true
+  requests-github-token:
+    description: "Optional: a token with Issues write on [site] requests_repo, so each access request opens an issue there"
+    default: ""
   llm-provider:
     description: "claude_cli (a Claude subscription, the default), anthropic or openrouter"
     default: claude_cli
@@ -196,6 +199,14 @@ runs:
         CLOUDFLARE_API_TOKEN: ${{ inputs.cloudflare-api-token }}
         CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare-account-id }}
       run: '"$WRANGLER" deploy --config "$INSTANCE/raw/wrangler.toml"'
+    - name: Set the token that opens an issue for each access request
+      if: inputs.command == 'deploy' && inputs.requests-github-token != ''
+      shell: bash
+      env:
+        CLOUDFLARE_API_TOKEN: ${{ inputs.cloudflare-api-token }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare-account-id }}
+        REQUESTS_GITHUB_TOKEN: ${{ inputs.requests-github-token }}
+      run: printf '%s' "$REQUESTS_GITHUB_TOKEN" | "$WRANGLER" secret put REQUESTS_GITHUB_TOKEN --config "$INSTANCE/raw/wrangler.toml"
     - name: Check the site is not public
       if: inputs.command == 'deploy'
       shell: bash
@@ -214,3 +225,7 @@ runs:
           --data '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' "https://$domain/mcp" || true)
         echo "unauthenticated MCP request: HTTP $code"
         case "$code" in 302|401|403) ;; *) echo "::error::$domain/mcp answered $code without a sign-in"; exit 1;; esac
+        # The request page is the one path meant to be public, once a Bypass application in Access covers it.
+        code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "https://$domain/request-access" || true)
+        echo "request page: HTTP $code"
+        case "$code" in 200) ;; 302|403) echo "::notice::/request-access needs a sign-in: add the Bypass application to let visitors ask for access (docs/setup.md)";; *) echo "::error::$domain/request-access answered $code"; exit 1;; esac

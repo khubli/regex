@@ -290,6 +290,7 @@ def site_config(inst):
         "",
         "[assets]",
         'directory = %s' % json.dumps(str(ENGINE / "app" / "public")),
+        'binding = "ASSETS"     # the public request page serves its own copy of the stylesheet and fonts',
         "",
         "[vars]",
         'ACCESS_TEAM_DOMAIN = %s' % json.dumps(s["access_team_domain"]),
@@ -297,6 +298,11 @@ def site_config(inst):
     ]
     if s.get("corrections_url"):
         lines.append('CORRECTIONS_URL = %s' % json.dumps(s["corrections_url"]))
+    if s.get("requests_repo"):
+        lines.append('REQUESTS_REPO = %s' % json.dumps(s["requests_repo"]))
+    admins = s.get("access_admins") or []
+    if admins:
+        lines.append('ACCESS_ADMINS = %s' % json.dumps(",".join(admins) if isinstance(admins, list) else admins))
     lines += ["", "[[d1_databases]]", 'binding = "DB"',
               'database_name = %s' % json.dumps(s.get("d1_database_name", "regex")),
               'database_id = %s' % json.dumps(s["d1_database_id"]),

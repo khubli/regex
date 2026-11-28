@@ -127,7 +127,13 @@ class SiteTest(unittest.TestCase):
         self.assertIn("preview_urls = false", cfg)
         self.assertIn('routes = [{ pattern = "regex.example.com", custom_domain = true }]', cfg)
         self.assertIn(str(instance.ENGINE / "app" / "src" / "index.ts"), cfg)
+        self.assertIn('binding = "ASSETS"', cfg)
         self.assertNotIn("CORRECTIONS_URL", cfg)
+        self.assertNotIn("ACCESS_ADMINS", cfg)
+        more = CONFIG + 'requests_repo = "me/my-regex"\naccess_admins = ["a@example.com", "b@example.com"]\n'
+        cfg = instance.site_config(self.inst(more))
+        self.assertIn('REQUESTS_REPO = "me/my-regex"', cfg)
+        self.assertIn('ACCESS_ADMINS = "a@example.com,b@example.com"', cfg)
 
     def test_incomplete(self):
         with self.assertRaisesRegex(instance.InstanceError, "access_aud, d1_database_id"):

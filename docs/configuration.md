@@ -60,6 +60,8 @@ Each source table present is read every night; leave one out to skip that regula
 | `worker_name` | no, `regex` | The Worker's name |
 | `r2_bucket` | no, `regex-raw` | The private bucket that holds the originals |
 | `corrections_url` | no | Where "Report a correction" on an entry goes; `{slug}` and `{title}` are filled in. Without it, no link is shown |
+| `requests_repo` | no | `owner/name`: each access request at `/request-access` opens an issue there, with the `REQUESTS_GITHUB_TOKEN` secret. Without it, requests are only stored |
+| `access_admins` | no | Emails that may read access requests at `/access-requests` |
 
 ## The GitHub Action
 
@@ -74,6 +76,7 @@ Each source table present is read every night; leave one out to skip that regula
 | `cloudflare-api-token`, `cloudflare-account-id` | required | For R2, D1 and the Worker |
 | `llm-provider` | `claude_cli` | `claude_cli` (a Claude subscription), `anthropic` (the Claude API) or `openrouter` |
 | `llm-model` | the provider's default | `sonnet` for `claude_cli`; a Claude model id for `anthropic`; required for `openrouter` |
+| `requests-github-token` | | For `deploy`, optional: set as the Worker's secret so each access request opens an issue in `requests_repo` |
 | `claude-code-oauth-token`, `anthropic-api-key`, `openrouter-api-key` | | The key for the provider you chose. An Anthropic key is passed only to the `anthropic` provider, since the claude command line would bill it in preference to your subscription |
 
 Output: `changed` is `true` when a nightly run committed something the site shows, so the starter's nightly workflow deploys only then.
@@ -91,6 +94,7 @@ In your repository: Settings → Secrets and variables → Actions.
 | `CLAUDE_CODE_OAUTH_TOKEN` | secret | `claude_cli`: from `claude setup-token`, valid about a year |
 | `ANTHROPIC_API_KEY` | secret | `anthropic` |
 | `OPENROUTER_API_KEY` | secret | `openrouter` |
+| `REQUESTS_GITHUB_TOKEN` | secret | Optional: fine-grained, Issues read and write on `requests_repo` only |
 | `REGEX_LLM_PROVIDER` | variable | The provider, if not `claude_cli` |
 | `REGEX_LLM_MODEL` | variable | The model, if not the provider's default |
 
@@ -114,4 +118,5 @@ Set by the deploy from `[site]`; for reference when running the app yourself.
 |---|---|
 | `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` | With both set, every request must carry a valid Access token for that application. With only one set, the Worker refuses everything. With neither (local runs), it is open |
 | `CORRECTIONS_URL` | "Report a correction" link, with `{slug}` and `{title}` |
+| `REQUESTS_REPO`, `REQUESTS_GITHUB_TOKEN`, `ACCESS_ADMINS` | Access requests: where an issue is opened for each, and who may read them (`app/src/requests.ts`) |
 | `DEMO_TODAY` | Fixes "today" for local runs of the invented samples, which are dated 2031 |

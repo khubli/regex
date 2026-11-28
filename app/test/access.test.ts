@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { before, beforeEach, test } from "node:test";
-import { clearAccessCache, verifyAccess, type FetchCerts } from "../src/access.ts";
+import { accessIdentity, clearAccessCache, verifyAccess, type FetchCerts } from "../src/access.ts";
+import { adminRequests } from "../src/requests.ts";
 import worker from "../src/index.ts";
-import { demoDb } from "./sqlite-d1.ts";
+import { demoDb, requestsDb } from "./sqlite-d1.ts";
 
 const CFG = { teamDomain: "sample-team.cloudflareaccess.com", aud: "sample-aud" };
 const NOW = Date.UTC(2031, 7, 1);
@@ -70,4 +71,18 @@ test("worker: with Access configured, a request without a token gets 403; half a
   assert.equal(half.status, 500);
   const local = await worker.fetch(req(), { DB });
   assert.equal(local.status, 200, "local runs set neither and are open");
+});
+
+test("access: the signed-in email decides who reads the access requests", async () => {
+  assert.equal(await accessIdentity(req(await token({ email: "Owner@Example.test" })), CFG, certs, NOW), "owner@example.test");
+  assert.equal(await accessIdentity(req(await token({ email: undefined })), CFG, certs, NOW), "", "a service token has no email");
+  assert.equal(await accessIdentity(req(), CFG, certs, NOW), null);
+  const env = { DB: requestsDb(), ACCESS_ADMINS: "owner@example.test, second@example.test" };
+  const list = new Request("https://regex.test/access-requests");
+  const ctx = { today: "2031-08-01" };
+  assert.equal((await adminRequests(list, env, ctx, "owner@example.test", false)).status, 200);
+  assert.equal((await adminRequests(list, env, ctx, "second@example.test", false)).status, 200);
+  assert.equal((await adminRequests(list, env, ctx, "reader@example.test", false)).status, 404, "another reader on the allow list");
+  assert.equal((await adminRequests(list, env, ctx, "", false)).status, 404, "a service token");
+  assert.equal((await adminRequests(list, { DB: env.DB }, ctx, "owner@example.test", false)).status, 404, "no admins set");
 });
