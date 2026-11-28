@@ -1,0 +1,63 @@
+# Your Regex instance's settings. Every key is described in the engine's docs/configuration.md.
+
+# ---- The baselines: each regulator's consolidated document, split into numbered paragraphs.
+# The setup workflow fetches each once into raw/ (never committed) and keeps it in your R2 bucket.
+# file is the path under raw/ and the key in R2; url is where the regulator publishes it.
+
+[[baseline]]
+source = "rbi"     # RBI (Commercial Banks - Interest Rate on Deposits) Directions, 2025, as issued
+file = "baselines/rbi-deposits-directions-2025-as-issued.html"
+url = "https://www.rbi.org.in/Scripts/NotificationPreVersion.aspx?id=13157&Histid=129"
+
+[[baseline]]
+source = "npci"    # NPCI UPI Consolidated Circular v1.0
+file = "baselines/npci-upi-consolidated-circular-v1.0.pdf"
+url = "https://www.npci.org.in/uploads/UPI_Consolidated_Circular_0641e910f7.pdf"
+
+[[baseline]]
+source = "sebi"    # SEBI Master Circular for Stock Brokers, 17 Jun 2025
+file = "baselines/sebi-stock-brokers-master-circular-2025-90.pdf"
+url = "https://www.sebi.gov.in/sebi_data/attachdocs/jun-2025/1750158789381.pdf"
+
+# ---- The nightly reader. Each source table present here is read every night; leave one out to skip it.
+
+[reader]
+# Entries the model is shown as examples of your house style, per source (file names in entries/<source>/).
+# Empty until you have written or corrected a few.
+examples = { rbi = [], npci = [], sebi = [] }
+
+[reader.rbi]
+# A notification whose title has none of these words is recorded as not relevant without a fetch;
+# the rest are fetched and the model decides.
+title_words = ["deposit", "savings", "current account", "interest rate", "upi", "unified payments"]
+# The baseline's own page on RBI: when RBI publishes an updated version, it appears here, and the
+# reader checks it against the AI-drafted amendments awaiting it.
+baseline_page = "https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=13157"
+
+[reader.npci]
+# Every UPI circular is fetched and drafted; the model drops any that are not about UPI.
+
+[reader.sebi]
+title_words = ["broker", "trading member", "clearing member", "client", "investor", "margin", "kyc",
+               "know your client", "algorithmic", "algo", "trading", "cyber", "pledge", "demat", "settlement",
+               "unpaid securities", "nomination", "running account", "master circular for stock brokers"]
+# A new master circular with this title supersedes the loaded baseline: the run raises an alert.
+baseline_title = "Master Circular for Stock Brokers"
+# The loaded baseline's listing date: a master circular with that title listed on or before it is the baseline itself.
+baseline_listed = "2025-06-17"
+
+[reader.limits]
+drafts_per_night = 6        # more than this waits for the next night
+attempts = 3                # a circular that fails to draft this many times is left for a person
+delay_seconds = 6           # between requests to one site
+
+# ---- Your private site, behind Cloudflare Access. See the engine's docs/setup.md, step 3.
+
+[site]
+domain = "regex.example.com"                              # REPLACE: your domain on Cloudflare
+access_team_domain = "REPLACE.cloudflareaccess.com"       # Zero Trust team domain
+access_aud = "REPLACE"                                    # the Access application's Audience (AUD) tag
+d1_database_id = "REPLACE"                                # from `npx wrangler d1 create regex`
+r2_bucket = "regex-raw"                                   # from `npx wrangler r2 bucket create regex-raw`
+# "Report a correction" on every entry opens an issue in your private repository; leave out for no link.
+# corrections_url = "https://github.com/YOU/my-regex/issues/new?title=Correction:%20{slug}"

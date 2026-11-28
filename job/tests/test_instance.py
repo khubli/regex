@@ -208,5 +208,18 @@ class NightlyTest(unittest.TestCase):
         self.assertTrue(all((self.inst.raw / k).exists() for k in kept))
 
 
+class ExampleTest(unittest.TestCase):
+    """The starter instance in examples/instance must read, and refuse to deploy until [site] is filled in."""
+
+    def test_example_instance(self):
+        inst = instance.Instance(instance.ENGINE / "examples" / "instance")
+        self.assertEqual([b["source"] for b in inst.baselines()], ["rbi", "npci", "sebi"])
+        self.assertEqual(sorted(inst.cfg["reader"]), ["examples", "limits", "npci", "rbi", "sebi"])
+        with self.assertRaisesRegex(instance.InstanceError, "REPLACE"):
+            instance.site_config(inst)
+        from regex_job import topics
+        self.assertEqual(sorted(topics.read(p)["source"] for p in inst.topics.glob("*.toml")), ["npci", "rbi", "sebi"])
+
+
 if __name__ == "__main__":
     unittest.main()

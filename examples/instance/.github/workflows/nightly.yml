@@ -1,0 +1,50 @@
+# Every night: read new RBI, NPCI and SEBI circulars, draft entries for the relevant ones, commit them,
+# then deploy. A run that needs a person (a list that failed, a draft that failed, an RBI version that
+# disagrees with the entries awaiting it) still commits what worked, then fails, so GitHub emails you.
+name: nightly
+on:
+  schedule:
+    - cron: "30 20 * * *"          # 02:00 in India
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "nightly, seed (record everything listed now as seen), no-draft, or try"
+        default: nightly
+      try_source:
+        description: "try only: rbi, npci or sebi"
+        default: ""
+      try_url:
+        description: "try only: the circular's page (RBI, SEBI) or PDF (NPCI)"
+        default: ""
+permissions:
+  contents: write
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      changed: ${{ steps.regex.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: regex
+        uses: khubli/regex@v1
+        with:
+          command: nightly
+          mode: ${{ inputs.mode || 'nightly' }}
+          try-source: ${{ inputs.try_source }}
+          try-url: ${{ inputs.try_url }}
+          cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          cloudflare-account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          llm-provider: ${{ vars.REGEX_LLM_PROVIDER || 'claude_cli' }}
+          llm-model: ${{ vars.REGEX_LLM_MODEL }}
+          claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          openrouter-api-key: ${{ secrets.OPENROUTER_API_KEY }}
+  deploy:
+    needs: read
+    if: always() && needs.read.outputs.changed == 'true'
+    uses: ./.github/workflows/deploy.yml
+    secrets: inherit
