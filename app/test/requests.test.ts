@@ -88,6 +88,12 @@ test("the issue fences what the visitor wrote, so it cannot mention anyone", asy
   assert.match(sent.body, /~~~text\nhi ~~\n@everyone\n~~~/);
 });
 
+test("a browser's own form post is accepted: Origin null under no-referrer, Sec-Fetch-Site same-origin", async () => {
+  const res = await worker.fetch(post(good, { origin: "null", "sec-fetch-site": "same-origin" }), guarded(), ctx);
+  assert.equal(res.status, 303);
+  assert.equal(rows().length, 1);
+});
+
 test("missing or bad fields come back with the form and what the visitor typed", async () => {
   const res = await worker.fetch(post({ ...good, email: "not-an-email", reason: "" }), guarded(), ctx);
   assert.equal(res.status, 400);
@@ -104,6 +110,8 @@ test("bots, other sites and repeats store nothing new", async () => {
   assert.equal((await worker.fetch(post({ ...good, website: "http://spam.test" }), guarded(), ctx)).status, 303, "the hidden field looks sent");
   assert.equal(rows().length, 0);
   assert.equal((await worker.fetch(post(good, { origin: "https://elsewhere.test" }), guarded(), ctx)).status, 403);
+  assert.equal((await worker.fetch(post(good, { origin: "null", "sec-fetch-site": "cross-site" }), guarded(), ctx)).status, 403);
+  assert.equal((await worker.fetch(post(good, { origin: "null" }), guarded(), ctx)).status, 403, "null origin with no other signal");
   assert.equal(rows().length, 0);
   await worker.fetch(post(good), guarded(), ctx);
   await worker.fetch(post({ ...good, email: "ASHA@example.test" }), guarded(), ctx);
