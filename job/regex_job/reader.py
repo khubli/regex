@@ -94,8 +94,8 @@ def today_in_india() -> str:
 
 
 RE_SEBI_NUMBER = re.compile(r"\b((?:SEBI|HSB)/HO/[A-Za-z0-9\-]+(?:/[A-Za-z0-9\-]+){2,})")
-# The numbering SEBI moved to in 2026: HO/38/14/(25)2026-MIRSD-POD3, HO/47/16/14(3)2026-MRD-POD1/I/25885/2026,
-# HO/(320)2026-MRD-POD2/I/24141/2026: HO/, an optional two numbers, then (n)YEAR-department.
+# The numbering SEBI moved to in 2026: HO/12/34/(56)2026-MIRSD-POD1, HO/21/43/65(7)2026-MRD-POD2/I/10001/2026,
+# HO/(123)2026-MRD-POD1/I/10002/2026: HO/, an optional two numbers, then (n)YEAR-department.
 # No regulator prefix, so the samples use the same shape.
 RE_SEBI_NUMBER_2026 = re.compile(r"(?<![\w/])(HO/(?:\d+/\d+/)?[A-Za-z0-9()\-]*\(\d+\)20\d\d-[A-Za-z0-9()\-]+(?:/[A-Za-z0-9()\-]+)*)")
 RE_LONG_DATE = re.compile(r"\b([A-Z][a-z]+ \d{1,2}, \d{4})\b")
@@ -112,7 +112,7 @@ def sebi_circular(text: str) -> dict:
     """A SEBI circular's number and issue date, from the first lines of its PDF text.
 
     The number is printed at the top (SEBI/HO/MIRSD/MIRSD-PoD/P/CIR/2026/123, or since 2026
-    HO/38/14/(25)2026-MIRSD-POD3), with the date on the same line or the next. A circular in the
+    HO/12/34/(56)2026-MIRSD-POD1), with the date on the same line or the next. A circular in the
     2026 numbering often cites an older SEBI/HO/... circular near the top, so a number in the new
     numbering wins over one in the old; within one numbering the first wins. HSB is the invented
     regulator of the samples.

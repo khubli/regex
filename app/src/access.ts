@@ -33,7 +33,7 @@ async function keyFor(kid: string, url: string, fetchCerts: FetchCerts, now: num
 }
 
 // Access sends the header on every request it lets through; the cookie covers a request that
-// reaches the Worker with only the browser's session (the same order as the 100x dashboard).
+// reaches the Worker with only the browser's session.
 export function tokenFromRequest(request: Request): string | null {
   const header = request.headers.get("cf-access-jwt-assertion");
   if (header) return header.trim();

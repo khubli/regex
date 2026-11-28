@@ -1,0 +1,38 @@
+<!doctype html>
+<!-- The repository's share image, 1280×640. Rendered by docs/images/render.js. -->
+<html lang="en"><head><meta charset="utf-8">
+<style>
+@font-face { font-family: "Funnel Display"; src: url("../../app/public/fonts/funnel-display.woff2") format("woff2"); font-weight: 300 800; }
+@font-face { font-family: "Funnel Sans"; src: url("../../app/public/fonts/funnel-sans.woff2") format("woff2"); font-weight: 300 800; }
+@font-face { font-family: "DM Mono"; src: url("../../app/public/fonts/dm-mono-400.woff2") format("woff2"); font-weight: 400; }
+* { box-sizing: border-box; margin: 0; }
+body { width: 1280px; height: 640px; background: #eef0f3; color: #0b0c0e; font-family: "Funnel Sans", sans-serif;
+  display: grid; grid-template-columns: 1fr 470px; gap: 56px; padding: 80px; align-items: center; }
+.mark { display: flex; align-items: center; gap: 16px; font: 400 36px "Funnel Display"; letter-spacing: -0.03em; margin-bottom: 40px; }
+.mark i { width: 34px; height: 34px; border-radius: 50%; border: 10px solid #0b0c0e; }
+h1 { font: 400 64px/1.02 "Funnel Display"; letter-spacing: -0.04em; margin-bottom: 28px; }
+p { font-size: 24px; line-height: 1.4; color: #5d6470; }
+.card { background: #fff; border-radius: 8px; box-shadow: 0 24px 60px rgba(11,12,14,.12); padding: 28px; }
+.tag { display: inline-block; font: 500 16px "DM Mono"; background: #0b0c0e; color: #fff; padding: 5px 10px; border-radius: 4px; margin-right: 10px; }
+.st { font-size: 17px; color: #9a5b00; }
+.card p.t { font: 400 25px/1.2 "Funnel Display"; margin: 18px 0 10px; letter-spacing: -0.02em; color: #0b0c0e; }
+.card p.due { color: #0b0c0e; }
+.card .due { font-size: 17px; font-weight: 600; margin-bottom: 18px; }
+.diff { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid #e2e5ea; border-radius: 6px; font-size: 16px; line-height: 1.45; }
+.diff div { padding: 12px; } .diff div + div { border-left: 1px solid #e2e5ea; }
+.k { font: 500 13px "DM Mono"; color: #5d6470; display: block; margin-bottom: 6px; }
+del { background: #fde4e1; color: #9b1c12; } ins { background: #dff3e6; color: #11603a; text-decoration: none; }
+</style></head><body>
+<div>
+  <div class="mark"><i></i>Regex</div>
+  <h1>What RBI, NPCI and SEBI changed, paragraph by paragraph</h1>
+  <p>Change entries for the people who build bank and broker systems. Open source, MIT.</p>
+</div>
+<div class="card">
+  <span class="tag">RBI</span><span class="st">● Upcoming</span>
+  <p class="t">Published rates bind every branch</p>
+  <p class="due">Comply by 1 Sep 2031</p>
+  <div class="diff"><div><span class="k">4(2) before</span>The rates on offer shall be the same at every <del>branch.</del></div>
+  <div><span class="k">after</span>The rates on offer shall be the same at every <ins>branch and shown on the website.</ins></div></div>
+</div>
+</body></html>

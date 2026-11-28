@@ -1,0 +1,231 @@
+name: Regex
+description: Read new RBI, NPCI and SEBI circulars into change entries, and deploy your private Regex site.
+author: Krishna Tej Hubli
+branding:
+  icon: book-open
+  color: blue
+
+inputs:
+  command:
+    description: "setup: fetch the baselines once, keep them in R2, record what is listed now as seen. nightly: read new circulars, commit what was found. deploy: build the database, load D1, deploy the Worker. build: check that the database builds."
+    required: true
+  mode:
+    description: "nightly only: nightly, seed (record everything listed now as seen), no-draft, or try"
+    default: nightly
+  try-source:
+    description: "try only: rbi, npci or sebi"
+    default: ""
+  try-url:
+    description: "try only: the circular's page (RBI, SEBI) or PDF (NPCI)"
+    default: ""
+  dir:
+    description: The instance folder (where regex.toml is), relative to the workspace
+    default: "."
+  cloudflare-api-token:
+    description: Cloudflare API token (Workers, D1 and R2 edit)
+    required: true
+  cloudflare-account-id:
+    description: Cloudflare account id
+    required: true
+  requests-github-token:
+    description: "Optional: a token with Issues write on [site] requests_repo, so each access request opens an issue there"
+    default: ""
+  llm-provider:
+    description: "claude_cli (a Claude subscription, the default), anthropic or openrouter"
+    default: claude_cli
+  llm-model:
+    description: The model; empty for the provider's default
+    default: ""
+  claude-code-oauth-token:
+    description: "claude_cli: a token from `claude setup-token`"
+    default: ""
+  anthropic-api-key:
+    description: "anthropic: an API key"
+    default: ""
+  openrouter-api-key:
+    description: "openrouter: an API key"
+    default: ""
+
+outputs:
+  changed:
+    description: "nightly: true when the run committed something the site shows, so a deploy should follow"
+    value: ${{ steps.commit.outputs.changed }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check the inputs
+      shell: bash
+      env:
+        COMMAND: ${{ inputs.command }}
+        MODE: ${{ inputs.mode }}
+        INSTANCE: ${{ inputs.dir }}
+      run: |
+        case "$COMMAND" in setup|nightly|deploy|build) ;; *) echo "::error::command must be setup, nightly, deploy or build"; exit 1;; esac
+        case "$MODE" in nightly|seed|no-draft|try) ;; *) echo "::error::mode must be nightly, seed, no-draft or try"; exit 1;; esac
+        [ -f "$INSTANCE/regex.toml" ] || { echo "::error::$INSTANCE/regex.toml not found; set dir to your instance folder"; exit 1; }
+        {
+          echo "PYTHONPATH=$GITHUB_ACTION_PATH/job"
+          echo "WRANGLER=$GITHUB_ACTION_PATH/app/node_modules/.bin/wrangler"
+          echo "INSTANCE=$INSTANCE"
+        } >> "$GITHUB_ENV"
+    - uses: actions/setup-python@v6
+      with:
+        python-version: "3.12"
+    - name: Install the engine
+      shell: bash
+      run: python3 -m pip install --quiet -r "$GITHUB_ACTION_PATH/job/requirements.txt"
+    - uses: actions/setup-node@v5
+      with:
+        node-version: "22"
+    - name: Install wrangler
+      shell: bash
+      working-directory: ${{ github.action_path }}/app
+      run: npm ci --no-audit --no-fund
+    - name: Install the claude command line
+      if: inputs.command == 'nightly' && inputs.mode != 'seed' && inputs.mode != 'no-draft' && inputs.llm-provider == 'claude_cli' && inputs.claude-code-oauth-token != ''
+      shell: bash
+      run: npm install -g --no-audit --no-fund @anthropic-ai/claude-code && claude --version
+
+    - name: Fetch the baselines and keep them in R2
+      if: inputs.command == 'setup'
+      shell: bash
+      env:
+        CLOUDFLARE_API_TOKEN: ${{ inputs.cloudflare-api-token }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare-account-id }}
+      run: |
+        python3 -m regex_job.instance --dir "$INSTANCE" fetch-baselines
+        python3 -m regex_job.instance --dir "$INSTANCE" originals put
+    - name: Get the originals from R2
+      if: inputs.command != 'setup'
+      shell: bash
+      env:
+        CLOUDFLARE_API_TOKEN: ${{ inputs.cloudflare-api-token }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare-account-id }}
+      run: python3 -m regex_job.instance --dir "$INSTANCE" originals get
+    - name: Build the database
+      shell: bash
+      run: python3 -m regex_job.instance --dir "$INSTANCE" build
+
+    # ---- nightly
+    - name: Read new circulars
+      id: read
+      if: inputs.command == 'nightly' || inputs.command == 'setup'
+      shell: bash
+      env:
+        MODE: ${{ inputs.command == 'setup' && 'seed' || inputs.mode }}
+        TRY_SOURCE: ${{ inputs.try-source }}
+        TRY_URL: ${{ inputs.try-url }}
+        REGEX_LLM_PROVIDER: ${{ inputs.llm-provider }}
+        REGEX_LLM_MODEL: ${{ inputs.llm-model }}
+        CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.claude-code-oauth-token }}
+        # The claude command line prefers an API key to the subscription, so pass it only to the anthropic provider
+        ANTHROPIC_API_KEY: ${{ inputs.llm-provider == 'anthropic' && inputs.anthropic-api-key || '' }}
+        OPENROUTER_API_KEY: ${{ inputs.openrouter-api-key }}
+      run: |
+        set +e
+        run() { python3 -m regex_job.instance --dir "$INSTANCE" nightly "$@"; }
+        case "$MODE" in
+          seed) run --seed ;;
+          no-draft) run --no-draft ;;
+          try) run --try "$TRY_SOURCE" "$TRY_URL"; code=$?
+               for f in "$INSTANCE"/raw/tries/*.toml; do [ -f "$f" ] && { echo "== $f"; cat "$f"; }; done; exit $code ;;
+          *) run ;;
+        esac
+        echo "code=$?" >> "$GITHUB_OUTPUT"
+    - name: Keep the new originals in R2
+      if: (inputs.command == 'nightly' || inputs.command == 'setup') && inputs.mode != 'try'
+      shell: bash
+      env:
+        CLOUDFLARE_API_TOKEN: ${{ inputs.cloudflare-api-token }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare-account-id }}
+      run: |
+        if [ -s "$INSTANCE/raw/nightly-new-files.txt" ]; then
+          python3 -m regex_job.instance --dir "$INSTANCE" originals put-new "$INSTANCE/raw/nightly-new-files.txt"
+        fi
+    - name: Check the database still builds with what was found
+      if: (inputs.command == 'nightly' || inputs.command == 'setup') && inputs.mode != 'try'
+      shell: bash
+      run: python3 -m regex_job.instance --dir "$INSTANCE" build > /dev/null
+    - name: Commit what was found
+      id: commit
+      if: (inputs.command == 'nightly' || inputs.command == 'setup') && inputs.mode != 'try'
+      shell: bash
+      working-directory: ${{ inputs.dir }}
+      env:
+        COMMAND: ${{ inputs.command }}
+      run: |
+        git config user.name "regex nightly reader"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git add seen.json entries originals.sha256 $( [ -f versions.toml ] && echo versions.toml )
+        if git diff --cached --quiet; then echo "nothing new"; echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+        site=$(git diff --cached --name-only -- entries versions.toml | head -1)
+        git commit -q -m "$( [ "$COMMAND" = setup ] && echo "Set up Regex" || echo "Nightly reader"), $(date -u +%Y-%m-%d)" -m "$(python3 - <<'PY'
+        import json
+        r = json.load(open("raw/nightly-report.json"))
+        print("Drafted: %s\nListed only: %s\nAlready entered: %d. Not relevant: %d. Alerts: %d." % (
+            ", ".join(d["number"] for d in r["drafted"]) or "none", ", ".join(d["number"] for d in r["listed_only"]) or "none",
+            len(r["entered_already"]), len(r["not_relevant"]), len(r["alerts"])))
+        PY
+        )"
+        git push origin "HEAD:$GITHUB_REF_NAME"
+        echo "changed=$([ -n "$site" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+    - name: Fail if anything needs a person
+      if: (inputs.command == 'nightly' || inputs.command == 'setup') && steps.read.outputs.code != '0'
+      shell: bash
+      run: |
+        echo "::error::the reader raised alerts; see the run summary"
+        exit 1
+
+    # ---- deploy
+    - name: Check the site config
+      if: inputs.command == 'deploy'
+      shell: bash
+      run: python3 -m regex_job.instance --dir "$INSTANCE" site-config
+    - name: Apply migrations to D1
+      if: inputs.command == 'deploy'
+      shell: bash
+      env:
+        CLOUDFLARE_API_TOKEN: ${{ inputs.cloudflare-api-token }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare-account-id }}
+      run: |
+        db=$(python3 -c "import tomllib,sys; print(tomllib.load(open(sys.argv[1],'rb')).get('site',{}).get('d1_database_name','regex'))" "$INSTANCE/regex.toml")
+        "$WRANGLER" d1 migrations apply "$db" --remote --config "$INSTANCE/raw/wrangler.toml"
+        "$WRANGLER" d1 execute "$db" --remote --config "$INSTANCE/raw/wrangler.toml" --file "$INSTANCE/raw/d1.sql" --yes > /dev/null
+    - name: Deploy the Worker
+      if: inputs.command == 'deploy'
+      shell: bash
+      env:
+        CLOUDFLARE_API_TOKEN: ${{ inputs.cloudflare-api-token }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare-account-id }}
+      run: '"$WRANGLER" deploy --config "$INSTANCE/raw/wrangler.toml"'
+    - name: Set the token that opens an issue for each access request
+      if: inputs.command == 'deploy' && inputs.requests-github-token != ''
+      shell: bash
+      env:
+        CLOUDFLARE_API_TOKEN: ${{ inputs.cloudflare-api-token }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare-account-id }}
+        REQUESTS_GITHUB_TOKEN: ${{ inputs.requests-github-token }}
+      run: printf '%s' "$REQUESTS_GITHUB_TOKEN" | "$WRANGLER" secret put REQUESTS_GITHUB_TOKEN --config "$INSTANCE/raw/wrangler.toml"
+    - name: Check the site is not public
+      if: inputs.command == 'deploy'
+      shell: bash
+      # Without an Access sign-in, the site must answer with Access's login redirect or the Worker's 403, never a page.
+      run: |
+        domain=$(python3 -c "import tomllib,sys; print(tomllib.load(open(sys.argv[1],'rb'))['site']['domain'])" "$INSTANCE/regex.toml")
+        for i in 1 2 3 4 5 6; do            # a new custom domain can take a minute to answer
+          sleep 20
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "https://$domain/" || true)
+          [ "$code" != "000" ] && break
+        done
+        echo "unauthenticated request: HTTP $code"
+        case "$code" in 302|401|403) ;; *) echo "::error::$domain answered $code without a sign-in"; exit 1;; esac
+        # The MCP server too: a client with no token gets Access's 401 (Managed OAuth) or the Worker's 403, never an answer.
+        code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 -X POST -H 'content-type: application/json' \
+          --data '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' "https://$domain/mcp" || true)
+        echo "unauthenticated MCP request: HTTP $code"
+        case "$code" in 302|401|403) ;; *) echo "::error::$domain/mcp answered $code without a sign-in"; exit 1;; esac
+        # The request page is the one path meant to be public, once a Bypass application in Access covers it.
+        code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "https://$domain/request-access" || true)
+        echo "request page: HTTP $code"
+        case "$code" in 200) ;; 302|401|403) echo "::notice::/request-access needs a sign-in: add the Bypass application to let visitors ask for access (docs/setup.md)";; *) echo "::error::$domain/request-access answered $code"; exit 1;; esac

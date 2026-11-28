@@ -1,0 +1,358 @@
+"""Run a Regex instance: your own private repository of settings, entries and topic maps.
+
+    python -m regex_job.instance build             # rebuild raw/regex.sqlite and raw/d1.sql from raw/ (fetches nothing)
+    python -m regex_job.instance fetch-baselines   # fetch the baselines regex.toml names into raw/ (once, at the start)
+    python -m regex_job.instance nightly [--seed | --no-draft | --try SOURCE URL]
+    python -m regex_job.instance originals get|put|put-new FILE   # raw/ <-> the private R2 bucket
+    python -m regex_job.instance site-config       # check [site] and write raw/wrangler.toml for the deploy
+
+Every command takes --dir (the instance; defaults to the current folder). The instance holds:
+
+    regex.toml          settings: baselines, the nightly reader, the site
+    entries/rbi|npci|sebi/*.toml   change entries, hand-written or AI-drafted (format: regex_job.entry)
+    topics/*.toml       topic maps, one per baseline (format: regex_job.topics)
+    versions.toml       the RBI baseline's published versions, oldest first, with the entries each carries
+    seen.json           every circular the nightly reader has listed, and what it did with it
+    originals.sha256    the originals the build needs, with their hashes (paths under raw/)
+    raw/                downloaded originals and the built database; never committed
+
+Output and logs carry ids, numbers and counts, never document text.
+"""
+import argparse
+import hashlib
+import json
+import os
+import pathlib
+import shlex
+import shutil
+import sqlite3
+import subprocess
+import sys
+import time
+import tomllib
+import urllib.request
+
+ENGINE = pathlib.Path(__file__).resolve().parents[2]
+SCHEMA = ENGINE / "schema"
+SOURCES = ("rbi", "npci", "sebi")
+BASELINE_KINDS = {"rbi": (b"<html", "text/html"), "npci": (b"%PDF-", "application/pdf"), "sebi": (b"%PDF-", "application/pdf")}
+
+
+class InstanceError(ValueError):
+    pass
+
+
+def log(*a):
+    print(*a, file=sys.stderr, flush=True)
+
+
+class Instance:
+    """Paths and settings of one instance folder."""
+
+    def __init__(self, root):
+        self.root = pathlib.Path(root).resolve()
+        self.config_path = self.root / "regex.toml"
+        if not self.config_path.exists():
+            raise InstanceError("%s not found; is --dir an instance folder?" % self.config_path)
+        try:
+            self.cfg = tomllib.loads(self.config_path.read_text(encoding="utf-8"))
+        except tomllib.TOMLDecodeError as e:
+            raise InstanceError("regex.toml: %s" % e)
+        self.raw = self.root / "raw"
+        self.db = self.raw / "regex.sqlite"
+        self.entries = self.root / "entries"
+        self.topics = self.root / "topics"
+        self.versions = self.root / "versions.toml"
+        self.seen = self.root / "seen.json"
+        self.originals = self.root / "originals.sha256"
+        for b in self.baselines():
+            if b.get("source") not in SOURCES or not b.get("file") or not b.get("url"):
+                raise InstanceError("each [[baseline]] needs source (%s), file and url" % ", ".join(SOURCES))
+
+    def baselines(self):
+        return self.cfg.get("baseline", [])
+
+    def rel(self, path):
+        return str(pathlib.Path(path).relative_to(self.root))
+
+    def version_chain(self):
+        if not self.versions.exists():
+            return []
+        return tomllib.loads(self.versions.read_text(encoding="utf-8")).get("version", [])
+
+
+def schema_sql():
+    """Every migration, in order. Each is safe to re-apply."""
+    return "".join(p.read_text(encoding="utf-8") for p in sorted(SCHEMA.glob("0*.sql")))
+
+
+# ---- build
+
+def baseline_numbers(db):
+    con = sqlite3.connect(db)
+    try:
+        rows = con.execute("SELECT s.name, d.circular_number FROM document d JOIN source s ON s.id = d.source_id "
+                           "WHERE d.type = 'baseline'").fetchall()
+    finally:
+        con.close()
+    out = {}
+    for src, number in rows:
+        if src in out:
+            raise InstanceError("more than one %s baseline is loaded; an entry's baseline = %r is ambiguous" % (src, src))
+        out[src] = number
+    return out
+
+
+def read_entry(path, numbers):
+    from . import entry
+    e = entry.read(path)
+    if e["baseline"] in numbers:                   # "rbi" stands for the loaded RBI baseline, and so on
+        e["baseline"] = numbers[e["baseline"]]
+    return e
+
+
+def build(inst):
+    """Rebuild raw/regex.sqlite and raw/d1.sql from the originals in raw/, the entries and the maps."""
+    from . import amend, checks, export, load, topics
+    if not inst.baselines():
+        raise InstanceError("regex.toml names no [[baseline]]")
+    inst.raw.mkdir(exist_ok=True)
+    db = inst.db
+    for p in (db, inst.raw / "d1.sql"):
+        p.unlink(missing_ok=True)
+    report = {"baselines": [], "versions": [], "entries": 0, "maps": []}
+    con = sqlite3.connect(db)
+    try:
+        con.executescript(schema_sql())
+    finally:
+        con.close()
+    for b in inst.baselines():
+        path = inst.raw / b["file"]
+        if not path.exists():
+            raise InstanceError("raw/%s not found: fetch it (fetch-baselines) or get it from R2 (originals get)" % b["file"])
+        doc = load.parse_file(b["source"], str(path))
+        checks.run(doc)
+        result = load.write(db, doc, source_url=b["url"], r2_key=b["file"], valid_from=str(b["valid_from"]) if b.get("valid_from") else None)
+        report["baselines"].append({"source": b["source"], "number": doc.number, "paragraphs": len(doc.units), "result": result})
+    numbers = baseline_numbers(db)
+    chain = inst.version_chain()
+    in_chain = {name for v in chain for name in v["entries"]}
+    for v in chain:                     # the RBI baseline's published versions, oldest first
+        es = [read_entry(inst.entries / "rbi" / name, numbers) for name in v["entries"]]
+        doc = load.parse_file("rbi", str(inst.raw / v["file"]))
+        checks.run(doc)
+        out = amend.run(db, es, doc, version_url=v.get("url"), r2_key=v["file"])
+        report["versions"].append({"file": v["file"], "result": out.get("version"), "paragraphs": out.get("paragraphs")})
+    rest = [p for src in SOURCES for p in sorted((inst.entries / src).glob("*.toml"))
+            if not (src == "rbi" and p.name in in_chain)]
+    es = [read_entry(p, numbers) for p in rest]
+    unapplied = [e["slug"] for e in es if e["paragraphs"]]
+    if unapplied:
+        raise InstanceError("%s name applied paragraphs, but no version in versions.toml carries them" % ", ".join(unapplied))
+    if es:
+        amend.run(db, es)
+    report["entries"] = len(es) + len(in_chain)
+    for p in sorted(inst.topics.glob("*.toml")) if inst.topics.is_dir() else []:
+        report["maps"].append(topics.write(db, topics.read(p)))
+    con = sqlite3.connect(db)
+    try:
+        lines = list(export.statements(con))
+        report["review_state"] = dict(con.execute("SELECT review_state, count(*) FROM change GROUP BY 1").fetchall())
+    finally:
+        con.close()
+    (inst.raw / "d1.sql").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    report["statements"] = len(lines)
+    return report
+
+
+# ---- baselines
+
+def fetch_baselines(inst, *, user_agent=None, delay=5):
+    """One request per baseline, a fixed delay apart, nothing written on a failure. Adds each to originals.sha256."""
+    from . import sources
+    ua = user_agent or sources.USER_AGENT
+    got = []
+    for i, b in enumerate(inst.baselines()):
+        if i:
+            time.sleep(delay)
+        magic, ctype = BASELINE_KINDS[b["source"]]
+        req = urllib.request.Request(b["url"], headers={"User-Agent": ua})
+        with urllib.request.urlopen(req, timeout=60) as r:          # raises on a 4xx or 5xx
+            body, got_type = r.read(), r.headers.get("Content-Type", "")
+        if ctype not in got_type or magic not in body[:2000].lower() + body[:2000]:
+            raise InstanceError("%s did not return the expected kind of file (%s, %d bytes)" % (b["url"], got_type, len(body)))
+        dest = inst.raw / b["file"]
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dest.with_suffix(dest.suffix + ".part")
+        tmp.write_bytes(body)
+        tmp.replace(dest)
+        add_original(inst, b["file"], body)
+        got.append({"file": b["file"], "bytes": len(body)})
+    return got
+
+
+# ---- originals in R2
+
+def originals(inst):
+    if not inst.originals.exists():
+        return []
+    out = []
+    for line in inst.originals.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            digest, name = line.split(None, 1)
+            out.append((digest, name.strip()))
+    return out
+
+
+def add_original(inst, name, body):
+    digest = hashlib.sha256(body).hexdigest()
+    listed = dict((n, d) for d, n in originals(inst))
+    if listed.get(name) == digest:
+        return
+    if name in listed:
+        raise InstanceError("raw/%s is in originals.sha256 with a different hash; originals are never replaced" % name)
+    with inst.originals.open("a", encoding="utf-8") as f:
+        f.write("%s  %s\n" % (digest, name))
+
+
+def bucket(inst):
+    return os.environ.get("REGEX_R2_BUCKET") or inst.cfg.get("site", {}).get("r2_bucket") or "regex-raw"
+
+
+def wrangler():
+    if os.environ.get("WRANGLER"):
+        return shlex.split(os.environ["WRANGLER"])
+    return [shutil.which("npx") or "npx", "--yes", "wrangler@4"]
+
+
+def _check_hash(inst, path, digest):
+    if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+        raise InstanceError("raw/%s does not match originals.sha256" % path.relative_to(inst.raw))
+
+
+def _r2(inst, verb, name, path):
+    cmd = wrangler() + ["r2", "object", verb, "%s/%s" % (bucket(inst), name), "--file", str(path), "--remote"]
+    if subprocess.run(cmd, stdout=subprocess.DEVNULL).returncode:
+        raise InstanceError("wrangler r2 object %s %s failed" % (verb, name))
+
+
+def originals_sync(inst, verb, listing=None):
+    """get: R2 -> raw/ (checked); put: raw/ -> R2 (checked first); put-new: the files a nightly run kept."""
+    done = []
+    if verb == "put-new":
+        digests = {n: d for d, n in originals(inst)}
+        for name in [l.strip() for l in pathlib.Path(listing).read_text(encoding="utf-8").splitlines() if l.strip()]:
+            path = inst.raw / name
+            if ".." in pathlib.PurePosixPath(name).parts or not path.is_file():
+                raise InstanceError("%s is not a file under raw/" % name)
+            if name in digests:
+                _check_hash(inst, path, digests[name])
+            _r2(inst, "put", name, path)
+            done.append(name)
+        return done
+    for digest, name in originals(inst):
+        path = inst.raw / name
+        if verb == "put":
+            _check_hash(inst, path, digest)
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+        _r2(inst, verb, name, path)
+        if verb == "get":
+            _check_hash(inst, path, digest)
+        done.append(name)
+    return done
+
+
+# ---- the site
+
+def site_config(inst):
+    """Check [site] and return the Worker's wrangler config, with paths into this engine.
+
+    The site must be private: only the custom domain, behind Cloudflare Access, no workers.dev
+    or preview URLs. The Worker checks the Access token itself as well."""
+    s = inst.cfg.get("site") or {}
+    problems = [k for k in ("domain", "access_team_domain", "access_aud", "d1_database_id") if not s.get(k)]
+    if problems:
+        raise InstanceError("regex.toml [site] needs %s" % ", ".join(problems))
+    if "REPLACE" in repr(s):
+        raise InstanceError("regex.toml [site] still has a REPLACE value")
+    if not s["access_team_domain"].endswith(".cloudflareaccess.com"):
+        raise InstanceError("[site] access_team_domain should look like yourteam.cloudflareaccess.com")
+    name = s.get("worker_name", "regex")
+    lines = [
+        "# Written by regex_job.instance site-config from regex.toml; not edited by hand.",
+        'name = %s' % json.dumps(name),
+        'main = %s' % json.dumps(str(ENGINE / "app" / "src" / "index.ts")),
+        'compatibility_date = "2026-11-01"',
+        "workers_dev = false",
+        "preview_urls = false",
+        'routes = [{ pattern = %s, custom_domain = true }]' % json.dumps(s["domain"]),
+        "",
+        "[assets]",
+        'directory = %s' % json.dumps(str(ENGINE / "app" / "public")),
+        'binding = "ASSETS"     # the public request page serves its own copy of the stylesheet and fonts',
+        "",
+        "[vars]",
+        'ACCESS_TEAM_DOMAIN = %s' % json.dumps(s["access_team_domain"]),
+        'ACCESS_AUD = %s' % json.dumps(s["access_aud"]),
+    ]
+    if s.get("corrections_url"):
+        lines.append('CORRECTIONS_URL = %s' % json.dumps(s["corrections_url"]))
+    if s.get("requests_repo"):
+        lines.append('REQUESTS_REPO = %s' % json.dumps(s["requests_repo"]))
+    admins = s.get("access_admins") or []
+    if admins:
+        lines.append('ACCESS_ADMINS = %s' % json.dumps(",".join(admins) if isinstance(admins, list) else admins))
+    lines += ["", "[[d1_databases]]", 'binding = "DB"',
+              'database_name = %s' % json.dumps(s.get("d1_database_name", "regex")),
+              'database_id = %s' % json.dumps(s["d1_database_id"]),
+              'migrations_dir = %s' % json.dumps(str(SCHEMA))]
+    return "\n".join(lines) + "\n"
+
+
+# ---- command line
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--dir", default=".", help="the instance folder (default: the current folder)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("build", help="rebuild raw/regex.sqlite and raw/d1.sql; fetches nothing")
+    sub.add_parser("fetch-baselines", help="fetch the baselines regex.toml names into raw/")
+    n = sub.add_parser("nightly", help="the nightly reader")
+    n.add_argument("--seed", action="store_true", help="record everything listed now as seen; draft nothing")
+    n.add_argument("--no-draft", action="store_true", help="list, fetch and store, but do not call the LLM")
+    n.add_argument("--try", dest="try_", nargs=2, metavar=("SOURCE", "URL"), help="draft one circular into raw/tries/ only")
+    o = sub.add_parser("originals", help="move the originals between raw/ and the private R2 bucket")
+    o.add_argument("verb", choices=["get", "put", "put-new"])
+    o.add_argument("listing", nargs="?", help="put-new: the file listing what to upload (raw/nightly-new-files.txt)")
+    sub.add_parser("site-config", help="check [site] and write raw/wrangler.toml")
+    args = ap.parse_args(argv)
+    try:
+        inst = Instance(args.dir)
+        if args.cmd == "build":
+            print(json.dumps(build(inst), indent=1))
+        elif args.cmd == "fetch-baselines":
+            print(json.dumps(fetch_baselines(inst), indent=1))
+        elif args.cmd == "nightly":
+            from . import nightly
+            return nightly.main(inst, args)
+        elif args.cmd == "originals":
+            if args.verb == "put-new" and not args.listing:
+                ap.error("put-new needs the listing file")
+            for name in originals_sync(inst, args.verb, args.listing):
+                print("%s %s" % (args.verb, name))
+        elif args.cmd == "site-config":
+            inst.raw.mkdir(exist_ok=True)
+            (inst.raw / "wrangler.toml").write_text(site_config(inst), encoding="utf-8")
+            print("config ok: raw/wrangler.toml")
+    except Exception as e:      # noqa: BLE001 - one plain line, then fail
+        from . import amend, checks, topics
+        if isinstance(e, (InstanceError, checks.CheckError, amend.AmendError, topics.MapError, ValueError, OSError)):
+            print("FAILED: %s" % e, file=sys.stderr)
+            return 1
+        raise
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

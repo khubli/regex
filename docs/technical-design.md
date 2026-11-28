@@ -1,6 +1,6 @@
 # Regex - Technical design
 
-Last updated 27 Nov 2026. Living version: https://claude.ai/artifact/Nfehb9sxfmXfE3rYnZmVe5
+Last updated 27 Nov 2026.
 
 Regex serves from Cloudflare like the rest of the khub suite: a nightly job on a runner stores each circular by paragraph, applies amendments as versioned edits, and serves change entries from one database. It implements the MVP PRD (`prd.md`).
 
@@ -34,7 +34,7 @@ Serving sits on Cloudflare, matching the other khub apps. The nightly job runs o
 | Raw documents | R2 bucket, private | Originals kept unchanged for re-parsing and diffing; never served publicly |
 | Structured data | D1 | Paragraphs, versions and entries are relational and small |
 | Web app | Worker serving a PWA at regex.khubli.in | One deploy for API and screens |
-| AI | Pluggable provider: Claude API, `claude -p` on the Pro subscription, or OpenRouter | Used for two steps only: reading amendment instructions and drafting the entry |
+| AI | Pluggable provider: Claude API, `claude -p` on a Claude subscription, or OpenRouter | Used for two steps only: reading amendment instructions and drafting the entry |
 | MCP server | A second route on the same Worker, `/mcp` | Same queries as the screens, behind the same Access sign-in; the ask bar can reuse them later |
 | PDF text | Python in the nightly job, using pdfplumber | NPCI publishes PDFs only. pdfplumber gave the same clause text as pypdf and also exposes character sizes and table positions, which tables and footnotes need (spike 2) |
 
@@ -106,7 +106,7 @@ AI-drafted entries carry a label and a correction link (see "The nightly reader"
 
 ## MCP server
 
-**Decided 27 Nov 2026 (Krishna), ahead of the ask bar.** Chat assistants and other MCP clients query Regex through an MCP server at `https://regex.khubli.in/mcp`. It is `app/src/mcp.ts`, a route on the same Worker, reading D1 through the same queries as the screens (`app/src/db.ts`). It changes nothing.
+**Decided 27 Nov 2026 ahead of the ask bar.** Chat assistants and other MCP clients query Regex through an MCP server at `https://regex.khubli.in/mcp`. It is `app/src/mcp.ts`, a route on the same Worker, reading D1 through the same queries as the screens (`app/src/db.ts`). It changes nothing.
 
 - **Transport.** MCP Streamable HTTP, stateless: each POST carries one JSON-RPC message and gets one JSON answer, or 202 for a notification. No sessions and no server-sent events, so a GET is refused with 405. Protocol versions 2025-03-26 to 2025-11-25.
 - **Sign-in.** The route sits inside the same Cloudflare Access application as the site, under the same one-email policy, and the Worker checks the Access token on `/mcp` exactly as on every page. MCP clients sign in with Access's Managed OAuth (an Access application setting): Access answers a client that has no token with a 401 pointing at its OAuth metadata, runs the sign-in, and forwards the request with the usual signed assertion. The Worker holds no OAuth code or secret of its own. Nothing is specific to one assistant: any MCP client that signs in with OAuth works once its redirect URI is allowed (Claude, ChatGPT, Cursor, VS Code; local clients through Access's localhost and loopback settings), and a script or a client without OAuth uses an Access service token under a Service Auth policy, which Access turns into the same signed assertion. Setup is in `regex-data`'s README.
@@ -115,10 +115,10 @@ AI-drafted entries carry a label and a correction link (see "The nightly reader"
 
 ## Deployment and CI
 
-**Decided 17 Nov 2026**, following the 100x dashboard's pattern. The hosted site is private (see the PRD, "Source terms"), so it runs only at regex.khubli.in behind a Cloudflare Access application that allows the owner alone. `workers.dev` and preview URLs are off, so there is no second address outside Access. The Worker also checks the Access token itself on every request (`app/src/access.ts`: signature, audience, issuer, expiry). A deployment sets `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD`; with only one set, the Worker refuses everything. Local runs and tests set neither and are open.
+**Decided 17 Nov 2026.** The hosted site is private (see the PRD, "Source terms"), so it runs only at regex.khubli.in behind a Cloudflare Access application that allows the owner alone. `workers.dev` and preview URLs are off, so there is no second address outside Access. The Worker also checks the Access token itself on every request (`app/src/access.ts`: signature, audience, issuer, expiry). A deployment sets `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD`; with only one set, the Worker refuses everything. Local runs and tests set neither and are open.
 
 - **Engine CI** (`.github/workflows/ci.yml` here): every pull request and push runs the job tests, the type check and the app tests. No secrets. When main passes, it sends `engine-updated` to `regex-data`, which is the only step that needs a token.
-- **Deploy** (`regex-data/.github/workflows/deploy.yml`): runs on that dispatch, on pushes to `regex-data` main that change entries, maps or the build, and on demand. It checks out the engine beside `regex-data`, takes the regulator originals the build needs from the private R2 bucket (each checked against a SHA-256 list), rebuilds the SQLite file from them, the entries and the topic maps, applies the schema as D1 migrations, loads the data with `regex_job.export`, deploys the Worker, and checks that an unauthenticated request to the site is refused. It fetches nothing from a regulator. The deployed `wrangler.toml`, the real D1 id and every secret live in `regex-data`.
+- **Deploy** (the `deploy` command of the engine's GitHub Action, `action.yml`, run by an instance's `deploy.yml`; for the owner's deployment, `regex-data`): runs on that dispatch, on pushes to the instance's main that change entries, maps or settings, and on demand. It takes the regulator originals the build needs from the private R2 bucket (each checked against a SHA-256 list), rebuilds the SQLite file from them, the entries and the topic maps, applies the schema as D1 migrations, loads the data with `regex_job.export`, deploys the Worker, and checks that an unauthenticated request to the site is refused. It fetches nothing from a regulator. The Worker's `wrangler.toml` is written at deploy time from the instance's `regex.toml` `[site]` (`regex_job.instance site-config`); the real D1 id and every secret live in the instance.
 - Deploys happen only from CI. The deploy refuses to run while the Access values or the D1 id are unset.
 
 ### Request access (added 28 Nov 2026)
@@ -130,7 +130,7 @@ A visitor whose email is not on the Access allow list can ask to be let in at `/
 - With `REQUESTS_REPO` and the secret `REQUESTS_GITHUB_TOKEN` set, each request opens an issue in that repo, which reaches the owner by GitHub's email. What the visitor wrote goes in fenced blocks, so it cannot mention anyone.
 - The owner reads requests at `/access-requests`, behind Access, shown only to the emails in `ACCESS_ADMINS` (any reader on local runs). Marking a request approved records the decision; adding the email to the Access policy stays a manual step in Cloudflare.
 
-The nightly reader (below) writes new originals to R2, commits what it found to `regex-data` main and then calls the same deploy, since a push made by a workflow cannot start another.
+The nightly reader (below) writes new originals to R2, commits what it found to the instance's main and then calls the same deploy, since a push made by a workflow cannot start another.
 
 ## Ingestion
 
@@ -159,7 +159,7 @@ SEBI follows the same three jobs. Spike 6 (20 Nov 2026, from a GitHub runner) se
 | Format | A page per circular that embeds the PDF through the site's viewer; the PDF's own address (`/sebi_data/attachdocs/...`) is on the page too, and that is what is fetched. PDFs are text-based. Parsed with pdfplumber (`regex_job.sebi_pdf`) |
 | Tables, footnotes, page furniture | Tables found by position, as for NPCI; a table running over a page is joined. Footnotes in smaller print under their paragraph, most of them "Reference: Circular ..." naming the circular the paragraph came from, with a raised marker of one to three digits. Page numbers removed |
 | Published versions | None between reissues. SEBI reissues a master circular in full, roughly once a year, superseding the last; the new one is a new document with a new number |
-| Identifier | SEBI/HO/MIRSD/MIRSD-PoD/P/CIR/2025/90 style, or since 2026 HO/38/14/(25)2026-MIRSD-POD3 style (no SEBI prefix; preferred over an older-style number the circular cites near the top), printed at the top of the PDF with the date; read from the PDF, since the list carries only the title and date |
+| Identifier | SEBI/HO/MIRSD/MIRSD-PoD/P/CIR/2025/90 style, or since 2026 HO/12/34/(56)2026-MIRSD-POD1 style (no SEBI prefix; preferred over an older-style number the circular cites near the top), printed at the top of the PDF with the date; read from the PDF, since the list carries only the title and date |
 | Baseline | Master Circular for Stock Brokers, 17 June 2025 (399 pages) |
 | Paragraph numbering | Parts with a roman numeral and an upper-case title (I. REGISTRATION OF STOCK BROKERS), sections numbered through the whole document (1 to 98), dotted paragraphs up to four levels below a section printed with a trailing dot (15.3.2.1.), then annexures (Annexure-1 onwards) and an appendix of rescinded circulars. Ids: `PART I`, `15`, `15.3.2.1`, `Annexure-1`, `Appendix`. As for NPCI, a number starts a paragraph only when it is the next one expected; a number with no trailing dot followed by a lower-case word is a wrapped cross-reference. The body starts at the part I heading followed by section 1 and paragraph 1.1, because the covering letter has roman paragraphs and the contents pages repeat the headings. The contents give section numbers only, and the check is that every one is found |
 | Restricted items | None seen |
@@ -168,7 +168,7 @@ SEBI follows the same three jobs. Spike 6 (20 Nov 2026, from a GitHub runner) se
 
 ### The nightly reader (built 20 Nov 2026)
 
-Decided 20 Nov 2026: the reader runs as a scheduled GitHub Actions workflow in `regex-data` (02:00 India time), because project cloud sessions cannot reach the regulators' sites and hosted runners can. The engine holds the parts, each tested against invented samples; `regex-data/reader/nightly.py` wires them together.
+Decided 20 Nov 2026: the reader runs as a scheduled GitHub Actions workflow in the instance's private repository (02:00 India time), because project cloud sessions cannot reach the regulators' sites and hosted runners can. The engine holds the parts, each tested against invented samples, and `regex_job.nightly` wires them together (moved from `regex-data` into the engine on 28 Nov 2026 for the public release, with the sources read, the example entries and the limits as `[reader]` settings in `regex.toml`).
 
 | Part | Module | What it does |
 | --- | --- | --- |
@@ -178,7 +178,7 @@ Decided 20 Nov 2026: the reader runs as a scheduled GitHub Actions workflow in `
 | Draft | `regex_job.draft`, prompt `prompts/draft-entry-v2.txt` | The model decides relevance (amends the baseline, relevant, not relevant) and drafts the entry. Code checks it: every paragraph named must exist in the baseline (an insert's parent must), dates are ISO, products are known, and what changed cites every paragraph named, or the entry is flagged; a topic not in the topic map is flagged too. v2 (26 Nov 2026) caps the length of title, what changed and system impact and keeps topics to the map, after the first real tries (the RBI second amendment and NPCI OC-234) matched the hand entries on paragraphs, operations, dates and roles but ran long and invented topics |
 | Provider | `regex_job.llm` | The provider interface below |
 
-State is a file, `regex-data/reader/seen.json`: every item listed, with what was done (entered already, not relevant with the reason, drafted, listed only, waiting, failed). A first run with `--seed` records everything listed at the time as seen. RBI items are filtered on their title first (configured words such as deposit, savings, UPI) so unrelated notifications are never fetched. A circular whose number already has an entry is left alone, so hand-written entries are never overwritten.
+State is a file in the instance, `seen.json`: every item listed, with what was done (entered already, not relevant with the reason, drafted, listed only, waiting, failed). A first run with `--seed` records everything listed at the time as seen. RBI items are filtered on their title first (configured words such as deposit, savings, UPI) so unrelated notifications are never fetched. A circular whose number already has an entry is left alone, so hand-written entries are never overwritten.
 
 **AI-drafted RBI amendments are entered at issue with their paragraphs "awaiting"** (`[[awaiting]]` in the entry, table `change_awaiting`), not with provisional text: the change detail page names the paragraphs and says the regulator's updated text is not out yet. Each night the reader reads the Direction's own page. When RBI publishes a new version, it is checked with `regex_job.amend` (a dry run) against the entries awaiting it whose effective date has come. If the diff equals what they name, the version is added to the chain (`regex-data/amendments/rbi-versions.toml`) and their awaiting paragraphs become applied ones, with RBI's text. If not, including a paragraph that changed with no entry naming it (a missed amendment), the run raises an alert and changes nothing for that version. Extracting provisional new text at issue (steps 1 and 2 of "Diff and drafting") is not built; until it is, old and new text appear when RBI publishes.
 
@@ -253,7 +253,7 @@ The provider is a setting, not a code change. The job makes two kinds of call (e
 | Provider | How it is called | Credential | Note |
 | --- | --- | --- | --- |
 | Claude API | HTTPS request | API key | Pay per use |
-| `claude -p` on the Pro subscription | Command line on the runner, JSON output | Long-lived token from `claude setup-token`, set as `CLAUDE_CODE_OAUTH_TOKEN` | Draws from the subscription's usage limits; the token lasts one year |
+| `claude -p` on a Claude subscription | Command line on the runner, JSON output | Long-lived token from `claude setup-token`, set as `CLAUDE_CODE_OAUTH_TOKEN` | Draws from the subscription's usage limits; the token lasts one year |
 | OpenRouter | HTTPS request | API key | Any model; quality varies, so the verify step matters more |
 
 Rules that keep the three interchangeable:
@@ -268,16 +268,16 @@ Sources: [Claude Code authentication](https://code.claude.com/docs/en/team), [Us
 
 ## Repo split
 
-The engine repo (`khubli/regex`, public later) holds no regulator content. The private repo (`krishnatejh/regex-data`) holds the deployment.
+The engine repo (`khubli/regex`, public, MIT) holds no regulator content. Each deployment is an instance: a private repository copied from `examples/instance/` that runs the engine's GitHub Action. The owner's instance is `krishnatejh/regex-data`.
 
-| | Engine repo | Private repo |
+| | Engine repo | An instance (private) |
 | --- | --- | --- |
-| Code | Source adapters, parser, apply and verify logic, prompts, screens, MCP server | The nightly workflow that checks out and runs the engine |
+| Code | Source adapters, parser, apply and verify logic, prompts, the nightly reader, the build, screens, MCP server, the GitHub Action | Four short workflows that call the action |
 | Schema | D1 migrations, product taxonomy | Nothing |
-| Data | Invented sample circulars and sample entries for tests and the demo | Hand-written entries (TOML), spike outputs; the D1 database and R2 bucket hold the real documents |
-| Config | Example config | API keys, tokens, the deployed Worker's secrets |
+| Data | Invented sample circulars, entries and listings for tests and the demo | Entries (TOML), topic maps, `seen.json`, `versions.toml`, `originals.sha256`; the D1 database and R2 bucket hold the real documents |
+| Config | The starter `regex.toml` | `regex.toml` with the real `[site]`, API keys and tokens as GitHub secrets |
 
-Anyone who deploys the engine runs their own nightly fetch into their own database.
+Anyone who deploys the engine runs their own nightly fetch into their own database (`docs/setup.md`).
 
 ## Spikes and risks
 

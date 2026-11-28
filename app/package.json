@@ -7,7 +7,8 @@
     "db:local": "npm run demo-db && for f in ../schema/0*.sql; do wrangler d1 execute regex --local --file \"$f\"; done && wrangler d1 execute regex --local --file .demo/d1.sql",
     "dev": "wrangler dev",
     "check": "tsc --noEmit",
-    "test": "node --test \"test/*.test.ts\""
+    "test": "node --test \"test/*.test.ts\"",
+    "demo": "node scripts/demo.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261117.1",

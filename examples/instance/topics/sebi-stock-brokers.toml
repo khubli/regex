@@ -1,0 +1,4 @@
+# The SEBI baseline, mapped as a whole to stock broking. Add [[rules]] to group paragraphs by topic.
+source = "sebi"
+baseline = "SEBI/HO/MIRSD/MIRSD-PoD/P/CIR/2025/90"
+product = "stock broking"

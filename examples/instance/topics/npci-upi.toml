@@ -1,0 +1,4 @@
+# The NPCI baseline, mapped as a whole to UPI. Add [[rules]] to group paragraphs by topic.
+source = "npci"
+baseline = "NPCI/UPI/CC/01"
+product = "upi"

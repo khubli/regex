@@ -1,6 +1,6 @@
 # Regex - Concept note
 
-Working name Regex ("regulator explorer"), to live at regex.khubli.in as part of the khub suite. Living version: https://claude.ai/artifact/XfW7xohMB8eMcMpz9s4h47
+Working name Regex ("regulator explorer"), to live at regex.khubli.in as part of the khub suite.
 
 Where this note and the PRD or technical design differ, the later documents win.
 

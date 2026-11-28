@@ -1,0 +1,6 @@
+# Downloaded regulator originals and the built database: never committed. Originals live in your R2 bucket.
+raw/
+.env
+.env.*
+.dev.vars
+__pycache__/

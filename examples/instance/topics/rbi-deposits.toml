@@ -1,0 +1,12 @@
+# Which product and topic each paragraph of the RBI baseline belongs to, for the product page.
+# This starter maps the whole document to deposits; paragraphs are grouped by their headings.
+# Add [[rules]] to group them by topic and split CASA from term deposits (format: the engine's
+# job/regex_job/topics.py). A paragraph a rule names must exist, or the build stops.
+source = "rbi"
+baseline = "RBI/DOR/2025-26/153"
+product = "deposits"
+
+# [[rules]]
+# paragraphs = ["5", "6"]       # each paragraph and everything under it
+# product = "term deposits"
+# topic = "interest rates"

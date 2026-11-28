@@ -1,0 +1,18 @@
+# On every pull request: check that the database still builds with the branch's entries and maps.
+# Deploys nothing and fetches nothing from a regulator.
+name: check
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: khubli/regex@v1
+        with:
+          command: build
+          cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          cloudflare-account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

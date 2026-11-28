@@ -1,0 +1,29 @@
+# Rebuild the database from the originals in R2 and the entries and maps here, load it into D1 and
+# deploy the Worker behind Cloudflare Access. Afterwards it checks that a request without a sign-in is
+# refused, and fails if not. Fetches nothing from a regulator.
+name: deploy
+on:
+  push:
+    branches: [main]
+    paths: ["regex.toml", "entries/**", "topics/**", "versions.toml", "originals.sha256", ".github/workflows/deploy.yml"]
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main        # after the nightly reader's commit
+      - uses: khubli/regex@v1
+        with:
+          command: deploy
+          cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          cloudflare-account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          requests-github-token: ${{ secrets.REQUESTS_GITHUB_TOKEN }}   # optional: an issue for each access request

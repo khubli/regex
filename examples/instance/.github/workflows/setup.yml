@@ -1,0 +1,22 @@
+# Once, at the start: fetch the three baselines, keep them in your R2 bucket, record every circular
+# listed today as already seen (so the reader starts from tomorrow's), then deploy the site.
+name: setup
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: khubli/regex@v1
+        with:
+          command: setup
+          cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          cloudflare-account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+  deploy:
+    needs: setup
+    uses: ./.github/workflows/deploy.yml
+    secrets: inherit
