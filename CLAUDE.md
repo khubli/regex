@@ -2,7 +2,7 @@
 
 Regex ("regulator explorer") turns Indian financial-regulator circulars into change entries a developer or architect can act on: what a circular amends, what changed, who must act, by when, and what it means for a system. It will live at regex.khubli.in as part of the khub suite.
 
-This repo is the **engine**. It is private now and will be made public later. The owner's deployment, secrets and all real regulator content live in a separate private repo, `krishnatejh/regex-data`.
+This repo is the **engine**, public under the MIT licence. The owner's deployment, secrets and all real regulator content live in a separate private repo, `krishnatejh/regex-data`, which uses the engine the way any instance would.
 
 ## Status
 

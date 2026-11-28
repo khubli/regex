@@ -1,6 +1,6 @@
 # Regex - MVP PRD
 
-Last updated 20 Nov 2026. Living version: https://claude.ai/artifact/4f53EFLSSQMgbXaKx2N5hc
+Last updated 20 Nov 2026.
 
 The MVP shows a developer or architect what changed in RBI deposit rules, NPCI UPI rules and SEBI rules for stock brokers, by when it must be live, and what it means for their system.
 
@@ -23,7 +23,7 @@ Regex turns regulatory circulars into change entries a developer can act on. The
 | Outputs | Landing page, product page, change detail, deadline view; MCP server (added 27 Nov 2026) | Ask bar, weekly digest |
 | Ingestion | Nightly check of the three sources | Draft and consultation tracking |
 
-**SEBI (decided 20 Nov 2026, Krishna).** SEBI was deferred because its rules cascade through exchange and depository circulars. It is now in, limited to SEBI's own circulars, with one baseline like the other two: the Master Circular for Stock Brokers, the consolidated text for one kind of intermediary. The exchange and depository circulars that pass SEBI's rules on to members stay later. Many SEBI circulars add a requirement without naming a paragraph of the master circular; those are standalone entries, as NPCI's are. SEBI folds them into the next master circular, which it reissues about once a year.
+**SEBI (decided 20 Nov 2026).** SEBI was deferred because its rules cascade through exchange and depository circulars. It is now in, limited to SEBI's own circulars, with one baseline like the other two: the Master Circular for Stock Brokers, the consolidated text for one kind of intermediary. The exchange and depository circulars that pass SEBI's rules on to members stay later. Many SEBI circulars add a requirement without naming a paragraph of the master circular; those are standalone entries, as NPCI's are. SEBI folds them into the next master circular, which it reissues about once a year.
 
 ## Change entry
 
@@ -60,7 +60,7 @@ The MVP has three screens, all views over the change entries.
 | Digest sign-up | Weekly email filtered by product | Later |
 | MCP connect | Setup snippet for chat assistants | Yes: `/mcp`, set up in `regex-data`'s README |
 
-The MCP server came first (27 Nov 2026, Krishna): it reads the same queries as the screens, and the ask bar can reuse them later. Its answers keep regulator text, Regex's summary and its interpretation apart, as the screens do.
+The MCP server came first (27 Nov 2026): it reads the same queries as the screens, and the ask bar can reuse them later. Its answers keep regulator text, Regex's summary and its interpretation apart, as the screens do.
 
 ## Pipeline
 
