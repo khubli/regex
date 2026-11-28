@@ -184,6 +184,7 @@ a:hover { text-decoration-color: currentColor; transition-duration: var(--m-in);
 .kind { font-weight: 500; color: var(--warn); } .kind-expires { color: var(--muted); }
 .rel { color: var(--muted); font-size: var(--t-label); }
 .due a { font-weight: 500; font-size: 15px; }
+.product-changes { margin-top: var(--s-3); font-size: var(--t-small); display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
 .section-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s-4); margin-bottom: var(--s-4); }
 .section-head h2 { margin: 0; }
 .page > section + section { margin-top: var(--s-7); }

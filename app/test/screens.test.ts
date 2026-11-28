@@ -65,15 +65,13 @@ test("the old deposits address goes to the map", async () => {
   assert.equal(res.headers.get("location"), "/products");
 });
 
-test("product page: its changes, then its topics, each a page of its own; no regulator text here", async () => {
+test("product page: where the rules stand today, a topic per card; the history is under Circulars", async () => {
   const { status, body } = await get("/products/term-deposits");
   assert.equal(status, 200);
   assert.match(body, /<p class="crumbs"><a href="\/products">Products<\/a> <span>\/<\/span> Banking <span>\/<\/span> Deposits<\/p>/);
   assert.match(body, /Rules from RBI: Central Bank of Meridia/);
-  const changes = section(body, "Changes");
-  assert.equal((changes.match(/href="\/changes\//g) ?? []).length, 4);   // three applied amendments and the AI-drafted one awaiting its version
-  assert.ok(changes.indexOf("fourth-amendment") < changes.indexOf("third-amendment"), "what is still to come first");
-  assert.doesNotMatch(changes, /tidepay/);
+  assert.doesNotMatch(body, /href="\/changes\//);                     // no list of changes here
+  assert.match(body, /<span class="note note-coming">2 changes coming<\/span> · <a href="\/\?product=term-deposits">4 circulars for Term deposits<\/a>/);
   const topics = section(body, "Rules by topic");
   for (const t of ["general", "interest-rates", "penalties", "disclosures", "conduct", "repeal"])
     assert.match(topics, new RegExp(`href="/products/term-deposits/${t}"`), t);
@@ -100,7 +98,7 @@ test("a paragraph for both deposit products shows on both; one for CASA only, on
   const casa = (await get("/products/casa")).body;
   assert.match(section(casa, "Rules by topic"), /href="\/products\/casa\/who-may-open-an-account"/);
   assert.match(section(casa, "Rules by topic"), /href="\/products\/casa\/interest-rates"/);
-  assert.match(casa, /No circular has changed these rules yet/);
+  assert.doesNotMatch(casa, /class="product-changes"/);             // no circular for CASA yet
   const rates = (await get("/products/casa/interest-rates")).body;
   assert.match(rates, />4\(4\)<\/a>/);                             // for both
   assert.doesNotMatch(rates, />5\(3\)<\/a>/);                       // term deposits only
@@ -109,7 +107,7 @@ test("a paragraph for both deposit products shows on both; one for CASA only, on
 test("the UPI page holds the Tidepay circular and its standalone change", async () => {
   const { body } = await get("/products/upi");
   assert.match(body, /href="\/products\/upi\/settlement"/);
-  assert.match(body, /href="\/changes\/tidepay-oc-12"/);
+  assert.match(body, /<a href="\/\?product=upi">1 circular for UPI<\/a>/);
   assert.doesNotMatch(body, /meridia/);
   assert.match(body, /Payments<\/p>/);
 });

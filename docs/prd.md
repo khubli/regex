@@ -82,7 +82,7 @@ Each screen does one job. A screen that holds a whole regulator document, as the
 | --- | --- | --- |
 | Circulars (the landing) | A short strip of dates due in the next 90 days, then the latest change entries, one line each (regulator, status, title, product, date), filtered by sector, product or regulator. No hero or counts | Yes |
 | Products | The map of sectors, suites and products, with a filter box. Products not covered yet are greyed out and not links | Yes |
-| Product page | Opens with a rule summary: per topic, the few rules that matter, in Regex's words, each citing its paragraphs. Then the product's upcoming and recent changes (the latest few, linking to the rest), then its topics | Yes |
+| Product page | Opens with a rule summary: per topic, the few rules that matter, in Regex's words, each citing its paragraphs. Then its topics. No list of changes: a product page is where the rules stand today, and the history is under Circulars. One line says how many changes are coming and links to the product's circulars (decided 28 Nov 2026) | Yes |
 | Topic page | The regulator's text in force for one topic of one product, each paragraph linked to its history | Yes |
 | Change detail | One entry in full: all fields, old and new text side by side, source link | Yes |
 | Ask bar | Plain-language question, answer cites the clause | Later |

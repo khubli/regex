@@ -173,7 +173,6 @@ ${sectors.map((s) => html`<section class="sector" data-sector><h2>${productName(
 export type RuleItem = { row: Q.ParaRow; coming: Q.ComingRow[] };
 export type Group = { name: string; slug: string; fromMap: boolean; items: RuleItem[] };
 export type BaselineRules = { doc: Q.DocRow; groups: Group[] };
-export type HistoryRow = { row: Q.ChangeRow; status: Status };
 
 const OPS: Record<string, string> = { delete: "Removed", insert: "Added" };
 /** Paragraphs in force today; one only announced (inserted later) is not counted. */
@@ -200,15 +199,12 @@ const productCrumbs = (p: Product) => html`<p class="crumbs"><a href="/products"
 const sourceLine = (doc: Q.DocRow) => html`${regulator(doc.source)}: ${doc.title} (${doc.circular_number})${
   doc.source_url ? html`, <a href="${doc.source_url}" rel="noopener">regulator's original</a>` : ""}`;
 
-export function productPage(ctx: Ctx, d: { product: Product; baselines: BaselineRules[]; changes: HistoryRow[]; total: number }): string {
+export function productPage(ctx: Ctx, d: { product: Product; baselines: BaselineRules[]; coming: number; total: number }): string {
   const p = d.product;
+  const circulars = `/?product=${productSlug(p.name)}`;
   const body = html`<div class="page-head">${productCrumbs(p)}<h1>${productName(p.name)}</h1>
-${d.baselines.length ? html`<p class="meta">Rules from ${d.baselines.map((b, i) => html`${i ? "; " : ""}${sourceLine(b.doc)}`)}, with every change since applied.</p>` : ""}</div>
-
-<section aria-labelledby="changes-h"><div class="section-head"><h2 id="changes-h">Changes</h2>
-${d.total > d.changes.length ? html`<a href="${`/?product=${productSlug(p.name)}`}">All ${d.total} circulars</a>` : ""}</div>
-${d.changes.length ? html`<ul class="rows lines">${d.changes.map((h) => changeRow(ctx, { kind: "change", row: h.row, status: h.status, products: [], sectors: [] }))}</ul>`
-    : html`<p class="empty">No circular has changed these rules yet.</p>`}</section>
+${d.baselines.length ? html`<p class="meta">Rules from ${d.baselines.map((b, i) => html`${i ? "; " : ""}${sourceLine(b.doc)}`)}, with every change since applied.</p>` : ""}
+${d.total ? html`<p class="product-changes">${d.coming ? html`<span class="note note-coming">${d.coming} ${d.coming === 1 ? "change" : "changes"} coming</span> · ` : ""}<a href="${circulars}">${d.total} ${d.total === 1 ? "circular" : "circulars"} for ${productName(p.name)}</a></p>` : ""}</div>
 
 <section aria-labelledby="topics-h"><h2 id="topics-h">Rules by topic</h2>
 ${d.baselines.length ? html`<p class="label">The regulator's text in force today, grouped in Regex's own map. A topic named after a chapter has not been mapped yet.</p>

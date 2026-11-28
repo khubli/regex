@@ -85,10 +85,9 @@ export async function product(db: Q.Db, ctx: Ctx, slug: string): Promise<string 
   const tagsOf = byChange(tags);
   const mine = changes.filter((c) => (tagsOf.get(c.id) ?? []).some((t) => t.product_id === me.id))
     .map((row) => ({ row, status: status(row, ctx.today) }));
-  // What is still to come first, soonest first; then the latest of the rest
-  const ahead = mine.filter((h) => h.status === "draft" || h.status === "upcoming").reverse();
-  const recent = [...ahead, ...mine.filter((h) => !ahead.includes(h))].slice(0, Math.max(5, ahead.length));
-  return V.productPage(ctx, { product: me, baselines, changes: recent, total: mine.length });
+  // The page is where the rules stand today; the history is in Circulars. It only counts what is still to come.
+  const coming = mine.filter((h) => h.status === "draft" || h.status === "upcoming").length;
+  return V.productPage(ctx, { product: me, baselines, coming, total: mine.length });
 }
 
 export async function topic(db: Q.Db, ctx: Ctx, slug: string, topicKey: string): Promise<string | null> {

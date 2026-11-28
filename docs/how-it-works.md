@@ -82,7 +82,7 @@ The Worker renders the screens from D1 as plain HTML, with no frontend framework
 
 - **Circulars:** dates due in the next 90 days, then every change entry one line each, filtered by regulator, sector or product.
 - **Products:** the map of sectors, suites and products; the ones not covered yet in grey.
-- **Product page:** a product's changes, what is coming first, and its topics from your topic map; each topic is a page of the rules in force today, with what changed and what is on the way.
+- **Product page:** where a product's rules stand today: a count of the changes still to come, linking to its circulars, and its topics from your topic map; each topic is a page of the rules in force today, with what changed and what is on the way.
 - **Change detail:** the entry, its timeline, each paragraph before and after with the changed words marked, and the interpretation, labelled.
 
 Each paragraph has its own page with every version. The site installs as an app on a phone and keeps pages you have read for offline use.
