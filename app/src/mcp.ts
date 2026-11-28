@@ -3,7 +3,7 @@
 // No sessions, no server-sent events, no writes. The Worker's Access check runs before this.
 // See https://modelcontextprotocol.io/specification/2025-06-18/basic/transports
 import * as Q from "./db.ts";
-import { addDays, deadlines, family, isIsoDate, productName, productSlug, resolveTopics, status } from "./model.ts";
+import { addDays, deadlines, isIsoDate, productName, productSlug, resolveTopics, status } from "./model.ts";
 import { REVIEW, VERIFY, regulator } from "./views.ts";
 
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
@@ -67,8 +67,7 @@ async function productIds(db: Q.Db, name?: string) {
   const key = productSlug(name.toLowerCase());
   const me = products.find((p) => productSlug(p.name) === key);
   if (!me) throw new InvalidArgs(`unknown product "${name}"; list_products names them`);
-  const ids = family(products, me.id);
-  return { products, ids, names: new Set(products.filter((p) => ids.has(p.id)).map((p) => p.name)) };
+  return { products, ids: new Set([me.id]), names: new Set([me.name]) };
 }
 
 /** Product and topic for every paragraph of a document, from its hand-written topic map. */
@@ -95,21 +94,19 @@ async function changeList(db: Q.Db, ctx: McpCtx) {
 const TOOLS: Tool[] = [
   {
     name: "list_products", title: "List products",
-    description: "The products Regex covers (deposits, UPI, stock broking and their sub-products), the baselines mapped to them, and how many change entries each has.",
+    description: "The products in Regex's map, each in a sector (banking, broking, wealth and asset management, across all sectors) and a suite: the ones it covers (CASA, term deposits, UPI, stock broking), with the baselines mapped to them and how many change entries each has, and the rest marked not covered yet.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     async run(db, ctx) {
       const [products, baselines, list] = await Promise.all([Q.products(db), Q.mappedBaselines(db), changeList(db, ctx)]);
       return {
         today: ctx.today,
-        products: products.map((p) => {
-          const ids = family(products, p.id);
-          return {
-            product: p.name, display_name: productName(p.name), parent: products.find((x) => x.id === p.parent_id)?.name ?? null,
-            baselines: baselines.filter((b) => ids.has(b.product_id)).map((b) => ({ regulator: regulator(b.source), circular: b.circular_number, title: b.title })),
-            change_entries: list.filter((c) => c.tags.some((t) => ids.has(t.product_id))).length,
-            url: `${ctx.origin}/products/${productSlug(p.name)}`,
-          };
-        }),
+        products: products.filter((p) => p.covered).map((p) => ({
+          product: p.name, display_name: productName(p.name), sector: p.sector, suite: p.suite,
+          baselines: baselines.filter((b) => b.products.includes(p.name)).map((b) => ({ regulator: regulator(b.source), circular: b.circular_number, title: b.title })),
+          change_entries: list.filter((c) => c.tags.some((t) => t.product_id === p.id)).length,
+          url: `${ctx.origin}/products/${productSlug(p.name)}`,
+        })),
+        not_covered_yet: products.filter((p) => !p.covered).map((p) => ({ product: p.name, sector: p.sector, suite: p.suite })),
       };
     },
   },
@@ -130,11 +127,11 @@ const TOOLS: Tool[] = [
       const paragraphs = [];
       for (const r of rows) {
         if (!topics.has(r.document_id)) topics.set(r.document_id, await topicsOf(db, r.document_id));
-        const t = topics.get(r.document_id)!.get(r.id) ?? { product: null, topic: null };
-        if (names && (!t.product || !names.has(t.product))) continue;
+        const t = topics.get(r.document_id)!.get(r.id) ?? { products: [], topic: null };
+        if (names && !t.products.some((x) => names.has(x))) continue;
         paragraphs.push({
           paragraph_id: r.id, para: r.para_id, heading: r.heading, regulator: regulator(r.source), baseline: r.circular_number,
-          product: t.product, topic: t.topic, in_force_from: r.valid_from,
+          products: t.products, topic: t.topic, in_force_from: r.valid_from,
           regulator_text_excerpt: excerpt([r.text, ...parse<{ text: string }[]>(r.footnotes, []).map((f) => f.text)].join("\n")),
           url: paraUrl(ctx, r.id),
         });
@@ -163,7 +160,7 @@ const TOOLS: Tool[] = [
         const groups = new Map<string, unknown[]>();
         for (const p of paras) {
           const t = resolved.get(p.id)!;
-          if (!t.product || !names!.has(t.product) || p.version_id === null) continue;
+          if (!t.products.some((x) => names!.has(x)) || p.version_id === null) continue;
           if (!p.text && p.tables === "[]") continue;                                    // an empty heading unit
           const name = t.topic ?? p.heading ?? "other paragraphs";
           if (topic && name.toLowerCase() !== topic) continue;

@@ -12,62 +12,104 @@ async function get(path: string, today = TODAY) {
   const res = await handle(new Request("https://regex.test" + path), db, today);
   return { status: res.status, body: await res.text(), headers: res.headers };
 }
-const section = (body: string, heading: string) => body.split(`<h2>${heading}`)[1]?.split("<h2>")[0] ?? "";
+const section = (body: string, heading: string) => body.split(new RegExp(`<h2[^>]*>${heading}`))[1]?.split("<h2")[0] ?? "";
 
-test("landing: products, deadlines in the next 90 days, latest changes and restricted circulars", async () => {
+test("circulars: the header's two sections, dates due in the next 90 days, one line per circular, restricted ones listed", async () => {
   const { status, body, headers } = await get("/");
   assert.equal(status, 200);
   assert.match(headers.get("content-security-policy")!, /default-src 'self'/);
-  assert.match(body, /href="\/products\/deposits"/);
-  assert.match(body, /href="\/products\/term-deposits"/);
-  assert.match(body, /href="\/products\/upi"/);
-  assert.doesNotMatch(body, /id="asof"|Rules as on/);   // always today's rules: no date picker
-  assert.match(body, /<a class="nav__link" href="\/" aria-current="page">Overview/);
-  const due = section(body, "Dates due in the next 90 days");
+  const nav = body.split('<nav class="nav__links"')[1].split("</nav>")[0];
+  assert.deepEqual([...nav.matchAll(/class="nav__link"[^>]*>([^<]+)/g)].map((m) => m[1]), ["Circulars", "Products"]);
+  assert.match(nav, /href="\/" aria-current="page">Circulars/);
+  assert.doesNotMatch(body, /class="hero|Products covered|id="asof"/);       // no pitch, no counts, no date picker
+  const due = section(body, "Due by 30 Oct 2031");
   assert.match(due, /datetime="2031-08-15"[^]*?>Expires</);        // the moved expiry, not the original 30 Sep
   assert.match(due, /datetime="2031-09-01"[^]*?>Comply by</);
   assert.doesNotMatch(due, /30 Sep 2031|2031-09-30/);
-  const latest = section(body, "Latest change entries");
+  const latest = section(body, "Latest circulars");
   assert.ok(latest.indexOf("Third Amendment") < latest.indexOf("Mask payer handles"), "newest first");
-  assert.match(latest, /Not public<\/span><\/div>\n<h3>.*Operating circular 13/);
+  assert.match(latest, /data-regulator="npci" data-products="upi" data-sectors="banking"/);
+  assert.match(latest, /data-products="term deposits" data-sectors="banking"/);
+  assert.match(latest, /· Term deposits · /);                       // products named in the line, not as chips
+  assert.doesNotMatch(latest, /chip product|chip role/);
+  assert.match(latest, /Not public<\/span><\/p>\n<h3>.*Operating circular 13/);
+  const filters = body.split("<form class=\"filters\"")[1].split("</form>")[0];
+  assert.match(filters, /data-filters hidden/);                     // shown by the script; without it every row stays
+  assert.match(filters, /<option value="sebi">SEBI|<option value="rbi">RBI/);
+  assert.match(filters, /<option value="term-deposits">Term deposits<\/option>/);
+  assert.doesNotMatch(filters, /value="loans"/);                     // not covered yet
 });
 
-test("landing with nothing due says so", async () => {
+test("circulars with nothing due say so", async () => {
   const { body } = await get("/", "2040-01-01");
-  assert.match(body, /Nothing falls due between 1 Jan 2040 and 31 Mar 2040/);
+  assert.match(body, /<p class="empty" data-none>Nothing falls due between 1 Jan 2040 and 31 Mar 2040/);
 });
 
-test("product page: rules in force grouped by topic, each linked to its paragraph, and the change history", async () => {
-  const { status, body } = await get("/products/deposits");
+test("products: the map by sector and suite, covered ones linked, the rest greyed out", async () => {
+  const { status, body } = await get("/products");
   assert.equal(status, 200);
-  const rules = section(body, "Rules in force on 1 Aug 2031");
-  for (const topic of ["general", "interest rates", "penalties", "disclosures", "who may open an account", "repeal"])
-    assert.match(rules, new RegExp(`<h3 class="cap">${topic}`), topic);
-  assert.match(rules, /class="pid" href="\/paragraphs\/\d+"[^>]*>5\(3\)<\/a>/);
-  assert.match(rules, /Changed by <a href="\/changes\/meridia-jars-third-amendment-2031">/);
-  assert.match(rules, /Changes on 1 Sep 2031: <a href="\/changes\/meridia-jars-second-amendment-2031">/);
-  const insert = rules.split(">5(2)(iii)</a>")[1].split("</article>")[0];
-  assert.doesNotMatch(insert, /class="text"/, "an insert that is not in force yet is only announced");
-  assert.match(insert, /Added on 1 Sep 2031/);
-  const history = section(body, "Change history");
-  assert.equal((history.match(/href="\/changes\//g) ?? []).length, 4);   // three applied amendments and the AI-drafted one awaiting its version
-  assert.doesNotMatch(history, /tidepay/);
+  assert.match(body, /class="nav__link" href="\/products" aria-current="page"/);
+  assert.deepEqual([...body.matchAll(/<section class="sector" data-sector><h2>([^<]+)/g)].map((m) => m[1]),
+    ["Banking", "Broking", "Wealth and asset management", "Across all sectors"]);
+  for (const p of ["casa", "term-deposits", "upi"]) assert.match(body, new RegExp(`href="/products/${p}"`), p);
+  assert.doesNotMatch(body, /href="\/products\/(deposits|loans|stock-broking)"/);   // stock broking has no sample
+  assert.match(body, /<li class="leaf off" data-name="loans" title="Not covered yet"><span>Loans<\/span><\/li>/);
+  assert.match(body, /<h3>Payments<\/h3><ul class="leaves"><li class="leaf"[^>]*><a href="\/products\/upi">UPI<\/a><span class="small">1 change/);
+  assert.match(body, /<li class="leaf off" data-name="neft" title="Not covered yet">/);
+  assert.match(body, /data-find hidden/);
 });
 
-test("a sub-product page keeps its own and the parent's rules, not its sibling's", async () => {
-  const { body } = await get("/products/casa");
-  assert.match(body, /<h3 class="cap">who may open an account/);
-  assert.match(body, /<h3 class="cap">interest rates/);            // 4 and 4(4) are for all deposits
-  assert.doesNotMatch(body, />5\(3\)<\/a>/);                        // term deposits only
-  assert.match(body, /No changes entered for this product/);
-  assert.match(body, /<nav class="tabs"[^>]*><a href="\/products\/deposits">All deposits<\/a><a href="\/products\/casa" aria-current="page">CASA/);
+test("the old deposits address goes to the map", async () => {
+  const res = await handle(new Request("https://regex.test/products/deposits"), db, TODAY);
+  assert.equal(res.status, 301);
+  assert.equal(res.headers.get("location"), "/products");
+});
+
+test("product page: where the rules stand today, a topic per card; the history is under Circulars", async () => {
+  const { status, body } = await get("/products/term-deposits");
+  assert.equal(status, 200);
+  assert.match(body, /<p class="crumbs"><a href="\/products">Products<\/a> <span>\/<\/span> Banking <span>\/<\/span> Deposits<\/p>/);
+  assert.match(body, /Rules from RBI: Central Bank of Meridia/);
+  assert.doesNotMatch(body, /href="\/changes\//);                     // no list of changes here
+  assert.match(body, /<span class="note note-coming">2 changes coming<\/span> · <a href="\/\?product=term-deposits">4 circulars for Term deposits<\/a>/);
+  const topics = section(body, "Rules by topic");
+  for (const t of ["general", "interest-rates", "penalties", "disclosures", "conduct", "repeal"])
+    assert.match(topics, new RegExp(`href="/products/term-deposits/${t}"`), t);
+  assert.doesNotMatch(topics, /who-may-open-an-account/);           // CASA only
+  assert.match(topics, /Interest rates<\/a>\n<span class="small">\d+ paragraphs<\/span>\n<span class="note note-coming">Change on the way/);
+  assert.doesNotMatch(body, /class="para |class="pid"/);
+});
+
+test("a topic page holds the regulator's text for one topic, with what changed and what is coming", async () => {
+  const { status, body } = await get("/products/term-deposits/interest-rates");
+  assert.equal(status, 200);
+  assert.match(body, /<h1>Interest rates<\/h1>/);
+  assert.match(body, /class="pid" href="\/paragraphs\/\d+"[^>]*>5\(3\)<\/a>/);
+  assert.match(body, /Changed by <a href="\/changes\/meridia-jars-third-amendment-2031">/);
+  const insert = body.split(">5(2)(iii)</a>")[1].split("</article>")[0];
+  assert.doesNotMatch(insert, /class="text"/, "an insert that is not in force yet is only announced");
+  assert.match(insert, /Added on 1 Sep 2031: <a href="\/changes\/meridia-jars-second-amendment-2031">/);
+  assert.match(body, /<a href="\/products\/term-deposits\/interest-rates" class="coming" aria-current="page">/);
+  assert.doesNotMatch(body, /chip scope/);
+  assert.equal((await get("/products/term-deposits/who-may-open-an-account")).status, 404);
+});
+
+test("a paragraph for both deposit products shows on both; one for CASA only, on CASA only", async () => {
+  const casa = (await get("/products/casa")).body;
+  assert.match(section(casa, "Rules by topic"), /href="\/products\/casa\/who-may-open-an-account"/);
+  assert.match(section(casa, "Rules by topic"), /href="\/products\/casa\/interest-rates"/);
+  assert.doesNotMatch(casa, /class="product-changes"/);             // no circular for CASA yet
+  const rates = (await get("/products/casa/interest-rates")).body;
+  assert.match(rates, />4\(4\)<\/a>/);                             // for both
+  assert.doesNotMatch(rates, />5\(3\)<\/a>/);                       // term deposits only
 });
 
 test("the UPI page holds the Tidepay circular and its standalone change", async () => {
   const { body } = await get("/products/upi");
-  assert.match(body, /<h3 class="cap">settlement/);
-  assert.match(body, /href="\/changes\/tidepay-oc-12"/);
+  assert.match(body, /href="\/products\/upi\/settlement"/);
+  assert.match(body, /<a href="\/\?product=upi">1 circular for UPI<\/a>/);
   assert.doesNotMatch(body, /meridia/);
+  assert.match(body, /Payments<\/p>/);
 });
 
 test("change detail: fields, old and new text side by side, interpretation kept apart, source", async () => {
@@ -87,7 +129,9 @@ test("change detail: fields, old and new text side by side, interpretation kept 
   assert.match(impact, /Interpretation: Regex's reading/);
   assert.ok(body.indexOf("<h2>What changed") < body.indexOf("<h2>System impact"));
   assert.doesNotMatch(what, /Interpretation/);
-  assert.match(section(body, "Source"), /href="https:\/\/example.invalid\/cbm\/77"/);
+  assert.match(body, /href="https:\/\/example.invalid\/cbm\/77" rel="noopener">regulator's original/);
+  assert.match(body, /<p class="crumbs"><a href="\/">Circulars<\/a><\/p>/);
+  assert.match(section(body, "Products"), /<a class="chip product" href="\/products\/term-deposits">Term deposits · interest rates<\/a>/);
 });
 
 test("a footnote-only change compares the footnotes, and a moved expiry names who moved it", async () => {
@@ -105,7 +149,7 @@ test("a standalone circular has no paragraphs and says the circular is the sourc
 });
 
 test("paragraph page lists every version, the one in force marked", async () => {
-  const deposits = (await get("/products/deposits")).body;
+  const deposits = (await get("/products/term-deposits/disclosures")).body;
   const id = deposits.match(/href="\/paragraphs\/(\d+)"[^>]*>4\(2\)</)![1];
   const { body } = await get(`/paragraphs/${id}`);
   assert.equal((body.match(/<article class="version/g) ?? []).length, 2);
@@ -114,17 +158,17 @@ test("paragraph page lists every version, the one in force marked", async () => 
 });
 
 test("a later today changes what is in force, and an ?on= date is ignored", async () => {
-  const { body } = await get("/products/deposits", "2031-09-02");
+  const { body } = await get("/products/term-deposits/interest-rates", "2031-09-02");
   assert.match(body, /href="\/changes\/meridia-jars-second-amendment-2031"/);
-  assert.match(body, />5\(2\)\(iii\)<\/a>/);
-  assert.match(body, /<h2>Rules in force on 2 Sep 2031/);
-  const old = (await get("/products/deposits?on=2031-09-02")).body;
+  assert.match(body, />5\(2\)\(iii\)<\/a>\n<div class="body"><div class="text">/);
+  assert.match(body, /in force on 2 Sep 2031/);
+  const old = (await get("/products/term-deposits/interest-rates?on=2031-09-02")).body;
   assert.doesNotMatch(old, /Showing the rules as on|\?on=/);
-  assert.doesNotMatch(old, /<h2>Rules in force on 2 Sep 2031/);
+  assert.doesNotMatch(old, /in force on 2 Sep 2031/);
 });
 
 test("unknown pages are 404s", async () => {
-  for (const path of ["/products/loans", "/changes/nope", "/paragraphs/99999", "/paragraphs/x", "/elsewhere"])
+  for (const path of ["/products/loans", "/products/nope", "/products/upi/nope", "/changes/nope", "/paragraphs/99999", "/paragraphs/x", "/elsewhere"])
     assert.equal((await get(path)).status, 404, path);
   assert.equal((await handle(new Request("https://regex.test/", { method: "POST" }), db, TODAY)).status, 405);
 });

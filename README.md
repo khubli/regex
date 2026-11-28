@@ -10,7 +10,7 @@ Regex reads each regulator's consolidated rulebook as numbered paragraphs, then 
 
 **[Live demo](https://khubli.github.io/regex/)** (invented regulators, circulars and banks, dated 2031) · **[Set it up](docs/setup.md)** in about 45 minutes
 
-<img src="docs/screenshots/landing.png" alt="The Regex overview: three dates due in the next 90 days, and the next change due shown as an entry: an RBI amendment, upcoming, comply by 1 September 2031, paragraph 4(2) substituted with the old and new text side by side and the changed words marked, and who must act" width="100%">
+<img src="docs/screenshots/change.png" alt="A change entry in Regex: an RBI amendment, upcoming, its timeline from draft to comply by 1 September 2031 with today marked, what changed citing paragraphs 4(2) and 5(2)(iii), the system impact labelled as interpretation, and who must act" width="100%">
 
 ## Why Regex
 
@@ -21,7 +21,7 @@ Most regulatory trackers are a list of circulars with a summary and a PDF link. 
 - **The regulator's own text is the authority.** When RBI publishes its updated Direction, Regex diffs it against the version before. The paragraphs that changed must be exactly the ones the entries named, or nothing is written and you get an alert. Text extracted from an amendment is never shown as the rule.
 - **AI reads and writes; code applies and checks.** A model drafts each new entry. Code then checks it: every paragraph it names must exist, dates must be real, products must be known, and the answer must match a schema. Drafts are labelled AI-drafted, with the model and prompt version, until you edit or confirm them.
 - **What the regulator said, kept apart from what Regex thinks.** Regulator text, Regex's summary and its "system impact" reading are stored and shown separately, and the reading is always labelled as interpretation. Every statement links to its source paragraph.
-- **Organised by product, not by regulator.** Deposits (CASA, term deposits), UPI and stock broking each get a page of the rules in force, grouped by topic, with what changed and what is on the way.
+- **Organised by product, not by regulator.** Products sit in sectors and suites (Banking: CASA, deposits, payments…; Broking; Wealth; rules across all sectors). CASA, term deposits, UPI and stock broking each get a page of what changed and what is coming, with the rules in force a topic per page; the rest of the map shows greyed out until it is covered.
 - **Ask it from your assistant.** A read-only MCP server at `/mcp` on your site answers Claude, ChatGPT, Cursor, VS Code or a script, with the same separation and a citation for every rule.
 - **Private by construction, and polite.** The regulators' documents stay in your own private R2 bucket; this repository ships none. Your site runs only behind Cloudflare Access, and every deploy checks that a stranger is refused. The nightly read is a handful of requests, a fixed delay apart, with an honest user agent.
 - **No servers, little or no bill.** It runs on GitHub Actions and Cloudflare's free plan (Workers, D1, R2). Your choice of model: a Claude subscription, the Claude API or any model on OpenRouter.

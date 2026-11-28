@@ -37,16 +37,28 @@ class DemoTest(unittest.TestCase):
         self.assertEqual(rows["*"], "general")
         self.assertEqual(rows["4(1)(ii)"], "penalties")
 
+    def test_a_rule_can_give_several_products(self):
+        rows = self.rows("SELECT m.para_id, p.name FROM topic_map m JOIN product p ON p.id = m.product_id "
+                         "JOIN document d ON d.id = m.document_id WHERE d.circular_number = 'CBM/DOR/2031-32/41' "
+                         "UNION ALL SELECT a.para_id, p.name FROM topic_map_also a JOIN product p ON p.id = a.product_id "
+                         "JOIN document d ON d.id = a.document_id WHERE d.circular_number = 'CBM/DOR/2031-32/41' ORDER BY 1, 2")
+        self.assertIn(("*", "casa"), rows)
+        self.assertIn(("*", "term deposits"), rows)
+        self.assertIn(("4(4)", "term deposits"), rows)              # inherits the document's two
+        self.assertEqual([p for k, p in rows if k == "4(1)(ii)"], ["term deposits"])
+
     def test_rerunning_a_map_replaces_it(self):
-        before = self.rows("SELECT * FROM topic_map ORDER BY 1, 2")
+        before = self.rows("SELECT * FROM topic_map ORDER BY 1, 2"), self.rows("SELECT * FROM topic_map_also ORDER BY 1, 2, 3")
         topics.write(self.db, topics.read(MERIDIA_MAP))
-        self.assertEqual(self.rows("SELECT * FROM topic_map ORDER BY 1, 2"), before)
+        self.assertEqual((self.rows("SELECT * FROM topic_map ORDER BY 1, 2"), self.rows("SELECT * FROM topic_map_also ORDER BY 1, 2, 3")), before)
 
     def test_bad_maps_are_refused_and_write_nothing(self):
         before = self.rows("SELECT * FROM topic_map ORDER BY 1, 2")
         text = MERIDIA_MAP.read_text()
         cases = {"no such paragraph": text.replace('"7", "8"', '"7", "99"'),
-                 "unknown product": text.replace('product = "casa"', 'product = "loans"'),
+                 "unknown product": text.replace('product = "casa"', 'product = "pensions"'),
+                 "not in the taxonomy": text.replace('product = "casa"', 'product = "deposits"'),   # retired 28 Nov 2026
+                 "not both": text.replace('product = "casa"', 'product = "casa"\nproducts = ["casa"]'),
                  "named twice": text.replace('"7", "8"', '"7", "6"')}
         for message, body in cases.items():
             path = pathlib.Path(self.dir.name) / "bad.toml"

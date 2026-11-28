@@ -82,7 +82,7 @@ Each screen does one job. A screen that holds a whole regulator document, as the
 | --- | --- | --- |
 | Circulars (the landing) | A short strip of dates due in the next 90 days, then the latest change entries, one line each (regulator, status, title, product, date), filtered by sector, product or regulator. No hero or counts | Yes |
 | Products | The map of sectors, suites and products, with a filter box. Products not covered yet are greyed out and not links | Yes |
-| Product page | Opens with a rule summary: per topic, the few rules that matter, in Regex's words, each citing its paragraphs. Then the product's upcoming and recent changes (the latest few, linking to the rest), then its topics | Yes |
+| Product page | Opens with a rule summary: per topic, the few rules that matter, in Regex's words, each citing its paragraphs. Then its topics. No list of changes: a product page is where the rules stand today, and the history is under Circulars. One line says how many changes are coming and links to the product's circulars (decided 28 Nov 2026) | Yes |
 | Topic page | The regulator's text in force for one topic of one product, each paragraph linked to its history | Yes |
 | Change detail | One entry in full: all fields, old and new text side by side, source link | Yes |
 | Ask bar | Plain-language question, answer cites the clause | Later |
@@ -120,7 +120,7 @@ For RBI, an entry is provisional until RBI publishes its own updated version of 
 3. Build the three screens over that data. Built in `app/` (see the technical design, "Screens"), against the invented samples; the product page groups rules by a hand-written topic map per baseline.
 4. Automate fetch, parse and link for new circulars. Built 20 Nov 2026: the nightly reader in `regex-data`, with the engine's `sources`, `reader` and `draft` modules (technical design, "The nightly reader"). An RBI amendment's paragraphs are applied when RBI publishes its updated version; extracting provisional text at issue is not built.
 5. Add AI drafting of entries, with the AI-drafted label and correction link. Built with step 4; drafting needs the LLM token in `regex-data`.
-6. Rework navigation and the taxonomy (decided 28 Nov 2026): sectors, suites and products; Circulars and Products as the only two sections; product pages that open with a rule summary, with the regulator's text on topic pages. See "Sectors, suites and products" and "Screens"; the technical design has the data and routes.
+6. Rework navigation and the taxonomy (decided 28 Nov 2026): sectors, suites and products; Circulars and Products as the only two sections; product pages that open with a rule summary, with the regulator's text on topic pages. See "Sectors, suites and products" and "Screens"; the technical design has the data and routes. Built 29 Nov 2026 except the rule summary, which is next.
 7. After the MVP: ask bar, then the digest. SEBI was brought forward on 20 Nov 2026 (scope above) and the MCP server on 27 Nov 2026 (technical design, "MCP server").
 
 ## Decisions

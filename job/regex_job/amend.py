@@ -105,9 +105,10 @@ def write_entry(con, e) -> int | None:
     con.executemany("INSERT INTO applicability VALUES (?, ?)", [(change_id, r) for r in e["who_must_act"]])
     con.execute("DELETE FROM change_product WHERE change_id = ?", (change_id,))
     for p in e["products"]:
-        product_id = _one(con, "SELECT id FROM product WHERE name = ?", p["product"])
+        product_id = _one(con, "SELECT p.id FROM product p JOIN product_place pp ON pp.product_id = p.id WHERE p.name = ?",
+                          p["product"])
         if product_id is None:
-            raise AmendError("%s: unknown product %r" % (e["slug"], p["product"]))
+            raise AmendError("%s: unknown product %r (not in the taxonomy)" % (e["slug"], p["product"]))
         topic_id = None
         if p["topic"]:
             con.execute("INSERT OR IGNORE INTO topic (name) VALUES (?)", (p["topic"],))

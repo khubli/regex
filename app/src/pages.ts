@@ -1,6 +1,6 @@
 // Gathers what each screen needs from the database. Kept apart from the Worker so tests can call it directly.
 import * as Q from "./db.ts";
-import { addDays, deadlines, family, productSlug, resolveTopics, status } from "./model.ts";
+import { addDays, deadlines, productSlug, resolveTopics, status, topicSlug } from "./model.ts";
 import * as V from "./views.ts";
 
 type Ctx = V.Ctx;
@@ -11,77 +11,93 @@ function byChange<T extends { change_id: number }>(rows: T[]): Map<number, T[]> 
   return out;
 }
 
-export async function landing(db: Q.Db, ctx: Ctx): Promise<string> {
-  const [products, changes, tags, roles, restricted] = await Promise.all([
-    Q.products(db), Q.changes(db), Q.tags(db), Q.roles(db), Q.restricted(db)]);
-  const tagsOf = byChange(tags), rolesOf = byChange(roles);
-  const tiles = products.filter((p) => p.parent_id === null).map((top) => {
-    const ids = family(products, top.id);
-    const mine = changes.filter((c) => (tagsOf.get(c.id) ?? []).some((t) => ids.has(t.product_id)));
-    return { name: top.name, children: products.filter((p) => p.parent_id === top.id).map((p) => p.name),
-      changes: mine.length, upcoming: mine.filter((c) => ["draft", "upcoming"].includes(status(c, ctx.today))).length };
-  });
+/** The circulars feed: what is due soon, then every change entry, newest first. The page filters it in the browser. */
+export async function circulars(db: Q.Db, ctx: Ctx): Promise<string> {
+  const [products, changes, tags, restricted] = await Promise.all([Q.products(db), Q.changes(db), Q.tags(db), Q.restricted(db)]);
+  const tagsOf = byChange(tags);
+  const byName = new Map(products.map((p) => [p.name, p]));
+  const facets = (id: number): V.Facets => {
+    const names = [...new Set((tagsOf.get(id) ?? []).map((t) => t.product).filter((n) => byName.has(n)))];
+    return { products: names, sectors: [...new Set(names.map((n) => byName.get(n)!.sector))] };
+  };
   const info = new Map(changes.map((c) => [c.slug, c]));
-  const due = deadlines(changes.map((c) => ({ slug: c.slug, timeline: c })), ctx.today)
-    .map((x) => ({ ...x, title: info.get(x.slug)!.title, number: info.get(x.slug)!.circular_number }));
-  const cards: (V.Card & { date: string })[] = [
-    ...changes.map((c) => ({ kind: "change" as const, row: c, status: status(c, ctx.today), tags: tagsOf.get(c.id) ?? [],
-      roles: (rolesOf.get(c.id) ?? []).map((r) => r.role), date: c.issued ?? "" })),
+  const due = deadlines(changes.map((c) => ({ slug: c.slug, timeline: c })), ctx.today).map((x) => {
+    const c = info.get(x.slug)!;
+    return { ...x, title: c.title, number: c.circular_number, source: c.source, ...facets(c.id) };
+  });
+  const rows: (V.Card & { date: string })[] = [
+    ...changes.map((c) => ({ kind: "change" as const, row: c, status: status(c, ctx.today), ...facets(c.id), date: c.issued ?? "" })),
     ...restricted.map((r) => ({ kind: "restricted" as const, row: r, date: r.issued_date ?? "" }))];
-  cards.sort((a, b) => b.date.localeCompare(a.date));
-  const states = changes.map((c) => status(c, ctx.today));
-  const stats = { inForce: states.filter((s) => s === "in force").length, upcoming: states.filter((s) => s === "upcoming").length, due: due.length };
-  // The hero shows one real entry: the next one due that changes a paragraph, else the newest that does
-  let preview: V.Preview | null = null;
-  for (const slug of [...due.map((x) => x.slug), ...changes.map((c) => c.slug)]) {
-    const c = await Q.change(db, slug);
-    if (!c) continue;
-    // a paragraph whose words change, so the picture shows a real before and after
-    const paras = (await Q.changedParagraphs(db, c.id)).filter((p) => (p.before_text ?? "") !== (p.after_text ?? ""));
-    if (!paras.length) continue;
-    preview = { c, status: status(c, ctx.today), roles: (rolesOf.get(c.id) ?? []).map((r) => r.role),
-      para: paras.find((p) => p.before_id !== null && p.after_id !== null) ?? paras[0], next: due.find((x) => x.slug === slug) ?? null };
-    break;
-  }
-  return V.landing(ctx, { products: tiles, deadlines: due, until: addDays(ctx.today, 90), latest: cards.slice(0, 12), stats, preview });
+  rows.sort((a, b) => b.date.localeCompare(a.date));
+  const covered = products.filter((p) => p.covered);
+  const regulators = [...new Set([...changes.map((c) => c.source), ...restricted.map((r) => r.source)])].sort();
+  return V.circularsPage(ctx, { deadlines: due, until: addDays(ctx.today, 90), rows, regulators,
+    sectors: [...new Set(covered.map((p) => p.sector))], products: covered.map((p) => p.name) });
 }
 
-export async function product(db: Q.Db, ctx: Ctx, slug: string): Promise<string | null> {
-  const products = await Q.products(db);
-  const me = products.find((p) => productSlug(p.name) === slug);
-  if (!me) return null;
-  const ids = family(products, me.id);
-  const names = new Set(products.filter((p) => ids.has(p.id)).map((p) => p.name));
+/** The map of sectors, suites and products; products nothing covers yet are greyed out. */
+export async function productsPage(db: Q.Db, ctx: Ctx): Promise<string> {
+  const [products, tags] = await Promise.all([Q.products(db), Q.tags(db)]);
+  const count = (id: number) => new Set(tags.filter((t) => t.product_id === id).map((t) => t.change_id)).size;
+  const sectors: V.SectorTree[] = [];
+  for (const p of products) {
+    let sector = sectors.find((s) => s.name === p.sector);
+    if (!sector) sectors.push(sector = { name: p.sector, suites: [] });
+    let suite = sector.suites.find((s) => s.name === p.suite);
+    if (!suite) sector.suites.push(suite = { name: p.suite, products: [] });
+    suite.products.push({ name: p.name, covered: !!p.covered, changes: count(p.id) });
+  }
+  return V.productsPage(ctx, sectors);
+}
 
-  const baselines: V.BaselineRules[] = [];
-  for (const doc of await Q.mappedBaselines(db)) {
+/** A product's rules in force, grouped by topic, from every baseline whose map names the product. */
+async function rulesFor(db: Q.Db, ctx: Ctx, name: string): Promise<V.BaselineRules[]> {
+  const out: V.BaselineRules[] = [];
+  for (const doc of (await Q.mappedBaselines(db)).filter((d) => d.products.includes(name))) {
     const [paras, rules, coming] = await Promise.all([
       Q.paragraphsOn(db, doc.id, ctx.today), Q.topicRules(db, doc.id), Q.comingChanges(db, doc.id, ctx.today)]);
     const resolved = resolveTopics(paras, rules);
     const groups = new Map<string, V.Group>();
     for (const row of paras) {
-      const { product, topic } = resolved.get(row.id)!;
-      if (!product || !names.has(product)) continue;
+      const { products, topic } = resolved.get(row.id)!;
+      if (!products.includes(name)) continue;
       const next = coming.filter((c) => c.paragraph_id === row.id);
       if (row.version_id === null && !next.length) continue;               // not in force and nothing on the way
       if (row.version_id !== null && !row.text && row.tables === "[]" && !next.length) continue;   // an empty heading unit
-      const name = topic ?? row.heading ?? "Other paragraphs";
-      if (!groups.has(name)) groups.set(name, { name, fromMap: topic !== null, items: [] });
-      groups.get(name)!.items.push({ row, product, coming: next });
+      const group = topic ?? row.heading ?? "Other paragraphs";
+      if (!groups.has(group)) groups.set(group, { name: group, slug: topicSlug(group), fromMap: topic !== null, items: [] });
+      groups.get(group)!.items.push({ row, coming: next });
     }
-    if (groups.size) baselines.push({ doc, groups: [...groups.values()] });
+    if (groups.size) out.push({ doc, groups: [...groups.values()] });
   }
+  return out;
+}
 
-  const [changes, tags] = await Promise.all([Q.changes(db), Q.tags(db)]);
+async function placed(db: Q.Db, slug: string) {
+  const me = (await Q.products(db)).find((p) => productSlug(p.name) === slug);
+  return me && me.covered ? me : null;
+}
+
+export async function product(db: Q.Db, ctx: Ctx, slug: string): Promise<string | null> {
+  const me = await placed(db, slug);
+  if (!me) return null;
+  const [baselines, changes, tags] = await Promise.all([rulesFor(db, ctx, me.name), Q.changes(db), Q.tags(db)]);
   const tagsOf = byChange(tags);
-  const history = changes.filter((c) => (tagsOf.get(c.id) ?? []).some((t) => ids.has(t.product_id)))
-    .map((row) => ({ row, status: status(row, ctx.today), tags: tagsOf.get(row.id) ?? [] }));
-  const parent = products.find((p) => p.id === me.parent_id)?.name ?? null;
-  // Tabs: the top product and its children, so a reader can narrow or widen without leaving the page
-  const top = products.find((p) => p.id === (me.parent_id ?? me.id))!;
-  const kids = products.filter((p) => p.parent_id === top.id);
-  const tabs = kids.length ? [top, ...kids].map((p) => ({ name: p.name, active: p.id === me.id })) : [];
-  return V.productPage(ctx, { name: me.name, parent, tabs, baselines, history });
+  const mine = changes.filter((c) => (tagsOf.get(c.id) ?? []).some((t) => t.product_id === me.id))
+    .map((row) => ({ row, status: status(row, ctx.today) }));
+  // The page is where the rules stand today; the history is in Circulars. It only counts what is still to come.
+  const coming = mine.filter((h) => h.status === "draft" || h.status === "upcoming").length;
+  return V.productPage(ctx, { product: me, baselines, coming, total: mine.length });
+}
+
+export async function topic(db: Q.Db, ctx: Ctx, slug: string, topicKey: string): Promise<string | null> {
+  const me = await placed(db, slug);
+  if (!me) return null;
+  const baselines = await rulesFor(db, ctx, me.name);
+  const at = baselines.find((b) => b.groups.some((g) => g.slug === topicKey));
+  if (!at) return null;
+  return V.topicPage(ctx, { product: me, baseline: at, group: at.groups.find((g) => g.slug === topicKey)!,
+    others: baselines.flatMap((b) => b.groups) });
 }
 
 export async function change(db: Q.Db, ctx: Ctx, slug: string): Promise<string | null> {

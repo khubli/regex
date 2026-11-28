@@ -78,10 +78,11 @@ The deploy fetches nothing from a regulator. It takes the originals from R2 (eac
 
 ## 6. Read it
 
-The Worker renders three screens from D1 as plain HTML, with no frontend framework:
+The Worker renders the screens from D1 as plain HTML, with no frontend framework. The header has two sections, Circulars and Products, however many products there are:
 
-- **Overview:** dates due in the next 90 days, the latest change entries, the products.
-- **Product page:** the rules in force today for deposits, CASA, term deposits, UPI or stock broking, grouped by your topic map, with what changed and what is on the way.
+- **Circulars:** dates due in the next 90 days, then every change entry one line each, filtered by regulator, sector or product.
+- **Products:** the map of sectors, suites and products; the ones not covered yet in grey.
+- **Product page:** where a product's rules stand today: a count of the changes still to come, linking to its circulars, and its topics from your topic map; each topic is a page of the rules in force today, with what changed and what is on the way.
 - **Change detail:** the entry, its timeline, each paragraph before and after with the changed words marked, and the interpretation, labelled.
 
 Each paragraph has its own page with every version. The site installs as an app on a phone and keeps pages you have read for offline use.
