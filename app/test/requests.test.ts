@@ -157,3 +157,12 @@ test("/signin sends a signed-in reader back to a path on this site, never elsewh
   assert.equal(go("?next=https://evil.test"), "/");
   assert.equal(go("?next=/%5Cevil.test"), "/");
 });
+
+test("when D1 refuses the write, the visitor keeps the form and is told to try later", async () => {
+  const refusing = { prepare: () => { throw new Error("D1_ERROR: daily row write limit"); } } as unknown as Env["DB"];
+  const res = await worker.fetch(post(good), guarded({ DB: refusing }), ctx);
+  assert.equal(res.status, 503);
+  const body = await res.text();
+  assert.match(body, /could not save your request just now/);
+  assert.match(body, /value="Sample Bank"/);
+});
