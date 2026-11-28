@@ -56,48 +56,41 @@ export function deadlines(changes: { slug: string; timeline: Timeline }[], today
   return out.sort((a, b) => a.date.localeCompare(b.date) || a.slug.localeCompare(b.slug));
 }
 
-export type Product = { id: number; name: string; parent_id: number | null };
+/** A product in the taxonomy: its sector and suite, and whether any topic map or entry covers it yet. */
+export type Product = { id: number; name: string; suite: string; sector: string; covered: number };
 
-const NAMES: Record<string, string> = { upi: "UPI", casa: "CASA" };
-/** How a product is named on screen. */
+const NAMES: Record<string, string> = { upi: "UPI", casa: "CASA", neft: "NEFT", rtgs: "RTGS", imps: "IMPS", nach: "NACH",
+  bbps: "BBPS", fx: "FX", "kyc and aml": "KYC and AML", "cyber and it": "Cyber and IT" };
+/** How a product, suite or sector is named on screen. */
 export const productName = (name: string) => NAMES[name] ?? name.charAt(0).toUpperCase() + name.slice(1);
 
 export const productSlug = (name: string) => name.replace(/ /g, "-");
 
-/** The product, the products above it and the products below it: what a product page covers. */
-export function family(products: Product[], id: number): Set<number> {
-  const byId = new Map(products.map((p) => [p.id, p]));
-  const chain = (from: number) => {
-    const ids: number[] = [];
-    for (let p = byId.get(from); p; p = p.parent_id != null ? byId.get(p.parent_id) : undefined) ids.push(p.id);
-    return ids;
-  };
-  const out = new Set(chain(id));
-  for (const p of products) if (chain(p.id).includes(id)) out.add(p.id);
-  return out;
-}
+/** A topic's place in an address: "who may open an account" is who-may-open-an-account. */
+export const topicSlug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
-export type MapRule = { para_id: string; product: string; topic: string | null };
+export type MapRule = { para_id: string; products: string[]; topic: string | null };
 export type ParaNode = { id: number; para_id: string; parent_id: number | null };
+export type Resolved = { products: string[]; topic: string | null };
 
 /**
- * Each paragraph's product and topic from the hand-written map. The deepest rule above a
- * paragraph gives its product; the deepest rule with a topic gives its topic. '*' covers all.
+ * Each paragraph's products and topic from the hand-written map. The deepest rule above a
+ * paragraph gives its products; the deepest rule with a topic gives its topic. '*' covers all.
  */
-export function resolveTopics(paras: ParaNode[], rules: MapRule[]): Map<number, { product: string | null; topic: string | null }> {
+export function resolveTopics(paras: ParaNode[], rules: MapRule[]): Map<number, Resolved> {
   const rule = new Map(rules.map((r) => [r.para_id, r]));
   const byId = new Map(paras.map((p) => [p.id, p]));
   const all = rule.get("*");
-  const out = new Map<number, { product: string | null; topic: string | null }>();
+  const out = new Map<number, Resolved>();
   for (const p of paras) {
-    let product: string | null = null, topic: string | null = null;
-    for (let q: ParaNode | undefined = p; q && (product === null || topic === null); q = q.parent_id != null ? byId.get(q.parent_id) : undefined) {
+    let products: string[] | null = null, topic: string | null = null;
+    for (let q: ParaNode | undefined = p; q && (products === null || topic === null); q = q.parent_id != null ? byId.get(q.parent_id) : undefined) {
       const r = rule.get(q.para_id);
       if (!r) continue;
-      product ??= r.product;
+      products ??= r.products;
       topic ??= r.topic;
     }
-    out.set(p.id, { product: product ?? all?.product ?? null, topic: topic ?? all?.topic ?? null });
+    out.set(p.id, { products: products ?? all?.products ?? [], topic: topic ?? all?.topic ?? null });
   }
   return out;
 }

@@ -112,7 +112,7 @@ When a run needs you (a list that failed, a draft that failed three times, an RB
 
 ## 8. Group the rules by topic (optional)
 
-The product pages group a baseline's paragraphs by topic using a topic map in `topics/`. The starter maps give each baseline one product and group paragraphs under their own headings. To group them your way (say, "interest rates", "disclosures", "who may open an account") and to split CASA from term deposits, add rules:
+The product pages group a baseline's paragraphs by topic using a topic map in `topics/`. The starter maps give each baseline its products (the RBI deposits directions feed both CASA and term deposits) and group paragraphs under their own headings. To group them your way (say, "interest rates", "disclosures", "who may open an account") and to give a paragraph to only one product, add rules:
 
 ```toml
 [[rules]]
@@ -121,7 +121,7 @@ product = "term deposits"
 topic = "interest rates"
 ```
 
-The deepest rule wins, and a paragraph an amendment inserts later is covered by the rule above it. A rule that names a paragraph the baseline doesn't have stops the build, so mistakes show at once. Pull requests run the **check** workflow, which builds the database with your branch.
+A rule can name several products (`products = ["casa", "term deposits"]`); products are the ones in the engine's taxonomy (`schema/0008_taxonomy.sql`). The deepest rule wins, and a paragraph an amendment inserts later is covered by the rule above it. A rule that names a paragraph the baseline doesn't have stops the build, so mistakes show at once. Pull requests run the **check** workflow, which builds the database with your branch.
 
 ## 9. Ask from your assistant (optional)
 

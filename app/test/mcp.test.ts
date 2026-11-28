@@ -66,12 +66,15 @@ test("tools/list: every tool is read-only and has an object schema", async () =>
 
 test("list_products names the products with their baselines and links", async () => {
   const r = await data("list_products");
-  const deposits = r.products.find((p: any) => p.product === "deposits");
-  assert.equal(deposits.parent, null);
-  assert.ok(deposits.baselines.length >= 1);
-  assert.ok(deposits.change_entries >= 3);
-  assert.equal(deposits.url, "https://regex.test/products/deposits");
-  assert.equal(r.products.find((p: any) => p.product === "casa").parent, "deposits");
+  const term = r.products.find((p: any) => p.product === "term deposits");
+  assert.equal(term.sector, "banking");
+  assert.equal(term.suite, "deposits");
+  assert.ok(term.baselines.length >= 1);
+  assert.ok(term.change_entries >= 3);
+  assert.equal(term.url, "https://regex.test/products/term-deposits");
+  assert.equal(r.products.find((p: any) => p.product === "casa").suite, "casa");
+  assert.equal(r.products.find((p: any) => p.product === "deposits"), undefined);      // retired: products are peers
+  assert.deepEqual(r.not_covered_yet.find((p: any) => p.product === "loans"), { product: "loans", sector: "banking", suite: "loans" });
 });
 
 test("search finds paragraphs in force, filtered by product, and links each one", async () => {
@@ -82,7 +85,7 @@ test("search finds paragraphs in force, filtered by product, and links each one"
     assert.match(p.regulator_text_excerpt.toLowerCase(), /interest/);
   }
   const upi = await data("search", { query: "interest", product: "upi" });
-  assert.ok(upi.paragraphs.every((p: any) => p.product === "upi"));
+  assert.ok(upi.paragraphs.every((p: any) => p.products.includes("upi")));
   assert.ok(upi.paragraphs.length < r.paragraphs.length);
   const none = await data("search", { query: "zzzz-not-a-word" });
   assert.deepEqual([none.paragraphs, none.changes], [[], []]);
@@ -104,10 +107,10 @@ test("bad arguments come back as a tool error, not a protocol error", async () =
 });
 
 test("get_rules lists topics with excerpts, and full regulator text for one topic", async () => {
-  const r = await data("get_rules", { product: "deposits" });
+  const r = await data("get_rules", { product: "term deposits" });
   const topics = r.baselines.flatMap((b: any) => b.topics.map((t: any) => t.topic));
   assert.ok(topics.includes("interest rates"), topics.join(", "));
-  const one = await data("get_rules", { product: "deposits", topic: "interest rates" });
+  const one = await data("get_rules", { product: "term deposits", topic: "interest rates" });
   const paras = one.baselines.flatMap((b: any) => b.topics.flatMap((t: any) => t.paragraphs));
   assert.ok(paras.length > 0);
   for (const p of paras) { assert.equal(typeof p.regulator_text.text, "string"); assert.ok(Array.isArray(p.regulator_text.footnotes)); }
@@ -149,7 +152,7 @@ test("list_changes filters by product, regulator and status, and lists restricte
   assert.match(all.restricted[0].note, /not public/);
   const npci = await data("list_changes", { regulator: "npci" });
   assert.ok(npci.changes.every((c: any) => c.regulator === "NPCI"));
-  const deposits = await data("list_changes", { product: "deposits" });
+  const deposits = await data("list_changes", { product: "term deposits" });
   assert.equal(deposits.changes.length, 4);
   assert.deepEqual(deposits.restricted, []);
   const inForce = await data("list_changes", { status: "in force" });

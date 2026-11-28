@@ -25,7 +25,12 @@ const CHANGE = `
   FROM change c JOIN document d ON d.id = c.document_id JOIN source s ON s.id = d.source_id
   LEFT JOIN timeline t ON t.change_id = c.id`;
 
-export const products = (db: Db) => all<Product>(db, "SELECT id, name, parent_id FROM product ORDER BY id");
+/** Every product in the taxonomy, in its sector and suite order. A product with no place (the retired "deposits") is left out. */
+export const products = (db: Db) => all<Product>(db, `SELECT p.id, p.name, su.name AS suite, se.name AS sector,
+    (EXISTS (SELECT 1 FROM topic_map m WHERE m.product_id = p.id) OR EXISTS (SELECT 1 FROM topic_map_also a WHERE a.product_id = p.id)
+     OR EXISTS (SELECT 1 FROM change_product cp WHERE cp.product_id = p.id)) AS covered
+  FROM product p JOIN product_place pp ON pp.product_id = p.id JOIN suite su ON su.id = pp.suite_id JOIN sector se ON se.id = su.sector_id
+  ORDER BY se.position, su.position, pp.position`);
 
 /** Every change, newest first by issue date. */
 export const changes = (db: Db) =>
@@ -51,14 +56,25 @@ export type DocRow = { id: number; circular_number: string; title: string; sourc
 const DOC = `SELECT d.id, d.circular_number, d.title, d.source_url, d.issued_date, d.version_label, s.name AS source, d.type, d.access
   FROM document d JOIN source s ON s.id = d.source_id`;
 
-/** Baselines that have a topic map, with the product the whole document belongs to. */
-export const mappedBaselines = (db: Db) =>
-  all<DocRow & { product_id: number }>(db, `SELECT x.*, m.product_id FROM (${DOC}) x
-    JOIN topic_map m ON m.document_id = x.id AND m.para_id = '*' ORDER BY x.id`);
+/** Baselines that have a topic map, each with every product its map names. */
+export async function mappedBaselines(db: Db): Promise<(DocRow & { products: string[] })[]> {
+  const [docs, named] = await Promise.all([
+    all<DocRow>(db, `SELECT x.* FROM (${DOC}) x WHERE EXISTS (SELECT 1 FROM topic_map m WHERE m.document_id = x.id AND m.para_id = '*') ORDER BY x.id`),
+    all<{ document_id: number; product: string }>(db, `SELECT DISTINCT m.document_id, p.name AS product FROM
+      (SELECT document_id, product_id FROM topic_map UNION SELECT document_id, product_id FROM topic_map_also) m
+      JOIN product p ON p.id = m.product_id ORDER BY p.id`)]);
+  return docs.map((d) => ({ ...d, products: named.filter((n) => n.document_id === d.id).map((n) => n.product) }));
+}
 
-export const topicRules = (db: Db, documentId: number) =>
-  all<MapRule>(db, `SELECT m.para_id, p.name AS product, t.name AS topic FROM topic_map m
-    JOIN product p ON p.id = m.product_id LEFT JOIN topic t ON t.id = m.topic_id WHERE m.document_id = ?`, documentId);
+export async function topicRules(db: Db, documentId: number): Promise<MapRule[]> {
+  const [rules, also] = await Promise.all([
+    all<{ para_id: string; product: string; topic: string | null }>(db, `SELECT m.para_id, p.name AS product, t.name AS topic FROM topic_map m
+      JOIN product p ON p.id = m.product_id LEFT JOIN topic t ON t.id = m.topic_id WHERE m.document_id = ?`, documentId),
+    all<{ para_id: string; product: string }>(db, `SELECT a.para_id, p.name AS product FROM topic_map_also a
+      JOIN product p ON p.id = a.product_id WHERE a.document_id = ? ORDER BY p.id`, documentId)]);
+  return rules.map((r) => ({ para_id: r.para_id, topic: r.topic,
+    products: [r.product, ...also.filter((a) => a.para_id === r.para_id).map((a) => a.product)] }));
+}
 
 export type ParaRow = {
   id: number; para_id: string; parent_id: number | null; level: number; position: number; heading: string | null;

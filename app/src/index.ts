@@ -16,6 +16,9 @@ import { notFound, type Ctx } from "./views.ts";
 // REQUESTS_REPO, REQUESTS_GITHUB_TOKEN and ACCESS_ADMINS are described in requests.ts.
 export type Env = RequestEnv & { DB: Db; ACCESS_TEAM_DOMAIN?: string; ACCESS_AUD?: string; CORRECTIONS_URL?: string; DEMO_TODAY?: string };
 
+/** Product slugs that no longer exist. */
+const RETIRED = ["deposits"];
+
 const TEXT = { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" };
 
 const HEADERS = {
@@ -33,8 +36,14 @@ export async function handle(request: Request, db: Db, today = todayInIndia(), c
   const ctx: Ctx = { today, corrections };
   const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
   let page: string | null = null, what = "page";
-  if (parts.length === 0) page = await P.landing(db, ctx);
+  if (parts.length === 0) page = await P.circulars(db, ctx);
+  else if (parts.length === 1 && parts[0] === "products") page = await P.productsPage(db, ctx);
+  else if (parts.length >= 2 && parts[0] === "products" && RETIRED.includes(parts[1])) {
+    // Product addresses from before products were peers (28 Nov 2026) go to the map
+    return new Response(null, { status: 301, headers: { location: "/products", "cache-control": "no-store" } });
+  }
   else if (parts.length === 2 && parts[0] === "products") { what = "product"; page = await P.product(db, ctx, parts[1]); }
+  else if (parts.length === 3 && parts[0] === "products") { what = "topic"; page = await P.topic(db, ctx, parts[1], parts[2]); }
   else if (parts.length === 2 && parts[0] === "changes") { what = "change"; page = await P.change(db, ctx, parts[1]); }
   else if (parts.length === 2 && parts[0] === "paragraphs" && /^\d+$/.test(parts[1])) {
     what = "paragraph"; page = await P.paragraph(db, ctx, Number(parts[1]));

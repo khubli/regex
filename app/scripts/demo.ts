@@ -24,7 +24,7 @@ function rebase(html: string): string {
   return html
     .replace(/(href|src)="\/([^"#?]*)/g, (_m, attr: string, path: string) =>
       `${attr}="${base}${path}${path && !isFile(path) && !path.endsWith("/") ? "/" : ""}`)
-    .replace(/<body>/, `<body>${BANNER}`);
+    .replace(/<html lang="en"/, '<html lang="en" data-demo="1"').replace(/<body>/, `<body>${BANNER}`);
 }
 
 const db = demoDb();
@@ -38,7 +38,7 @@ while (queue.length) {
   const res = await handle(new Request("https://demo.invalid" + path), db, TODAY);
   if (res.status !== 200) throw new Error(`${path}: ${res.status}`);
   const html = await res.text();
-  for (const m of html.matchAll(/href="(\/(?:products|changes|paragraphs)\/[^"#?]+)"/g)) queue.push(decodeURI(m[1]));
+  for (const m of html.matchAll(/href="(\/(?:products|changes|paragraphs)(?:\/[^"#?]+)?)"/g)) queue.push(decodeURI(m[1]));
   const file = join(out, ...path.split("/").filter(Boolean).map(encodeURIComponent), "index.html");
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, rebase(html));
@@ -48,7 +48,7 @@ writeFileSync(join(out, "404.html"), rebase(await missing.text()));
 
 // Static files, with the paths inside them rebased and the service worker left out.
 cpSync(join(app, "public"), out, { recursive: true, filter: (src) => !src.endsWith("sw.js") });
-writeFileSync(join(out, "app.js"), "// The demo has no service worker.\n");
+// The filters work as on the site; the service worker is left out (the pages are marked data-demo).
 const css = readFileSync(join(app, "public", "styles.css"), "utf8").replace(/url\("\/fonts\//g, 'url("fonts/');
 writeFileSync(join(out, "styles.css"), css + `
 /* The demo's banner */

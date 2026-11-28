@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { citeLinks } from "../src/views.ts";
 import { html } from "../src/html.ts";
-import { deadlines, family, resolveTopics, status, todayInIndia } from "../src/model.ts";
+import { deadlines, resolveTopics, status, todayInIndia, topicSlug } from "../src/model.ts";
 import { wordDiff } from "../src/textdiff.ts";
 
 const T = { draft: null, comments_until: null, issued: "2031-07-10", effective: "2031-09-01", comply_by: "2031-09-01", expires: null };
@@ -27,24 +27,22 @@ test("deadlines fall in the window, soonest first, a shared date shown once", ()
   assert.deepEqual(deadlines([{ slug: "b", timeline: T }], "2031-06-02", 90), []);
 });
 
-test("a product page covers the product, the ones above it and the ones below", () => {
-  const ps = [{ id: 1, name: "deposits", parent_id: null }, { id: 2, name: "upi", parent_id: null },
-    { id: 3, name: "casa", parent_id: 1 }, { id: 4, name: "term deposits", parent_id: 1 }];
-  assert.deepEqual([...family(ps, 1)].sort(), [1, 3, 4]);
-  assert.deepEqual([...family(ps, 3)].sort(), [1, 3]);
-  assert.deepEqual([...family(ps, 2)], [2]);
-});
-
 test("the deepest rule wins, and a rule without a topic keeps the one above", () => {
   const paras = [{ id: 1, para_id: "4", parent_id: null }, { id: 2, para_id: "4(1)", parent_id: 1 },
     { id: 3, para_id: "4(1)(i)", parent_id: 2 }, { id: 4, para_id: "9", parent_id: null }];
-  const out = resolveTopics(paras, [{ para_id: "*", product: "deposits", topic: null },
-    { para_id: "4", product: "deposits", topic: "interest rates" }, { para_id: "4(1)", product: "casa", topic: null },
-    { para_id: "4(1)(i)", product: "casa", topic: "penalties" }]);
-  assert.deepEqual(out.get(1), { product: "deposits", topic: "interest rates" });
-  assert.deepEqual(out.get(2), { product: "casa", topic: "interest rates" });
-  assert.deepEqual(out.get(3), { product: "casa", topic: "penalties" });
-  assert.deepEqual(out.get(4), { product: "deposits", topic: null });
+  const both = ["casa", "term deposits"];
+  const out = resolveTopics(paras, [{ para_id: "*", products: both, topic: null },
+    { para_id: "4", products: both, topic: "interest rates" }, { para_id: "4(1)", products: ["casa"], topic: null },
+    { para_id: "4(1)(i)", products: ["casa"], topic: "penalties" }]);
+  assert.deepEqual(out.get(1), { products: both, topic: "interest rates" });
+  assert.deepEqual(out.get(2), { products: ["casa"], topic: "interest rates" });
+  assert.deepEqual(out.get(3), { products: ["casa"], topic: "penalties" });
+  assert.deepEqual(out.get(4), { products: both, topic: null });
+});
+
+test("a topic's address is its name in lower case with dashes", () => {
+  assert.equal(topicSlug("Who may open an account"), "who-may-open-an-account");
+  assert.equal(topicSlug("PART II - Settlement & disputes"), "part-ii-settlement-disputes");
 });
 
 test("word diff marks removed and added words", () => {

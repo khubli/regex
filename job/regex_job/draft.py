@@ -18,9 +18,9 @@ import json
 import pathlib
 import re
 
-PROMPT_VERSION = "draft-entry-v2"
+PROMPT_VERSION = "draft-entry-v3"
 PROMPTS = pathlib.Path(__file__).resolve().parent / "prompts"
-PRODUCTS = ("deposits", "casa", "term deposits", "upi", "stock broking")
+PRODUCTS = ("casa", "term deposits", "upi", "stock broking")    # the covered products; peers since 28 Nov 2026
 DEFAULT_ROLES = ("commercial banks", "remitter banks", "beneficiary banks", "psp banks", "payee psps",
                  "acquirer banks", "issuer banks", "upi apps", "payment aggregators", "member banks",
                  "stock brokers", "trading members", "clearing members", "stock exchanges", "clearing corporations",

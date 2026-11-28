@@ -26,9 +26,9 @@ import sys
 from collections import Counter
 
 # Parents before children.
-TABLES = ("source", "document", "paragraph", "paragraph_version", "document_version", "product", "topic",
-          "change", "change_paragraph", "timeline", "applicability", "change_product", "document_link", "topic_map",
-          "change_awaiting")
+TABLES = ("source", "document", "paragraph", "paragraph_version", "document_version", "product", "sector", "suite",
+          "product_place", "topic", "change", "change_paragraph", "timeline", "applicability", "change_product",
+          "document_link", "topic_map", "topic_map_also", "change_awaiting")
 # Written by the Worker in D1 and never rebuilt: the export must not delete them.
 D1_ONLY = ("access_request",)
 SCHEMA = pathlib.Path(__file__).resolve().parents[2] / "schema"

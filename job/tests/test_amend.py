@@ -117,8 +117,9 @@ class AmendTest(unittest.TestCase):
                                    "FROM timeline t JOIN change c ON c.id = t.change_id JOIN document d ON d.id = t.depends_on WHERE c.slug = ?", SECOND),
                          [("2031-05-02", "2031-05-20", "2031-07-10", "2031-09-01", "2031-09-01", None, "CBM/DOR/2031-32/12")])
         self.assertEqual(self.rows("SELECT a.role FROM applicability a JOIN change c ON c.id = a.change_id WHERE c.slug = ?", SECOND), [("lantern banks",)])
-        self.assertEqual(self.rows("SELECT p.name, pp.name, t.name FROM change_product cp JOIN change c ON c.id = cp.change_id "
-                                   "JOIN product p ON p.id = cp.product_id JOIN product pp ON pp.id = p.parent_id JOIN topic t ON t.id = cp.topic_id "
+        self.assertEqual(self.rows("SELECT p.name, s.name, t.name FROM change_product cp JOIN change c ON c.id = cp.change_id "
+                                   "JOIN product p ON p.id = cp.product_id JOIN product_place pp ON pp.product_id = p.id "
+                                   "JOIN suite s ON s.id = pp.suite_id JOIN topic t ON t.id = cp.topic_id "
                                    "WHERE c.slug = ? ORDER BY t.name", SECOND),
                          [("term deposits", "deposits", "disclosures"), ("term deposits", "deposits", "interest rates")])
         self.assertEqual(self.rows("SELECT COUNT(*) FROM document_link WHERE kind = 'amends'")[0][0], 3)

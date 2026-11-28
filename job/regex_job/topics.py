@@ -1,4 +1,4 @@
-"""Write a baseline's topic map: which product and topic each paragraph belongs to.
+"""Write a baseline's topic map: which products and topic each paragraph belongs to.
 
     python -m regex_job.topics --db regex.sqlite --schema ../schema/0003_topic_map.sql --map deposits.toml
 
@@ -6,16 +6,18 @@ The map is a hand-written TOML file:
 
     source = "rbi"
     baseline = "CBM/DOR/2031-32/41"
-    product = "deposits"              # the whole document's product
+    products = ["casa", "term deposits"]   # the whole document's products (or product = "casa")
     topic = "general"                 # optional: the whole document's topic
 
     [[rules]]
     paragraphs = ["5", "4(3)"]        # each paragraph and everything under it
-    product = "term deposits"         # optional: defaults to the document's product
+    product = "term deposits"         # optional, or products = [...]: defaults to the document's
     topic = "interest rates"
 
 A paragraph takes the deepest rule above it, so a rule on 4 and another on 4(3)
-give 4(3)(i) the second. The document's mapping is replaced as a whole, in one
+give 4(3)(i) the second. A product must have a place in the taxonomy
+(schema/0008_taxonomy.sql); products are peers, so a paragraph that applies to
+two products names both. The document's mapping is replaced as a whole, in one
 transaction. Every paragraph a rule names must exist and be named once. Output
 holds ids and counts only.
 """
@@ -36,20 +38,33 @@ def read(path) -> dict:
         raw = tomllib.loads(pathlib.Path(path).read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as err:
         raise MapError("%s: %s" % (pathlib.Path(path).name, err))
-    for k in ("source", "baseline", "product"):
+    for k in ("source", "baseline"):
         if not raw.get(k):
             raise MapError("map needs %s" % k)
-    rules = [{"paragraph": "*", "product": raw["product"], "topic": raw.get("topic")}]
+    default = _products(raw)
+    if not default:
+        raise MapError("map needs product or products")
+    rules = [{"paragraph": "*", "products": default, "topic": raw.get("topic")}]
     for r in raw.get("rules", []):
-        if not r.get("paragraphs") or not (r.get("topic") or r.get("product")):
+        mine = _products(r)
+        if not r.get("paragraphs") or not (r.get("topic") or mine):
             raise MapError("each rule needs paragraphs and a topic or product")
-        rules += [{"paragraph": p, "product": r.get("product", raw["product"]), "topic": r.get("topic")}
-                  for p in r["paragraphs"]]
+        rules += [{"paragraph": p, "products": mine or default, "topic": r.get("topic")} for p in r["paragraphs"]]
     named = [r["paragraph"] for r in rules]
     twice = sorted({p for p in named if named.count(p) > 1})
     if twice:
         raise MapError("named twice: %s" % ", ".join(twice))
     return {"source": raw["source"], "baseline": raw["baseline"], "rules": rules}
+
+
+def _products(t: dict) -> list:
+    """A table's product or products, as a list without repeats; [] when it names neither."""
+    if "product" in t and "products" in t:
+        raise MapError("give product or products, not both")
+    ps = t.get("products") or ([t["product"]] if t.get("product") else [])
+    if not isinstance(ps, list) or not all(isinstance(p, str) and p for p in ps):
+        raise MapError("products must be a list of names")
+    return list(dict.fromkeys(ps))
 
 
 def write(db, m, *, schema_sql=None) -> dict:
@@ -70,15 +85,21 @@ def write(db, m, *, schema_sql=None) -> dict:
         if unknown:
             raise MapError("no such paragraph in %s: %s" % (m["baseline"], ", ".join(unknown)))
         con.execute("DELETE FROM topic_map WHERE document_id = ?", (doc_id,))
+        con.execute("DELETE FROM topic_map_also WHERE document_id = ?", (doc_id,))
         for r in m["rules"]:
-            product = con.execute("SELECT id FROM product WHERE name = ?", (r["product"],)).fetchone()
-            if not product:
-                raise MapError("unknown product %r" % r["product"])
+            ids = []
+            for name in r["products"]:
+                product = con.execute("SELECT p.id FROM product p JOIN product_place pp ON pp.product_id = p.id "
+                                      "WHERE p.name = ?", (name,)).fetchone()
+                if not product:
+                    raise MapError("unknown product %r (not in the taxonomy)" % name)
+                ids.append(product[0])
             topic = None
             if r["topic"]:
                 con.execute("INSERT OR IGNORE INTO topic (name) VALUES (?)", (r["topic"],))
                 topic = con.execute("SELECT id FROM topic WHERE name = ?", (r["topic"],)).fetchone()[0]
-            con.execute("INSERT INTO topic_map VALUES (?, ?, ?, ?)", (doc_id, r["paragraph"], product[0], topic))
+            con.execute("INSERT INTO topic_map VALUES (?, ?, ?, ?)", (doc_id, r["paragraph"], ids[0], topic))
+            con.executemany("INSERT INTO topic_map_also VALUES (?, ?, ?)", [(doc_id, r["paragraph"], i) for i in ids[1:]])
         con.execute("COMMIT")
         return {"baseline": m["baseline"], "document": doc_id, "rules": len(m["rules"]),
                 "topics": len({r["topic"] for r in m["rules"] if r["topic"]})}
