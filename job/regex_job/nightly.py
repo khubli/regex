@@ -1,0 +1,487 @@
+"""The nightly reader: find what RBI, NPCI and SEBI published since the last run and enter it.
+
+Run through regex_job.instance:
+
+    python -m regex_job.instance --dir ../my-regex nightly            # the nightly run
+    python -m regex_job.instance --dir ../my-regex nightly --seed     # first run: record everything listed now as seen
+    python -m regex_job.instance --dir ../my-regex nightly --no-draft # list, fetch and store; leave drafting for later
+    python -m regex_job.instance --dir ../my-regex nightly --try rbi <notification URL>
+                                    # draft one circular into raw/tries/ only, to compare with a hand entry
+
+Expects raw/regex.sqlite built first (regex_job.instance build). Settings are regex.toml's [reader].
+
+Each night:
+1. Read the listings of the sources [reader] names: the RBI notifications index, NPCI's UPI list for
+   this year, the first page of SEBI's circulars and master circulars. Items not in seen.json are new.
+   RBI and SEBI items whose title has none of the configured words are recorded as not relevant without
+   a fetch. A SEBI reissue of the baseline master circular raises an alert for a person.
+2. Fetch each new item (a few a night, a fixed delay apart), keep the original under raw/circulars/
+   for R2, read its number, date and text.
+3. Draft an entry with the configured LLM (REGEX_LLM_PROVIDER), labelled AI-drafted, into
+   entries/rbi/, entries/npci/ or entries/sebi/. A circular already entered by hand is left alone; one the
+   model calls not relevant is recorded with its reason; a restricted one is listed only.
+4. Read the RBI baseline's page. If RBI has published an updated version, check it against the
+   AI-drafted entries awaiting it; if they agree, add it to versions.toml and originals.sha256 and
+   turn those entries' awaiting paragraphs into applied ones. If not, raise an alert and change
+   nothing for that version.
+5. Write seen.json, raw/nightly-report.json and raw/nightly-new-files.txt (originals for R2).
+   Exit 1 if anything needs a person: a list that failed, a draft that failed, a version that
+   disagrees. What did work is still written, so the next run does not repeat it.
+
+Output and logs carry ids, numbers, titles and counts, never document text.
+"""
+import datetime
+import hashlib
+import json
+import os
+import pathlib
+import re
+import shutil
+import sqlite3
+import sys
+import tempfile
+import tomllib
+import traceback
+
+from . import amend, checks, draft, entry, llm, normalise, rbi_html, reader, sources
+from .instance import add_original
+
+LIMITS = {"drafts_per_night": 6, "attempts": 3, "delay_seconds": 6}
+VERSIONS_HEADER = """# The RBI baseline's own published versions since the one loaded, oldest first, each with the
+# entries (in entries/rbi/) whose paragraph changes it carries. The build applies them in this
+# order and refuses a version whose paragraph diff differs from what its entries name. The
+# nightly reader appends a version when RBI publishes one, after checking it against the entries
+# that were awaiting it. file is the path under raw/ (and the key in R2).
+"""
+
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def log(*a):
+    print(*a, file=sys.stderr, flush=True)
+
+
+class Run:
+    def __init__(self, inst, args):
+        self.inst = inst
+        self.args = args
+        self.cfg = inst.cfg.get("reader") or {}
+        self.limits = dict(LIMITS, **self.cfg.get("limits", {}))
+        self.state = json.loads(inst.seen.read_text(encoding="utf-8")) if inst.seen.exists() else {"items": {}}
+        self.items = self.state.setdefault("items", {})
+        self.fetch = sources.Fetcher(delay=self.limits["delay_seconds"], log=log,
+                                     user_agent=self.cfg.get("user_agent") or sources.USER_AGENT)
+        self.report = {"started": now(), "listed": {}, "new": [], "drafted": [], "listed_only": [], "entered_already": [],
+                       "not_relevant": [], "waiting": [], "failed": [], "version": None, "alerts": []}
+        self.new_files = []
+        self.provider = None
+        if not args.no_draft:
+            try:
+                self.provider = llm.from_env()
+                if self.provider.name == "claude_cli" and not os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
+                    raise llm.LLMError("CLAUDE_CODE_OAUTH_TOKEN is not set")
+            except llm.LLMError as e:
+                self.provider = None
+                self.report["llm"] = "not configured: %s" % e
+                log("drafting is off: %s" % e)
+        self.ctx = self.context()
+
+    # ---- context the drafting step needs
+
+    def context(self, as_of=None):
+        """The baselines' paragraph ids in force now, or on as_of (for --try on a circular already applied)."""
+        if as_of:
+            when, args = "v.valid_from <= ? AND (v.valid_to IS NULL OR v.valid_to > ?)", (as_of, as_of)
+        else:
+            when, args = "v.valid_to IS NULL", ()
+        con = sqlite3.connect(self.inst.db)
+        try:
+            baselines = {}
+            for src, number, title, doc_id in con.execute(
+                    "SELECT s.name, d.circular_number, d.title, d.id FROM document d JOIN source s ON s.id = d.source_id "
+                    "WHERE d.type = 'baseline' AND EXISTS (SELECT 1 FROM paragraph p WHERE p.document_id = d.id)"):
+                ids = [r[0] for r in con.execute(
+                    "SELECT p.para_id FROM paragraph p WHERE p.document_id = ? AND EXISTS (SELECT 1 FROM paragraph_version v "
+                    "WHERE v.paragraph_id = p.id AND " + when + ") ORDER BY p.position", (doc_id,) + args)]
+                baselines[src] = {"number": number, "title": title, "ids": ids, "document_id": doc_id}
+            topics = {r[0] for r in con.execute("SELECT name FROM topic")}
+            roles = sorted({r[0] for r in con.execute("SELECT role FROM applicability")})
+        finally:
+            con.close()
+        return {"baselines": baselines, "topics": sorted(topics), "roles": roles}
+
+    def examples(self, src):
+        names = (self.cfg.get("examples") or {}).get(src, [])
+        return [(self.inst.entries / src / name).read_text(encoding="utf-8") for name in names
+                if (self.inst.entries / src / name).exists()]
+
+    def known_numbers(self):
+        out = {}
+        for p in self.inst.entries.glob("*/*.toml"):
+            c = tomllib.loads(p.read_text(encoding="utf-8")).get("circular", {})
+            if c.get("number"):
+                out[squash(c["number"])] = self.inst.rel(p)
+        return out
+
+    # ---- 1. list
+
+    def list_all(self):
+        found = []
+        today = reader.today_in_india()
+        year = int(today[:4])
+        lists = []
+        if "rbi" in self.cfg:
+            lists.append(("rbi", lambda: sources.list_rbi(self.fetch)))
+        if "sebi" in self.cfg:
+            lists.append(("sebi", lambda: sources.list_sebi(self.fetch)))
+        if "npci" in self.cfg:
+            lists.append(("npci", lambda: sources.list_npci(self.fetch, year)))
+            if today[5:7] == "01" and int(today[8:10]) <= 7:      # the first week of January: last year's list too
+                lists.append(("npci", lambda: sources.list_npci(self.fetch, year - 1)))
+        for src, fn in lists:
+            try:
+                got = fn()
+            except (sources.SourceError, sources.FetchError) as e:
+                self.alert("%s list: %s" % (src, e))
+                continue
+            self.report["listed"][src] = self.report["listed"].get(src, 0) + len(got)
+            found += got
+        return sources.dedupe(found)
+
+    def alert(self, msg):
+        log("ALERT: " + msg)
+        self.report["alerts"].append(msg)
+
+    def record(self, item, status, **kw):
+        rec = self.items.setdefault(item.key, {"source": item.source, "title": item.title, "url": item.url,
+                                               "listed": item.listed, "first_seen": now()})
+        rec.update(status=status, updated=now(), **{k: v for k, v in kw.items() if v is not None})
+        if item.number and not rec.get("number"):
+            rec["number"] = item.number
+        return rec
+
+    # ---- the run
+
+    def run(self):
+        items = self.list_all()
+        known = self.known_numbers()
+        words = {src: [w.lower() for w in self.cfg[src]["title_words"]] for src in ("rbi", "sebi")
+                 if (self.cfg.get(src) or {}).get("title_words")}
+        reissue = (self.cfg.get("sebi") or {}).get("baseline_title", "").lower()
+        loaded = (self.cfg.get("sebi") or {}).get("baseline_listed", "")
+        todo = []
+        for it in items:
+            rec = self.items.get(it.key)
+            if rec is None:
+                self.report["new"].append(it.key)
+                if it.number and squash(it.number) in known:
+                    self.record(it, "entered", entry=known[squash(it.number)])
+                    self.report["entered_already"].append(it.key)
+                elif self.args.seed:
+                    self.record(it, "before reader")
+                elif it.source == "sebi" and reissue and it.extra.get("kind") == "master-circulars" \
+                        and it.title.lower().startswith(reissue) and (it.listed or "") <= loaded:
+                    self.record(it, "baseline", note="the loaded baseline")
+                elif it.source == "sebi" and reissue and it.extra.get("kind") == "master-circulars" \
+                        and it.title.lower().startswith(reissue):
+                    self.record(it, "baseline reissued", note="load it as the next baseline, with its map, by hand")
+                    self.alert("SEBI has issued a new %s (%s, %s): it supersedes the loaded baseline; load it as the "
+                               "next baseline by hand" % (self.cfg["sebi"]["baseline_title"], it.url, it.listed))
+                elif it.source in words and not any(w in it.title.lower() for w in words[it.source]):
+                    self.record(it, "not relevant", reason="title has none of the configured words")
+                    self.report["not_relevant"].append(it.key)
+                else:
+                    self.record(it, "waiting", attempts=0)
+                    todo.append(it)
+            elif rec["status"] == "waiting" and rec.get("attempts", 0) < self.limits["attempts"]:
+                todo.append(it)
+        for it in todo[:self.limits["drafts_per_night"]]:
+            self.one(it, known)
+        for it in todo[self.limits["drafts_per_night"]:]:
+            self.report["waiting"].append(it.key)
+        if not self.args.seed:
+            self.watch_rbi_version()
+        else:
+            self.report["seeded"] = sum(1 for r in self.items.values() if r["status"] == "before reader")
+
+    def one(self, it, known):
+        rec = self.items[it.key]
+        try:
+            got = self.read(it)
+        except (sources.FetchError, ValueError) as e:
+            rec["attempts"] = rec.get("attempts", 0) + 1
+            rec["note"] = str(e)[:300]
+            self.report["failed"].append({"key": it.key, "error": str(e)[:300]})
+            self.alert("%s: could not read: %s" % (it.key, e))
+            return
+        if got["number"] and squash(got["number"]) in known:
+            self.record(it, "entered", number=got["number"], entry=known[squash(got["number"])])
+            self.report["entered_already"].append(it.key)
+            return
+        if it.doc_url is None:
+            self.listed_only(it, got)
+            return
+        if self.provider is None:
+            rec["note"] = "waiting for an LLM to be configured"
+            self.report["waiting"].append(it.key)
+            return
+        item = {"source": it.source, "key": it.key, "title": it.title, "url": it.url, "listed": it.listed or got["issued"],
+                "number": it.number or got["number"]}
+        ctx = dict(self.ctx, examples=self.examples(it.source))
+        try:
+            out = draft.draft(self.provider, item, got["text"], ctx, files=got["files"])
+        except (llm.LLMError, draft.DraftError) as e:
+            rec["attempts"] = rec.get("attempts", 0) + 1
+            rec["note"] = "draft failed: %s" % str(e)[:300]
+            self.report["failed"].append({"key": it.key, "error": rec["note"]})
+            self.alert("%s: %s" % (it.key, rec["note"]))
+            return
+        if out["decision"] == "not relevant":
+            self.record(it, "not relevant", reason=out["reason"][:300], number=item["number"])
+            self.report["not_relevant"].append(it.key)
+            return
+        path = self.write_entry(it, out)
+        status = "drafted" if out["decision"] == "drafted" else "listed only"
+        self.record(it, status, number=out["entry"]["circular"]["number"], entry=self.inst.rel(path),
+                    flags=out["flags"] or None, model="%s/%s" % (self.provider.name, self.provider.model))
+        self.report["drafted" if status == "drafted" else "listed_only"].append(
+            {"key": it.key, "number": out["entry"]["circular"]["number"], "entry": self.inst.rel(path),
+             "title": out["entry"].get("title"), "flags": out["flags"]})
+        known[squash(out["entry"]["circular"]["number"])] = self.inst.rel(path)
+
+    def read(self, it):
+        """Fetch the original once, keep it for R2, and read its number, date and text."""
+        if it.doc_url is None:
+            return {"number": it.number, "issued": it.listed, "text": "", "files": []}
+        if it.source == "rbi":
+            body = self.fetch.get(it.doc_url, accept="text/html")
+            name = "rbi-%s.html" % it.key.split(":", 1)[1]
+            path = self.keep("circulars/rbi/" + name, body)
+            n = reader.rbi_notification(body)
+            return {"number": n["number"], "issued": n["issued"], "text": n["text"], "files": []}
+        if it.source == "sebi":
+            page = self.fetch.get(it.doc_url, accept="text/html")
+            pdf_url = sources.sebi_pdf_url(page)
+            body = self.fetch.get(pdf_url, accept="application/pdf")
+            if not body.startswith(b"%PDF"):
+                raise ValueError("SEBI file is not a PDF")
+            path = self.keep("circulars/sebi/%s-%s" % (it.key.split(":", 1)[1], pathlib.PurePosixPath(pdf_url).name), body)
+            text = reader.pdf_text(path)
+            n = reader.sebi_circular(text)
+            return {"number": n["number"], "issued": n["issued"] or it.listed, "text": text, "files": [] if text else [path]}
+        body = self.fetch.get(it.doc_url, timeout=60, accept="application/pdf", retry_once_after=65)
+        if not body.startswith(b"%PDF"):
+            raise ValueError("NPCI file is not a PDF")
+        name = pathlib.PurePosixPath(it.doc_url).name
+        path = self.keep("circulars/npci/" + name, body)
+        return {"number": it.number, "issued": None, "text": reader.pdf_text(path), "files": [path]}
+
+    def keep(self, key, body):
+        path = self.inst.raw / key
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(body)
+        self.new_files.append(key)
+        self.items_last_original = {"r2_key": key, "sha256": hashlib.sha256(body).hexdigest()}
+        return path
+
+    def listed_only(self, it, got):
+        number = it.number or got["number"]
+        if not number:
+            self.record(it, "listed only", note="no document and no circular number; not entered")
+            return
+        e = {"slug": draft.slug_for(it.source, number, it.key),
+             "circular": {"source": it.source, "number": number, "title": it.title, "issued": got["issued"],
+                          "url": it.url, "type": "standalone", "access": "restricted"}}
+        path = self.write_entry(it, {"entry": e, "flags": [], "decision": "listed only"})
+        self.record(it, "listed only", entry=self.inst.rel(path))
+        self.report["listed_only"].append({"key": it.key, "number": number, "entry": self.inst.rel(path)})
+
+    def write_entry(self, it, out):
+        e = out["entry"]
+        name = re.sub(r"^(rbi|npci|sebi)-", "", e["slug"]) + ".toml"
+        path = self.inst.entries / it.source / name
+        path.parent.mkdir(parents=True, exist_ok=True)     # entries/sebi/ starts empty
+        if path.exists():
+            raise draft.DraftError("%s exists already; not overwritten" % self.inst.rel(path))
+        header = ["AI-drafted by the nightly reader on %s from %s." % (reader.today_in_india(), it.url),
+                  "Regex's own words; check against the original. Edit freely: set review_state = \"corrected\" when you do."]
+        header += ["Flag: %s" % f for f in out["flags"]]
+        if getattr(self, "items_last_original", None):
+            header.append("Original kept in R2 as %s (sha256 %s)." % (self.items_last_original["r2_key"],
+                                                                   self.items_last_original["sha256"][:16]))
+            self.items_last_original = None
+        text = draft.to_toml(e, header=header)
+        entry.check(tomllib.loads(text))               # what is written must read back
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    # ---- 4. RBI's updated version of the baseline
+
+    def watch_rbi_version(self):
+        base = self.ctx["baselines"].get("rbi")
+        page = (self.cfg.get("rbi") or {}).get("baseline_page")
+        if not base or not page:
+            return
+        try:
+            body = self.fetch.get(page, accept="text/html")
+            doc = rbi_html.parse(body)
+            checks.run(doc)
+        except (sources.FetchError, checks.CheckError, ValueError) as e:
+            self.alert("RBI baseline page: %s" % e)
+            return
+        h = normalise.document_hash(doc.units)
+        con = sqlite3.connect(self.inst.db)
+        try:
+            seen = {r[0] for r in con.execute("SELECT content_hash FROM document_version WHERE document_id = ?", (base["document_id"],))}
+            seen |= {r[0] for r in con.execute("SELECT content_hash FROM document WHERE id = ?", (base["document_id"],))}
+        finally:
+            con.close()
+        if h in seen:
+            self.report["version"] = {"label": doc.version_label, "result": "unchanged"}
+            return
+        date = amend.load_date(doc.version_label or "")
+        if not date:
+            self.alert("RBI baseline page: a new version, but its label %r has no date" % doc.version_label)
+            return
+        chain = self.inst.version_chain()
+        in_chain = {n for v in chain for n in v["entries"]}
+        waiting = []
+        for p in sorted((self.inst.entries / "rbi").glob("*.toml")):
+            if p.name in in_chain:
+                continue
+            e = entry.read(p)
+            if e["awaiting"] and min(a["effective"] for a in e["awaiting"]) <= date:
+                waiting.append((p, e))
+        promoted = [dict(e, baseline=base["number"], paragraphs=e["awaiting"], awaiting=[]) for _, e in waiting]
+        with tempfile.TemporaryDirectory() as tmp:
+            trial = pathlib.Path(tmp) / "trial.sqlite"
+            shutil.copyfile(self.inst.db, trial)
+            try:
+                if not promoted:
+                    raise amend.AmendError("RBI published a version and no entry is awaiting one")
+                out = amend.run(trial, promoted, doc, dry_run=True)
+            except (amend.AmendError, ValueError) as e:
+                self.report["version"] = {"label": doc.version_label, "result": "disagrees", "problems": str(e)[:1500]}
+                self.alert("RBI published an updated version (%s) that does not match the entries awaiting it: %s"
+                           % (doc.version_label, str(e)[:600]))
+                return
+        key = "rbi/md-%s.html" % date
+        path = self.inst.raw / key
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(body)
+        self.new_files.append(key)
+        add_original(self.inst, key, body)
+        names = [p.name for p, _ in waiting]
+        if not self.inst.versions.exists():
+            self.inst.versions.write_text(VERSIONS_HEADER, encoding="utf-8")
+        with self.inst.versions.open("a", encoding="utf-8") as f:
+            f.write('\n[[version]]\nfile = "%s"\nlabel = "%s"\nurl = "%s"\nentries = [%s]\n'
+                    % (key, doc.version_label, page, ", ".join('"%s"' % n for n in names)))
+        for p, _ in waiting:
+            text = p.read_text(encoding="utf-8").replace("[[awaiting]]", "[[paragraphs]]")
+            p.write_text(text, encoding="utf-8")
+        self.report["version"] = {"label": doc.version_label, "result": "applied", "entries": names,
+                                  "paragraphs": out.get("paragraphs"), "warnings": out.get("warnings")}
+
+    # ---- 5. write
+
+    def finish(self):
+        self.state.pop("last_run", None)       # the run's own time is in the report, so a quiet night commits nothing
+        self.inst.seen.write_text(json.dumps(self.state, indent=1, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
+        self.report["finished"] = now()
+        self.report["requests"] = self.fetch.requests
+        self.inst.raw.mkdir(exist_ok=True)
+        (self.inst.raw / "nightly-report.json").write_text(json.dumps(self.report, indent=1, ensure_ascii=False), encoding="utf-8")
+        (self.inst.raw / "nightly-new-files.txt").write_text("".join(k + "\n" for k in self.new_files), encoding="utf-8")
+        summary = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary:
+            with open(summary, "a", encoding="utf-8") as f:
+                f.write(markdown(self.report))
+        print(json.dumps({k: (len(v) if isinstance(v, list) else v) for k, v in self.report.items()}, indent=1))
+        return 1 if self.report["alerts"] else 0
+
+
+def squash(s):
+    return re.sub(r"[^a-z0-9]", "", (s or "").lower())
+
+
+def markdown(r):
+    out = ["## Nightly reader", "", "Listed: %s. New: %d. Requests: %d." % (
+        ", ".join("%s %d" % kv for kv in r["listed"].items()) or "nothing", len(r["new"]), r.get("requests", 0))]
+    if r.get("llm"):
+        out.append("Drafting: %s." % r["llm"])
+    for d in r["drafted"]:
+        out.append("- Drafted %s: %s (`%s`)%s" % (d["number"], d["title"], d["entry"],
+                                                  "; flags: " + "; ".join(d["flags"]) if d["flags"] else ""))
+    for d in r["listed_only"]:
+        out.append("- Listed only (restricted) %s (`%s`)" % (d["number"], d["entry"]))
+    for k in ("entered_already", "not_relevant", "waiting"):
+        if r[k]:
+            out.append("- %s: %s" % (k.replace("_", " ").capitalize(), ", ".join(r[k])))
+    if r.get("version"):
+        out.append("- RBI baseline page: %s (%s)" % (r["version"]["result"], r["version"].get("label")))
+    for a in r["alerts"]:
+        out.append("- **Alert:** %s" % a)
+    return "\n".join(out) + "\n\n"
+
+
+def try_one(inst, args):
+    """Draft one circular into raw/tries/, touching nothing else: to compare with a hand entry."""
+    run = Run(inst, args)
+    src, url = args.try_
+    if run.provider is None:
+        sys.exit("FAILED: no LLM configured: %s" % run.report.get("llm"))
+    if src == "rbi":
+        key = "rbi:%s" % re.search(r"Id=(\d+)", url).group(1)
+        it = sources.Item(source="rbi", key=key, title="", url=url, doc_url=url)
+    elif src == "sebi":
+        key = "sebi:%s" % re.search(r"_(\d+)\.html", url).group(1)
+        it = sources.Item(source="sebi", key=key, title="", url=url, doc_url=url)
+    else:
+        it = sources.Item(source="npci", key="npci:try", title=pathlib.PurePosixPath(url).name, url=url, doc_url=url)
+    got = run.read(it)
+    item = {"source": src, "key": it.key, "title": it.title, "url": url, "listed": got["issued"], "number": got["number"]}
+    # The baseline as it stood when the circular was issued, since the hand entry may already be applied;
+    # no examples, since the hand entry is what the draft is compared with.
+    ctx = dict(run.context(as_of=got["issued"]) if got.get("issued") else run.ctx, examples=[])
+    base = ctx["baselines"].get(src, {})
+    log("try: baseline %s as on %s, %d paragraphs in force" % (base.get("number"), got.get("issued"), len(base.get("ids") or [])))
+    dest = inst.raw / "tries"
+    dest.mkdir(parents=True, exist_ok=True)
+    # draft.draft, in steps, so the model's answer is kept even when the code check refuses it
+    files = got["files"]
+    prompt = draft.build_prompt(item, got["text"], ctx, file_names=[pathlib.Path(f).name for f in files])
+    answer = run.provider.complete(prompt, draft.SCHEMA, files=files)
+    (dest / "answer.json").write_text(json.dumps(answer, indent=1, ensure_ascii=False), encoding="utf-8")
+    try:
+        out = draft.check(answer, item, ctx)
+    except draft.DraftError as e:
+        e2 = answer.get("entry") or {}           # ids and dates only: logs carry no document text
+        print(json.dumps({"relevance": answer.get("relevance"), "timeline": e2.get("timeline"),
+                          "paragraphs": [(p["id"], p["operation"]) for p in e2.get("paragraphs") or []]}, indent=1))
+        sys.exit("FAILED: the code check refused the draft: %s" % e)
+    if out["entry"] is not None:
+        out["entry"].update(provider=run.provider.name, model=run.provider.model, prompt_version=draft.PROMPT_VERSION)
+    name = (out["entry"] or {}).get("slug") or "not-relevant"
+    if out["entry"]:
+        (dest / (name + ".toml")).write_text(draft.to_toml(out["entry"], header=["try"] + ["Flag: %s" % f for f in out["flags"]]),
+                                             encoding="utf-8")
+    (dest / (name + ".json")).write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8")
+    print(json.dumps({"decision": out["decision"], "slug": name, "flags": out["flags"]}, indent=1))
+
+
+def main(inst, args):
+    """Called by regex_job.instance with the parsed arguments (seed, no_draft, try_)."""
+    if not inst.db.exists():
+        sys.exit("FAILED: raw/regex.sqlite not found; run the build first")
+    if args.try_:
+        return try_one(inst, args)
+    run = Run(inst, args)
+    try:
+        run.run()
+    except Exception as e:                 # write what was done, then fail loudly
+        run.alert("the run stopped: %s: %s" % (type(e).__name__, e))
+        traceback.print_exc()
+    return run.finish()
