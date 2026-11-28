@@ -86,3 +86,99 @@ class DemoTest(unittest.TestCase):
         con.execute("CREATE TABLE surprise (x)")
         with self.assertRaisesRegex(ValueError, "surprise"):
             list(export.statements(con))
+
+
+class ChangedRowsTest(unittest.TestCase):
+    """A deploy writes only the rows that differ from what D1 holds (export --current)."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.db = demo.make(pathlib.Path(self.dir.name) / "regex.sqlite")
+        self.con = sqlite3.connect(self.db)
+
+    def tearDown(self):
+        self.con.close()
+        self.dir.cleanup()
+
+    def dump(self, con):
+        """What `wrangler d1 export --no-schema` gives: INSERTs only."""
+        return "PRAGMA defer_foreign_keys=TRUE;\n" + "\n".join(s for s in export.statements(con) if s.startswith("INSERT"))
+
+    def d1(self, text):
+        """A D1 stand-in holding the rows in `text`, checking foreign keys as D1 does."""
+        d1 = sqlite3.connect(":memory:")
+        d1.executescript(export.schema_sql())
+        d1.executescript("".join("DELETE FROM %s;" % t for t in export.TABLES))
+        d1.executescript(text)
+        d1.execute("PRAGMA foreign_keys = ON")
+        return d1
+
+    def same(self, a, b):
+        for t in export.TABLES:
+            self.assertEqual(a.execute("SELECT * FROM %s ORDER BY 1, 2" % t).fetchall(),
+                             b.execute("SELECT * FROM %s ORDER BY 1, 2" % t).fetchall(), t)
+
+    def test_nothing_changed_writes_nothing(self):
+        lines, counts = export.changes(self.con, export.read_dump(self.dump(self.con)))
+        self.assertEqual((lines, counts), ([], {}))
+
+    def test_an_empty_d1_gets_every_row(self):
+        d1 = self.d1("")
+        lines, counts = export.changes(self.con, export.read_dump(""))
+        d1.executescript("\n".join(lines))
+        self.same(d1, self.con)
+        self.assertEqual(counts["paragraph"]["deleted"], 0)
+
+    def test_only_what_differs_is_rewritten_and_the_result_matches_the_build(self):
+        before = self.dump(self.con)
+        d1 = self.d1(before)
+        d1.execute("INSERT INTO access_request (created_at, name, email, organisation, reason) VALUES ('t', 'n', 'e@x.test', 'o', 'r')")
+        d1.commit()
+        # The build moves on: one paragraph's text changes, two changes swap slugs (a unique column
+        # moving between rows), a change is dropped with its rows, and a topic map row is added.
+        c = self.con
+        c.execute("PRAGMA foreign_keys = OFF")
+        c.execute("UPDATE paragraph_version SET text = text || ' (amended)' WHERE id = (SELECT min(id) FROM paragraph_version)")
+        a, b = [r[0] for r in c.execute("SELECT id FROM change ORDER BY id LIMIT 2")]
+        sa, sb = (c.execute("SELECT slug FROM change WHERE id = ?", (i,)).fetchone()[0] for i in (a, b))
+        c.execute("UPDATE change SET slug = 'swap-tmp' WHERE id = ?", (a,))
+        c.execute("UPDATE change SET slug = ? WHERE id = ?", (sa, b))
+        c.execute("UPDATE change SET slug = ? WHERE id = ?", (sb, a))
+        last = c.execute("SELECT max(id) FROM change").fetchone()[0]
+        for t in ("change_paragraph", "timeline", "applicability", "change_product", "change_awaiting"):
+            c.execute("DELETE FROM %s WHERE change_id = ?" % t, (last,))
+        c.execute("UPDATE timeline SET expires_moved_by = NULL WHERE expires_moved_by = ?", (last,))
+        c.execute("DELETE FROM change WHERE id = ?", (last,))
+        doc, para = c.execute("SELECT document_id, para_id FROM paragraph WHERE (document_id, para_id) NOT IN "
+                              "(SELECT document_id, para_id FROM topic_map) LIMIT 1").fetchone()
+        c.execute("INSERT INTO topic_map (document_id, para_id, product_id, topic_id) VALUES (?, ?, (SELECT min(id) FROM product), NULL)", (doc, para))
+        c.commit()
+
+        lines, counts = export.changes(c, export.read_dump(before))
+        self.assertLess(len(lines), 40, "a handful of rows, not the whole database")
+        self.assertEqual(counts["change"], {"deleted": 3, "inserted": 2})
+        self.assertEqual(counts["topic_map"], {"deleted": 0, "inserted": 1})
+        self.assertNotIn("paragraph", counts)
+        d1.executescript("BEGIN;\n" + "\n".join(lines) + "\nCOMMIT;")
+        self.assertEqual(d1.execute("PRAGMA foreign_key_check").fetchall(), [])
+        self.same(d1, c)
+        self.assertEqual(d1.execute("SELECT count(*) FROM access_request").fetchone()[0], 1, "requests are never touched")
+        again, _ = export.changes(c, export.read_dump(self.dump(d1)))
+        self.assertEqual(again, [], "a second deploy writes nothing")
+
+    def test_rows_without_a_key_keep_their_copies(self):
+        before = self.dump(self.con)
+        self.con.execute("INSERT INTO change_product SELECT * FROM change_product LIMIT 1")
+        self.con.commit()
+        d1 = self.d1(before)
+        lines, counts = export.changes(self.con, export.read_dump(before))
+        self.assertEqual(counts, {"change_product": {"deleted": 1, "inserted": 2}})
+        d1.executescript("\n".join(lines))
+        self.same(d1, self.con)
+
+    def test_main_writes_an_empty_file_when_nothing_changed(self):
+        now = pathlib.Path(self.dir.name) / "now.sql"
+        now.write_text(self.dump(self.con))
+        out = pathlib.Path(self.dir.name) / "d1.sql"
+        self.assertEqual(export.main(["--db", str(self.db), "--current", str(now), "--out", str(out)]), 0)
+        self.assertEqual(out.read_text(), "")
