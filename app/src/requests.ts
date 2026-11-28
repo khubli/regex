@@ -97,10 +97,13 @@ const sent = (url: URL) => new Response(null, { status: 303, headers: { location
 const empty = (): Form => ({ name: "", email: "", organisation: "", role: "", reason: "" });
 
 // A form posted from another site is refused. Browsers send Origin on every POST.
+// Sec-Fetch-Site is the reliable signal: under this site's no-referrer policy a browser sends
+// "Origin: null" even for its own form, so Origin alone would refuse every real post.
 function sameOrigin(request: Request, url: URL): boolean {
+  const site = request.headers.get("sec-fetch-site");
+  if (site) return site === "same-origin";
   const origin = request.headers.get("origin");
-  if (origin) return origin === url.origin;
-  return request.headers.get("sec-fetch-site") !== "cross-site";
+  return !origin || origin === url.origin;
 }
 
 /** Opens an issue in the owner's repo, which GitHub emails to them. What the visitor wrote goes in a fenced block, so it cannot mention anyone. */
