@@ -228,4 +228,4 @@ runs:
         # The request page is the one path meant to be public, once a Bypass application in Access covers it.
         code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "https://$domain/request-access" || true)
         echo "request page: HTTP $code"
-        case "$code" in 200) ;; 302|403) echo "::notice::/request-access needs a sign-in: add the Bypass application to let visitors ask for access (docs/setup.md)";; *) echo "::error::$domain/request-access answered $code"; exit 1;; esac
+        case "$code" in 200) ;; 302|401|403) echo "::notice::/request-access needs a sign-in: add the Bypass application to let visitors ask for access (docs/setup.md)";; *) echo "::error::$domain/request-access answered $code"; exit 1;; esac
