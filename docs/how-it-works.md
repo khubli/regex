@@ -74,7 +74,7 @@ The run then rebuilds the database to check everything still loads, commits `see
 
 ## 5. Build and deploy
 
-The deploy fetches nothing from a regulator. It takes the originals from R2 (each checked against `originals.sha256`), loads the baselines, applies RBI's published versions in order with their entries, enters every other entry, writes the topic maps and exports the whole database as one SQL file. It applies the schema to D1 as migrations, replaces D1's data, deploys the Worker, then requests the site and `/mcp` without signing in and fails unless both are refused.
+The deploy fetches nothing from a regulator. It takes the originals from R2 (each checked against `originals.sha256`), loads the baselines, applies RBI's published versions in order with their entries, enters every other entry, writes the topic maps and exports the whole database as one SQL file. It applies the schema to D1 as migrations, compares D1's data with the build and writes only the rows that differ, deploys the Worker, then requests the site and `/mcp` without signing in and fails unless both are refused.
 
 ## 6. Read it
 

@@ -15,7 +15,7 @@ Everything about your instance lives in your private repository. This page lists
 | `raw/` | every run | Downloaded originals, the database and run reports. Ignored by git, never committed |
 | `.github/workflows/` | you (from the starter) | `setup`, `nightly`, `deploy`, `check` |
 
-Files in `raw/` after a run: `regex.sqlite` (the database), `d1.sql` (the SQL that replaces D1's data), `wrangler.toml` (the Worker's config, written from `[site]`), `nightly-report.json` and `nightly-new-files.txt` (what the reader did and kept), `tries/` (drafts from `--try`).
+Files in `raw/` after a run: `regex.sqlite` (the database), `d1.sql` (the SQL that brings D1's data in line with the build: after a deploy, only the rows that differed), `d1-now.sql` (what D1 held before the deploy wrote), `wrangler.toml` (the Worker's config, written from `[site]`), `nightly-report.json` and `nightly-new-files.txt` (what the reader did and kept), `tries/` (drafts from `--try`).
 
 ## regex.toml
 

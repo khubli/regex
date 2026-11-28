@@ -191,7 +191,15 @@ runs:
       run: |
         db=$(python3 -c "import tomllib,sys; print(tomllib.load(open(sys.argv[1],'rb')).get('site',{}).get('d1_database_name','regex'))" "$INSTANCE/regex.toml")
         "$WRANGLER" d1 migrations apply "$db" --remote --config "$INSTANCE/raw/wrangler.toml"
-        "$WRANGLER" d1 execute "$db" --remote --config "$INSTANCE/raw/wrangler.toml" --file "$INSTANCE/raw/d1.sql" --yes > /dev/null
+        # Write only the rows that differ from what D1 holds: every row written counts against D1's daily limit.
+        tables=$(python3 -c "from regex_job import export; print(' '.join('--table ' + t for t in export.TABLES))")
+        "$WRANGLER" d1 export "$db" --remote --config "$INSTANCE/raw/wrangler.toml" --no-schema $tables --output "$INSTANCE/raw/d1-now.sql" > /dev/null
+        python3 -m regex_job.export --db "$INSTANCE/raw/regex.sqlite" --current "$INSTANCE/raw/d1-now.sql" --out "$INSTANCE/raw/d1.sql"
+        if [ -s "$INSTANCE/raw/d1.sql" ]; then
+          "$WRANGLER" d1 execute "$db" --remote --config "$INSTANCE/raw/wrangler.toml" --file "$INSTANCE/raw/d1.sql" --yes > /dev/null
+        else
+          echo "D1 already holds this build's data: nothing written"
+        fi
     - name: Deploy the Worker
       if: inputs.command == 'deploy'
       shell: bash
