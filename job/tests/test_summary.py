@@ -124,6 +124,14 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual(back["topics"][0]["against"], t["against"])
         self.assertEqual(back["topics"][0]["written"], TODAY)
 
+    def test_a_line_too_long_costs_only_that_line(self):
+        doc = {"id": summary.baseline(self.con, "rbi")[0], "source": "rbi", "number": "n", "title": "t"}
+        fake = llm.Fake([{"lines": [{"text": "Kept.", "cites": ["4(1)(ii)"]},
+                                    {"text": "x" * (summary.MAX_CHARS + 1), "cites": ["4(1)(ii)"]}]}])
+        t, flags = summary.draft(fake, self.con, doc, "term deposits", "penalties", TODAY)
+        self.assertEqual([l["text"] for l in t["lines"]], ["Kept."])
+        self.assertIn("longer than", flags[0])
+
     def test_a_draft_with_no_good_line_fails(self):
         doc = {"id": summary.baseline(self.con, "rbi")[0], "source": "rbi", "number": "n", "title": "t"}
         fake = llm.Fake([{"lines": [{"text": "Made up.", "cites": ["5(1)"]}]}])

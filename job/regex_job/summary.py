@@ -55,7 +55,7 @@ SCHEMA = {
     "type": "object", "required": ["lines"], "additionalProperties": False,
     "properties": {"lines": {"type": "array", "minItems": 1, "maxItems": MAX_LINES, "items": {
         "type": "object", "required": ["text", "cites"], "additionalProperties": False,
-        "properties": {"text": {"type": "string", "minLength": 1, "maxLength": MAX_CHARS},
+        "properties": {"text": {"type": "string", "minLength": 1},        # length: checked per line in check()
                        "cites": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}}}}},
 }
 
@@ -275,6 +275,9 @@ def check(answer: dict, paras: list) -> tuple:
             continue
         if not text or not cites:
             flags.append("line %d is empty; dropped" % n)
+            continue
+        if len(text) > MAX_CHARS:            # one long line costs that line, not the whole topic
+            flags.append("line %d is longer than %d characters; dropped" % (n, MAX_CHARS))
             continue
         lines.append({"text": text, "cites": cites})
     if not lines:

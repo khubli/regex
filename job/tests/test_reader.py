@@ -214,6 +214,17 @@ class LLMTest(unittest.TestCase):
         with self.assertRaises(llm.LLMError):
             p.complete("x", draft.SCHEMA)
 
+    def test_a_schema_failure_names_the_place_not_the_text(self):
+        # The error reaches the logs, so it never quotes the answer (which may echo the regulator's words).
+        schema = {"type": "object", "properties": {"lines": {"type": "array", "items": {"type": "string", "maxLength": 5}}}}
+        p = llm.Fake([{"lines": ["ok", "a secret sentence"]}] * 2)
+        with self.assertRaises(llm.LLMError) as e:
+            p.complete("x", schema)
+        self.assertIn("lines[1]", str(e.exception))
+        self.assertIn("maxLength", str(e.exception))
+        self.assertNotIn("secret", str(e.exception))
+        self.assertNotIn("secret", p.calls[1][0].split("not valid")[1])
+
     def test_provider_is_a_setting(self):
         self.assertIsInstance(llm.from_env({"REGEX_LLM_PROVIDER": "anthropic"}), llm.Anthropic)
         self.assertEqual(llm.from_env({}).name, "claude_cli")

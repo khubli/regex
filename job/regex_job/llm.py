@@ -57,6 +57,12 @@ def _instructions(schema) -> str:
             + json.dumps(schema, indent=1))
 
 
+def _schema_error(err) -> str:
+    """Where the answer broke the schema and which rule, never the answer's own text: it reaches the logs."""
+    where = "".join("[%d]" % p if isinstance(p, int) else ".%s" % p for p in err.absolute_path) or "the answer"
+    return "%s breaks the schema's %s rule (%s)" % (where.lstrip("."), err.validator, json.dumps(err.validator_value)[:80])
+
+
 class Provider:
     name = "base"
 
@@ -78,8 +84,10 @@ class Provider:
                 data = extract_json(reply)
                 jsonschema.validate(data, schema)
                 return data
-            except (LLMError, jsonschema.ValidationError) as err:
-                last = getattr(err, "message", str(err))[:300]
+            except jsonschema.ValidationError as err:
+                last = _schema_error(err)
+            except LLMError as err:
+                last = str(err)[:300]
         raise LLMError("reply failed the schema twice: %s" % last)
 
 
