@@ -36,7 +36,7 @@ Regex turns regulatory circulars into change entries a developer can act on. The
 
 | Sector | Suites (products in brackets where they differ) |
 | --- | --- |
-| Banking | CASA (savings, current), Deposits (term deposits), Loans, Cards, Payments (UPI, NEFT, RTGS, IMPS, NACH, BBPS), Trade finance, FX, Third-party products |
+| Banking | CASA (savings, current), Deposits (term deposits), Loans, Cards, Payments (UPI, NEFT, RTGS, IMPS, NACH, BBPS, Money transfer, E-mandates), Trade finance, FX, Third-party products |
 | Broking | Stock broking, Depository participants, Commodity broking |
 | Wealth and asset management | Mutual funds, Portfolio management, Investment advisers, Alternative investment funds, Distribution; insurance and NPS later |
 | Across all sectors | KYC and AML, Cyber and IT, Outsourcing, Customer service and grievances, Regulatory reporting |
@@ -50,7 +50,7 @@ A suite that holds one product shows on the Products screen as a single card und
 1. KYC and AML: RBI's (Commercial Banks - Know Your Customer) Directions, 2025, the same family of Directions as the deposits baseline; it applies to every bank product and RBI amended it again in November 2026.
 2. Loans: RBI's (Commercial Banks - Credit Facilities) Directions, 2025 and (Commercial Banks - Interest Rates on Advances) Directions, 2025; one product page draws on both.
 3. Cards: RBI's (Commercial Banks - Credit Cards and Debit Cards: Issuance and Conduct) Directions, 2025.
-4. Payments beyond UPI: RBI's Domestic Money Transfer Directions, 2026 (NEFT, RTGS and IMPS, to confirm), the Bharat Bill Payment System Directions, 2024 (BBPS) and the Digital Payments - E-mandate Framework, 2026 (NACH and mandates); the Authentication mechanisms for digital payment transactions Directions, 2025 apply across payments and cards. These come from RBI's payments department, laid out differently from the 2025 Commercial Banks Directions, so the parser may need work first.
+4. Payments beyond UPI: RBI's Domestic Money Transfer Directions, 2026 (its own product, Money transfer: cash pay-out and pay-in), the Bharat Bill Payment System Directions, 2024 (BBPS) and the Digital Payments - E-mandate Framework, 2026 (its own product, E-mandates: recurring payments on cards, prepaid instruments and UPI); the Authentication mechanisms for digital payment transactions Directions, 2025 show on Cards and UPI. Both new products are placed in the Payments suite by `schema/0010_payments_products.sql` (29 Nov 2026). These come from RBI's payments department in a second page layout, which the RBI parser reads since 29 Nov (spike 7).
 5. Mutual funds: SEBI's Master Circular for Mutual Funds (reissued March 2026).
 6. Depository participants: SEBI's Master Circular for Depositories.
 
