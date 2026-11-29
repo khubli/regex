@@ -2,6 +2,8 @@
 
     python -m regex_job.instance build             # rebuild raw/regex.sqlite and raw/d1.sql from raw/ (fetches nothing)
     python -m regex_job.instance fetch-baselines   # fetch the baselines regex.toml names into raw/ (once, at the start)
+    python -m regex_job.instance fetch-originals [--no-record] [--list FILE]
+                                                   # fetch a baseline or version added since: named, not yet in originals.sha256
     python -m regex_job.instance nightly [--seed | --no-draft | --try SOURCE URL | --summaries]
     python -m regex_job.instance originals get|put|put-new FILE   # raw/ <-> the private R2 bucket
     python -m regex_job.instance site-config       # check [site] and write raw/wrangler.toml for the deploy
@@ -12,7 +14,7 @@ Every command takes --dir (the instance; defaults to the current folder). The in
     entries/rbi|npci|sebi/*.toml   change entries, hand-written or AI-drafted (format: regex_job.entry)
     topics/*.toml       topic maps, one per baseline (format: regex_job.topics)
     summaries/*.toml    Regex's rule summary of each product, by topic (format: regex_job.summary)
-    versions.toml       the RBI baseline's published versions, oldest first, with the entries each carries
+    versions.toml       the RBI baselines' published versions, oldest first, with the entries each carries
     seen.json           every circular the nightly reader has listed, and what it did with it
     originals.sha256    the originals the build needs, with their hashes (paths under raw/)
     raw/                downloaded originals and the built database; never committed
@@ -36,6 +38,10 @@ import urllib.request
 ENGINE = pathlib.Path(__file__).resolve().parents[2]
 SCHEMA = ENGINE / "schema"
 SOURCES = ("rbi", "npci", "sebi")
+# valid_from: the date its paragraphs are in force from; scope: a line for the drafting prompt on what else
+# is in scope; page (RBI): where RBI publishes its updated versions; reissue_title and listed (SEBI): the
+# title a reissue of it is listed under, and its own listing date.
+BASELINE_KEYS = {"source", "file", "url", "valid_from", "scope", "page", "reissue_title", "listed"}
 BASELINE_KINDS = {"rbi": (b"<html", "text/html"), "npci": (b"%PDF-", "application/pdf"), "sebi": (b"%PDF-", "application/pdf")}
 
 
@@ -70,6 +76,14 @@ class Instance:
         for b in self.baselines():
             if b.get("source") not in SOURCES or not b.get("file") or not b.get("url"):
                 raise InstanceError("each [[baseline]] needs source (%s), file and url" % ", ".join(SOURCES))
+            unknown = set(b) - BASELINE_KEYS
+            if unknown:
+                raise InstanceError("[[baseline]] %s: unknown key %s" % (b["file"], ", ".join(sorted(unknown))))
+            if b.get("page") and b["source"] != "rbi":
+                raise InstanceError("[[baseline]] %s: page is for RBI baselines (SEBI's are watched by reissue_title)" % b["file"])
+        urls = [b["url"] for b in self.baselines()]
+        if len(set(urls)) != len(urls):
+            raise InstanceError("two [[baseline]] tables have the same url")
 
     def baselines(self):
         return self.cfg.get("baseline", [])
@@ -91,25 +105,28 @@ def schema_sql():
 # ---- build
 
 def baseline_numbers(db):
+    """{source: [numbers of its loaded baselines]}."""
     con = sqlite3.connect(db)
     try:
         rows = con.execute("SELECT s.name, d.circular_number FROM document d JOIN source s ON s.id = d.source_id "
-                           "WHERE d.type = 'baseline'").fetchall()
+                           "WHERE d.type = 'baseline' ORDER BY d.id").fetchall()
     finally:
         con.close()
     out = {}
     for src, number in rows:
-        if src in out:
-            raise InstanceError("more than one %s baseline is loaded; an entry's baseline = %r is ambiguous" % (src, src))
-        out[src] = number
+        out.setdefault(src, []).append(number)
     return out
 
 
 def read_entry(path, numbers):
     from . import entry
     e = entry.read(path)
-    if e["baseline"] in numbers:                   # "rbi" stands for the loaded RBI baseline, and so on
-        e["baseline"] = numbers[e["baseline"]]
+    if e["baseline"] in numbers:                   # "rbi" stands for the loaded RBI baseline, when there is one
+        if len(numbers[e["baseline"]]) > 1:
+            raise InstanceError("%s: [amends] baseline = %r, but %d %s baselines are loaded (%s); give the number"
+                                % (path.name, e["baseline"], len(numbers[e["baseline"]]), e["baseline"],
+                                   ", ".join(numbers[e["baseline"]])))
+        e["baseline"] = numbers[e["baseline"]][0]
     return e
 
 
@@ -139,7 +156,7 @@ def build(inst):
     numbers = baseline_numbers(db)
     chain = inst.version_chain()
     in_chain = {name for v in chain for name in v["entries"]}
-    for v in chain:                     # the RBI baseline's published versions, oldest first
+    for v in chain:                     # the RBI baselines' published versions, oldest first (each names its baseline by number)
         es = [read_entry(inst.entries / "rbi" / name, numbers) for name in v["entries"]]
         doc = load.parse_file("rbi", str(inst.raw / v["file"]))
         checks.run(doc)
@@ -175,6 +192,24 @@ def build(inst):
 
 # ---- baselines
 
+def _fetch(url, source, ua):
+    magic, ctype = BASELINE_KINDS[source]
+    req = urllib.request.Request(url, headers={"User-Agent": ua})
+    with urllib.request.urlopen(req, timeout=60) as r:          # raises on a 4xx or 5xx
+        body, got_type = r.read(), r.headers.get("Content-Type", "")
+    if ctype not in got_type or magic not in body[:2000].lower() + body[:2000]:
+        raise InstanceError("%s did not return the expected kind of file (%s, %d bytes)" % (url, got_type, len(body)))
+    return body
+
+
+def _write(inst, name, body):
+    dest = inst.raw / name
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(dest.suffix + ".part")
+    tmp.write_bytes(body)
+    tmp.replace(dest)
+
+
 def fetch_baselines(inst, *, user_agent=None, delay=5):
     """One request per baseline, a fixed delay apart, nothing written on a failure. Adds each to originals.sha256."""
     from . import sources
@@ -183,19 +218,46 @@ def fetch_baselines(inst, *, user_agent=None, delay=5):
     for i, b in enumerate(inst.baselines()):
         if i:
             time.sleep(delay)
-        magic, ctype = BASELINE_KINDS[b["source"]]
-        req = urllib.request.Request(b["url"], headers={"User-Agent": ua})
-        with urllib.request.urlopen(req, timeout=60) as r:          # raises on a 4xx or 5xx
-            body, got_type = r.read(), r.headers.get("Content-Type", "")
-        if ctype not in got_type or magic not in body[:2000].lower() + body[:2000]:
-            raise InstanceError("%s did not return the expected kind of file (%s, %d bytes)" % (b["url"], got_type, len(body)))
-        dest = inst.raw / b["file"]
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dest.with_suffix(dest.suffix + ".part")
-        tmp.write_bytes(body)
-        tmp.replace(dest)
+        body = _fetch(b["url"], b["source"], ua)
+        _write(inst, b["file"], body)
         add_original(inst, b["file"], body)
         got.append({"file": b["file"], "bytes": len(body)})
+    return got
+
+
+def fetch_missing(inst, *, record=True, listing=None, user_agent=None, delay=5):
+    """Fetch each baseline in regex.toml and each version in versions.toml that originals.sha256 does not list
+    yet: one added to an instance that is already set up. One request each, a fixed delay apart.
+
+    record: add each to originals.sha256 and name it in listing, for `originals put-new` (the nightly run, which
+    commits). Without record (a pull request's check, a deploy) it is only fetched into raw/ for this build.
+    A file already in raw/ is used as it is, not fetched again."""
+    from . import sources
+    ua = user_agent or sources.USER_AGENT
+    listed = {n for _, n in originals(inst)}
+    todo = [(b["file"], b["url"], b["source"]) for b in inst.baselines() if b["file"] not in listed]
+    for v in inst.version_chain():
+        if v["file"] not in listed:
+            if not v.get("url"):
+                raise InstanceError("versions.toml: %s is not in originals.sha256 and has no url to fetch it from" % v["file"])
+            todo.append((v["file"], v["url"], "rbi"))
+    got, fetched = [], 0
+    for name, url, source in todo:
+        path = inst.raw / name
+        there = path.exists()
+        if there:
+            body = path.read_bytes()
+        else:
+            if fetched:
+                time.sleep(delay)
+            body = _fetch(url, source, ua)
+            fetched += 1
+            _write(inst, name, body)
+        if record:
+            add_original(inst, name, body)
+        got.append({"file": name, "bytes": len(body), "fetched": not there})
+    if listing:
+        pathlib.Path(listing).write_text("".join(g["file"] + "\n" for g in got) if record else "", encoding="utf-8")
     return got
 
 
@@ -326,6 +388,9 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("build", help="rebuild raw/regex.sqlite and raw/d1.sql; fetches nothing")
     sub.add_parser("fetch-baselines", help="fetch the baselines regex.toml names into raw/")
+    f = sub.add_parser("fetch-originals", help="fetch the baselines and versions named but not yet in originals.sha256")
+    f.add_argument("--no-record", action="store_true", help="fetch into raw/ for this build only; leave originals.sha256 alone")
+    f.add_argument("--list", help="write the names recorded to this file, for originals put-new")
     n = sub.add_parser("nightly", help="the nightly reader")
     n.add_argument("--seed", action="store_true", help="record everything listed now as seen; draft nothing")
     n.add_argument("--no-draft", action="store_true", help="list, fetch and store, but do not call the LLM")
@@ -342,6 +407,8 @@ def main(argv=None):
             print(json.dumps(build(inst), indent=1))
         elif args.cmd == "fetch-baselines":
             print(json.dumps(fetch_baselines(inst), indent=1))
+        elif args.cmd == "fetch-originals":
+            print(json.dumps(fetch_missing(inst, record=not args.no_record, listing=args.list), indent=1))
         elif args.cmd == "nightly":
             from . import nightly
             return nightly.main(inst, args)

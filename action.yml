@@ -103,6 +103,25 @@ runs:
         CLOUDFLARE_API_TOKEN: ${{ inputs.cloudflare-api-token }}
         CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare-account-id }}
       run: python3 -m regex_job.instance --dir "$INSTANCE" originals get
+    - name: Fetch a baseline or version added since setup
+      if: inputs.command != 'setup'
+      shell: bash
+      env:
+        COMMAND: ${{ inputs.command }}
+        MODE: ${{ inputs.mode }}
+        CLOUDFLARE_API_TOKEN: ${{ inputs.cloudflare-api-token }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare-account-id }}
+      run: |
+        # One named in regex.toml or versions.toml but not yet in originals.sha256. The nightly run records it
+        # and keeps it in R2 (and commits originals.sha256); a check or a deploy only fetches it for its build.
+        if [ "$COMMAND" = nightly ] && [ "$MODE" != try ]; then
+          python3 -m regex_job.instance --dir "$INSTANCE" fetch-originals --list "$INSTANCE/raw/new-originals.txt"
+          if [ -s "$INSTANCE/raw/new-originals.txt" ]; then
+            python3 -m regex_job.instance --dir "$INSTANCE" originals put-new "$INSTANCE/raw/new-originals.txt"
+          fi
+        else
+          python3 -m regex_job.instance --dir "$INSTANCE" fetch-originals --no-record
+        fi
     - name: Build the database
       shell: bash
       run: python3 -m regex_job.instance --dir "$INSTANCE" build

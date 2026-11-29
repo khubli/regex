@@ -186,7 +186,7 @@ class ReaderTest(unittest.TestCase):
 
 
 ANSWER = {
-    "relevance": "amends_baseline", "relevance_reason": "amends paragraph 4(2) of the Directions",
+    "relevance": "amends_baseline", "relevance_reason": "amends paragraph 4(2) of the Directions", "baseline": "CBM/DOR/2031-32/41",
     "circular": {"number": "CBM/2031-32/91", "title": "Lantern Banks (Interest on Savings Jars) Fourth Amendment Directions, 2031",
                  "issued": "2031-08-14", "type": "amendment", "restricted": False},
     "entry": {"title": "Jar rates shown on the first screen", "what_changed": "The jar rate must be on the first screen of the website (4(2), replaced).",
@@ -234,10 +234,16 @@ class LLMTest(unittest.TestCase):
             llm.from_env({"REGEX_LLM_PROVIDER": "nope"})
 
 
-def context():
+def context(*, kyc=False):
     doc = rbi_html.parse(list(rbi_versions().values())[2])
-    return {"baselines": {"rbi": {"number": doc.number, "title": doc.title, "ids": [u.id for u in doc.units]}},
-            "topics": ["interest rates", "disclosures"]}
+    out = {"baselines": [{"source": "rbi", "number": doc.number, "title": doc.title, "ids": [u.id for u in doc.units],
+                          "products": ["casa", "term deposits"], "scope": "any circular on what lantern banks must do for jars"}],
+           "topics": ["interest rates", "disclosures"]}
+    if kyc:
+        k = rbi_html.parse((SAMPLES / "meridia-lantern-customer-directions.html").read_bytes())
+        out["baselines"].append({"source": "rbi", "number": k.number, "title": k.title, "ids": [u.id for u in k.units],
+                                 "products": ["kyc and aml"]})
+    return out
 
 
 class DraftTest(unittest.TestCase):
@@ -284,6 +290,40 @@ class DraftTest(unittest.TestCase):
         out = draft.check(r, dict(ITEM, source="rbi"), context())
         self.assertEqual(out["decision"], "listed only")
         self.assertEqual(out["entry"]["circular"]["access"], "restricted")
+
+    def test_a_regulator_with_two_baselines(self):
+        p = llm.Fake([ANSWER])
+        out = draft.draft(p, ITEM, "the circular text", context(kyc=True))
+        self.assertEqual(out["entry"]["baseline"], "CBM/DOR/2031-32/41")
+        prompt = p.calls[0][0]
+        self.assertIn("Paragraph ids of CBM/DOR/2031-32/64", prompt)          # both baselines' ids are given
+        self.assertIn("Paragraph ids of CBM/DOR/2031-32/41", prompt)
+        self.assertIn("- kyc and aml: the rules in", prompt)                   # and what each covers
+        self.assertIn("- casa and term deposits: the rules in", prompt)
+        self.assertIn("and any circular on what lantern banks must do for jars", prompt)
+        self.assertEqual(draft.schema_for(context(kyc=True))["properties"]["entry"]["properties"]["products"]["items"]["properties"]
+                         ["product"]["enum"], ["casa", "kyc and aml", "term deposits"])
+        kyc = copy.deepcopy(ANSWER)
+        kyc["baseline"] = "CBM/DOR/2031-32/64"
+        kyc["entry"]["products"] = [{"product": "kyc and aml", "topic": None}]
+        kyc["entry"]["paragraphs"][0]["id"] = "4(2)"                           # 4(2) is in both; checked against the one named
+        kyc["entry"]["what_changed"] = "Other holders are looked at every ten years (4(2), replaced)."
+        self.assertEqual(draft.check(kyc, ITEM, context(kyc=True))["entry"]["baseline"], "CBM/DOR/2031-32/64")
+        kyc["entry"]["paragraphs"][0]["id"] = "5(2)(ii)"                       # in the deposits baseline only
+        with self.assertRaisesRegex(draft.DraftError, "not a paragraph of CBM/DOR/2031-32/64"):
+            draft.check(kyc, ITEM, context(kyc=True))
+        with self.assertRaisesRegex(draft.DraftError, "does not say which of the 2"):
+            draft.check(dict(ANSWER, baseline=None), ITEM, context(kyc=True))
+        with self.assertRaisesRegex(draft.DraftError, "not a loaded rbi baseline"):
+            draft.check(dict(ANSWER, baseline="CBM/DOR/2031-32/99"), ITEM, context(kyc=True))
+        self.assertEqual(draft.check(dict(ANSWER, baseline=None), ITEM, context())["entry"]["baseline"],
+                         "CBM/DOR/2031-32/41")                                  # one baseline: null means that one
+
+    def test_a_product_no_map_covers_is_refused(self):
+        a = copy.deepcopy(ANSWER)
+        a["entry"]["products"] = [{"product": "kyc and aml", "topic": None}]
+        with self.assertRaisesRegex(draft.DraftError, "not covered"):
+            draft.check(a, ITEM, context())
 
     def test_toml_round_trip(self):
         out = draft.draft(llm.Fake([ANSWER]), ITEM, "text", context())

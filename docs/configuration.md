@@ -12,7 +12,7 @@ Everything about your instance lives in your private repository. This page lists
 | `summaries/<product>.toml` | the reader, and you | Regex's rule summary of each product, by topic: a few lines in Regex's words, each citing its paragraphs. Format: [`job/regex_job/summary.py`](../job/regex_job/summary.py); invented examples in [`samples/summaries/`](../samples/summaries/) |
 | `seen.json` | the reader | Every circular it has listed, with what it did: `before reader`, `not relevant` (and why), `waiting`, `drafted`, `listed only`, `entered`, `baseline` |
 | `originals.sha256` | setup and the reader | Every original the build needs, with its SHA-256. The path is under `raw/` and is the key in R2 |
-| `versions.toml` | the reader, and you | The RBI baseline's own published versions since the one loaded, oldest first, each with the entries whose paragraph changes it carries |
+| `versions.toml` | the reader, and you | The RBI baselines' own published versions since the ones loaded (each version names its baseline by the number it prints), oldest first, each with the entries whose paragraph changes it carries |
 | `raw/` | every run | Downloaded originals, the database and run reports. Ignored by git, never committed |
 | `.github/workflows/` | you (from the starter) | `setup`, `nightly`, `deploy`, `check` |
 
@@ -22,12 +22,22 @@ Files in `raw/` after a run: `regex.sqlite` (the database), `d1.sql` (the SQL th
 
 ### `[[baseline]]`, one per regulator document
 
+A regulator can have several baselines: RBI's deposits Directions and its KYC Directions, say, each with its own topic map and products.
+
 | Key | Example | Meaning |
 |---|---|---|
 | `source` | `"rbi"` | `rbi` (an RBI Master Direction's HTML page), `npci` (an NPCI PDF) or `sebi` (a SEBI PDF) |
 | `file` | `"baselines/rbi-deposits.html"` | Where the original is kept, under `raw/` and in R2 |
-| `url` | `"https://www.rbi.org.in/..."` | Where the regulator publishes it. Fetched once by setup; shown as the source link |
+| `url` | `"https://www.rbi.org.in/..."` | Where the regulator publishes it. Fetched once by setup; shown as the source link. Each baseline's is its own |
 | `valid_from` | `2025-11-28` | Optional: the date the baseline's paragraphs are in force from. Default: the issue date printed in the document |
+| `scope` | `"any RBI circular that changes what commercial banks must do for deposit accounts"` | Optional: one line the drafting prompt adds after the baseline's products and title, saying what else is in scope for them |
+| `page` | `"https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=13157"` | RBI only, optional: the Master Direction's own page. When RBI publishes an updated version there, the reader checks it against the entries awaiting it |
+| `reissue_title` | `"Master Circular for Stock Brokers"` | SEBI only, optional: a new master circular listed with this title supersedes this baseline: the run alerts, and you load it by hand |
+| `listed` | `"2025-06-17"` | SEBI only, with `reissue_title`: this baseline's own listing date, so it isn't taken for a reissue |
+
+**Adding a baseline later.** Add its `[[baseline]]` table and its topic map in a pull request (and, for an RBI Direction already amended, its published versions in `versions.toml` with their entries). A baseline or version that `originals.sha256` does not list yet is fetched once by the action: the pull request's check and the deploy fetch it for their build only, and the next nightly run fetches it, records its hash in `originals.sha256`, keeps it in R2 and commits. `python -m regex_job.instance fetch-originals` does the same by hand.
+
+With one baseline from a regulator, an entry or a rule summary can name it by its source (`baseline = "rbi"`). Once a regulator has two, the build refuses that and asks for the baseline's number.
 
 The parsers are built for the three MVP baselines. Another document from the same regulator may be laid out differently; the parser's checks fail loudly rather than load it wrong.
 
@@ -40,11 +50,10 @@ Each source table present is read every night; leave one out to skip that regula
 | `examples` | none | Per source, file names in `entries/<source>/` shown to the model as examples of your style: `{ rbi = ["x.toml"], npci = [], sebi = [] }` |
 | `user_agent` | `regex-reader/0.1 (regulator explorer; private, one low-volume read a night)` | Sent with every request. Keep it honest. Some sites refuse a user agent with a URL in it |
 | `[reader.rbi] title_words` | none | A notification whose title has none of these words is recorded as not relevant without a fetch. Without it, every notification is fetched and the model decides |
-| `[reader.rbi] baseline_page` | none | The Master Direction's own page. When RBI publishes an updated version there, the reader checks it against the entries awaiting it |
+| `[reader.rbi] baseline_page` | none | Before several baselines were allowed: the `page` of the one RBI baseline. Still read while there is only one; prefer `page` on the `[[baseline]]` |
 | `[reader.npci]` | | Every UPI circular in this year's list is fetched; the model drops the ones that are not about UPI. In the first week of January, last year's list is read too |
 | `[reader.sebi] title_words` | none | As for RBI, over SEBI's circulars and master circulars listings |
-| `[reader.sebi] baseline_title` | none | A new master circular with this title supersedes the loaded baseline: the run alerts, and you load it by hand |
-| `[reader.sebi] baseline_listed` | none | The loaded baseline's listing date, so the baseline itself isn't taken for a reissue |
+| `[reader.sebi] baseline_title`, `baseline_listed` | none | Before several baselines were allowed: `reissue_title` and `listed` of the one SEBI baseline. Still read while there is only one |
 | `[reader.limits] drafts_per_night` | 6 | More waits for the next night |
 | `[reader.limits] summaries_per_night` | 8 | Rule summary topics drafted or redrafted a night; more wait |
 | `[reader.limits] summaries_at_once` | 30 | Topics the `summaries` mode drafts in one run; run it again for the rest |

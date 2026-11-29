@@ -9,7 +9,7 @@ term-deposits.toml). The build loads them all; the nightly reader drafts and red
 
     [[topic]]
     name = "interest rates"           # a topic the product's topic map names
-    baseline = "rbi"                  # the source, standing for its loaded baseline, or the baseline's number
+    baseline = "CBM/DOR/2031-32/41"   # the baseline's number, or its source ("rbi") when that source has one baseline
     review_state = "ai_drafted"       # hand_written (default) | ai_drafted | corrected
     provider = "claude_cli"           # ai_drafted: provider, model and prompt_version are required
     model = "sonnet"
@@ -122,13 +122,14 @@ def parse(raw: dict, name="summary") -> dict:
 # ---- what the database holds
 
 def baseline(con, ref: str):
-    """(document id, number) of the loaded baseline a summary names, by source or by number."""
+    """(document id, number) of the loaded baseline a summary names, by number, or by source when that
+    source has one loaded baseline. A source with several is refused: the file must give the number."""
     rows = con.execute("SELECT d.id, d.circular_number FROM document d JOIN source s ON s.id = d.source_id "
                        "WHERE d.type = 'baseline' AND (s.name = ? OR d.circular_number = ?) "
                        "AND EXISTS (SELECT 1 FROM paragraph p WHERE p.document_id = d.id)", (ref, ref)).fetchall()
-    if len(rows) != 1:
-        return None
-    return rows[0]
+    if len(rows) > 1:
+        raise SummaryError("baseline = %r names %d loaded baselines; give the baseline's number instead" % (ref, len(rows)))
+    return rows[0] if rows else None
 
 
 def in_force(con, doc_id, on: str) -> dict:
@@ -298,7 +299,7 @@ def draft(provider, con, doc: dict, product: str, topic: str, on: str) -> tuple:
                                                "Answer again, keeping to the rules." % err, SCHEMA), paras)
     hashes = {p["id"]: p["hash"][:HASH] for p in paras}
     cited = list(dict.fromkeys(c for line in lines for c in line["cites"]))
-    return ({"name": topic, "baseline": doc["source"], "review_state": "ai_drafted", "provider": provider.name,
+    return ({"name": topic, "baseline": doc["number"], "review_state": "ai_drafted", "provider": provider.name,
              "model": provider.model, "prompt_version": PROMPT_VERSION, "written": on,
              "against": {c: hashes[c] for c in cited}, "lines": lines}, flags)
 

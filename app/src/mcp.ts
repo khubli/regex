@@ -94,7 +94,7 @@ async function changeList(db: Q.Db, ctx: McpCtx) {
 const TOOLS: Tool[] = [
   {
     name: "list_products", title: "List products",
-    description: "The products in Regex's map, each in a sector (banking, broking, wealth and asset management, across all sectors) and a suite: the ones it covers (CASA, term deposits, UPI, stock broking), with the baselines mapped to them and how many change entries each has, and the rest marked not covered yet.",
+    description: "The products in Regex's map, each in a sector (banking, broking, wealth and asset management, across all sectors) and a suite: the ones it covers, with the baselines mapped to them and how many change entries each has, and the rest marked not covered yet.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     async run(db, ctx) {
       const [products, baselines, list] = await Promise.all([Q.products(db), Q.mappedBaselines(db), changeList(db, ctx)]);
