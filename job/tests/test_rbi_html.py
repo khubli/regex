@@ -114,6 +114,24 @@ class RbiHtmlTest(unittest.TestCase):
         with self.assertRaises(checks.CheckError):
             checks.run(rbi_html.parse(broken))
 
+    def test_items_of_an_inline_explanation_stay_with_its_paragraph(self):
+        # "Explanation: (i) ..." puts the first item on the explanation's line; (ii) and (iii) follow on
+        # their own lines. They are lines of 3(2), not items of it, and the next sub-paragraph ends them.
+        html = self.html.replace("<p>(3) All other words".encode(),
+                                 ("<p>Explanation: (i) a jar held jointly counts once;</p>"
+                                  "<p>(ii) a jar held in trust counts for the trust; and</p>"
+                                  "<p>(iii) a closed jar does not count.</p>"
+                                  "<p>(3) All other words").encode())
+        self.assertNotEqual(html, self.html)
+        doc = rbi_html.parse(html)
+        checks.run(doc)
+        self.assertEqual([u.id for u in doc.units], EXPECTED_IDS)
+        lines = doc.unit("3(2)").text.split("\n")
+        self.assertEqual([ln[:16] for ln in lines[1:]], ["Explanation: (i)", "(ii) a jar held ", "(iii) a closed j"])
+        self.assertEqual(doc.stats["source_key_chars"], doc.stats["captured_key_chars"])
+        # items under a paragraph's own lead-in are still items
+        self.assertEqual(doc.unit("4(1)(ii)").parent, "4(1)")
+
     def test_not_a_master_direction_page(self):
         with self.assertRaises(ValueError):
             rbi_html.parse(b"<html><body><p>Access denied</p></body></html>")

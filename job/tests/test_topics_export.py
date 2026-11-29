@@ -205,6 +205,33 @@ class ChangedRowsTest(unittest.TestCase):
         self.same(d1, c)
         self.assertEqual(export.changes(c, export.read_dump(self.dump(d1)))[0], [])
 
+    def test_renumbered_paragraphs_are_deleted_children_first(self):
+        # A new baseline loaded before an old one renumbers every paragraph after it. Deletes go in
+        # chunks of ids, and each chunk is checked on its own, so a parent paragraph may not go in an
+        # earlier chunk than a child that points at it (the deploy of 29 Nov 2026 stopped there).
+        before = self.dump(self.con)
+        d1 = self.d1(before)
+        c = self.con
+        self.assertTrue(c.execute("SELECT count(*) FROM paragraph WHERE parent_id IS NOT NULL").fetchone()[0])
+        c.execute("PRAGMA foreign_keys = OFF")
+        n = c.execute("SELECT max(id) FROM paragraph").fetchone()[0]
+        c.execute("UPDATE paragraph SET id = id + ?, parent_id = parent_id + ?", (n, n))
+        for t, col in (("paragraph_version", "paragraph_id"), ("change_paragraph", "paragraph_id"),
+                       ("rule_summary_cite", "paragraph_id")):
+            c.execute("UPDATE %s SET %s = %s + ?" % (t, col, col), (n,))
+        c.commit()
+        self.assertEqual(c.execute("PRAGMA foreign_key_check").fetchall(), [])
+        chunk, export.CHUNK = export.CHUNK, 2
+        try:
+            lines, counts = export.changes(c, export.read_dump(before))
+        finally:
+            export.CHUNK = chunk
+        self.assertEqual(counts["paragraph"]["deleted"], n)
+        d1.isolation_level = None                       # every statement on its own, foreign keys on
+        for line in lines:
+            d1.execute(line)
+        self.same(d1, c)
+
     def test_rows_without_a_key_keep_their_copies(self):
         before = self.dump(self.con)
         self.con.execute("INSERT INTO change_product SELECT * FROM change_product LIMIT 1")

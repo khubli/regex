@@ -4,6 +4,7 @@
 
 - **Several baselines per regulator.** An instance can load RBI's deposits and KYC Directions side by side, or several SEBI master circulars, each with its own topic map and products. Each `[[baseline]]` can carry its own `page` (RBI's updated versions), `reissue_title` and `listed` (a SEBI reissue) and a `scope` line for the drafting prompt. The prompt (`draft-entry-v4`) lists every baseline and asks which one a circular amends; the products it may name are the ones the topic maps cover. With two baselines from one regulator, entries and rule summaries name a baseline by its number, not its source. `[reader.rbi] baseline_page` and `[reader.sebi] baseline_title` still work while a regulator has one baseline.
 - **Adding a baseline later.** A baseline or RBI version named in `regex.toml` or `versions.toml` but not yet in `originals.sha256` is fetched once (`fetch-originals`): a pull request's check and a deploy fetch it for their build, and the nightly run records it, keeps it in R2 and commits.
+- **Fix: a deploy that renumbers paragraphs.** The deploy's export deletes the paragraphs of a self-referencing table deepest first and inserts them shallowest first, so a chunk of deletes never takes a parent paragraph while a child in a later chunk still points at it. Loading a second baseline before an old one renumbered every paragraph and stopped the deploy on a foreign key.
 
 ## 1.0.0
 
