@@ -56,6 +56,9 @@ test("products: the map by sector and suite, covered ones linked, the rest greye
   assert.match(body, /<li class="leaf off" data-name="loans" title="Not covered yet"><span>Loans<\/span><\/li>/);
   assert.match(body, /<h3>Payments<\/h3><ul class="leaves"><li class="leaf"[^>]*><a href="\/products\/upi">UPI<\/a><span class="small">1 change/);
   assert.match(body, /<li class="leaf off" data-name="neft" title="Not covered yet">/);
+  // a suite with one product is one card named after the suite, linking to the product
+  assert.match(body, /data-suite data-name="deposits"><ul class="leaves"><li class="leaf" data-name="deposits \/ term deposits"><a href="\/products\/term-deposits">Deposits<\/a><span class="small">\d+ changes?<\/span>/);
+  assert.doesNotMatch(body, /<h3>Deposits<\/h3>/);
   assert.match(body, /data-find hidden/);
 });
 

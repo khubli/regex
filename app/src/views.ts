@@ -150,10 +150,12 @@ ${dueStrip(ctx, d.deadlines, d.until)}
 export type ProductLeaf = { name: string; covered: boolean; changes: number };
 export type SectorTree = { name: string; suites: { name: string; products: ProductLeaf[] }[] };
 
-function leaf(p: ProductLeaf): Html {
+/** A product's line on the map. `label` names it by its suite when it is the suite's only product. */
+function leaf(p: ProductLeaf, label = p.name): Html {
+  const find = [...new Set([label, p.name])].map((n) => productName(n).toLowerCase()).join(" / ");
   return p.covered
-    ? html`<li class="leaf" data-name="${productName(p.name).toLowerCase()}"><a href="${`/products/${productSlug(p.name)}`}">${productName(p.name)}</a>${p.changes ? html`<span class="small">${p.changes} ${p.changes === 1 ? "change" : "changes"}</span>` : ""}</li>`
-    : html`<li class="leaf off" data-name="${productName(p.name).toLowerCase()}" title="Not covered yet"><span>${productName(p.name)}</span></li>`;
+    ? html`<li class="leaf" data-name="${find}"><a href="${`/products/${productSlug(p.name)}`}">${productName(label)}</a>${p.changes ? html`<span class="small">${p.changes} ${p.changes === 1 ? "change" : "changes"}</span>` : ""}</li>`
+    : html`<li class="leaf off" data-name="${find}" title="Not covered yet"><span>${productName(label)}</span></li>`;
 }
 
 export function productsPage(ctx: Ctx, sectors: SectorTree[]): string {
@@ -161,8 +163,9 @@ export function productsPage(ctx: Ctx, sectors: SectorTree[]): string {
 <p class="page-lead">The rules that apply to each product, gathered from every regulator. Products in grey are on the map but not covered yet.</p>
 <label class="find" data-find hidden><span class="visually-hidden">Find a product</span><input type="search" placeholder="Find a product" autocomplete="off"></label></div>
 ${sectors.map((s) => html`<section class="sector" data-sector><h2>${productName(s.name)}</h2><ul class="suites">${s.suites.map((su) => {
-    const alone = su.products.length === 1 && su.products[0].name === su.name;
-    return html`<li class="card suite${su.products.some((x) => x.covered) ? "" : " off"}" data-suite data-name="${productName(su.name).toLowerCase()}">${alone ? "" : html`<h3>${productName(su.name)}</h3>`}<ul class="leaves">${su.products.map(leaf)}</ul></li>`;
+    // A suite with one product is one card under the suite's name (Deposits, not Deposits > Term deposits).
+    const alone = su.products.length === 1;
+    return html`<li class="card suite${su.products.some((x) => x.covered) ? "" : " off"}" data-suite data-name="${productName(su.name).toLowerCase()}">${alone ? "" : html`<h3>${productName(su.name)}</h3>`}<ul class="leaves">${su.products.map((p) => leaf(p, alone ? su.name : p.name))}</ul></li>`;
   })}</ul></section>`)}
 <p class="empty" hidden data-none>No product matches.</p>`;
   return layout(ctx, "Products", body, "products");

@@ -43,6 +43,8 @@ Regex turns regulatory circulars into change entries a developer can act on. The
 
 Rules that apply to every sector live once, under Across all sectors, rather than being copied into each suite.
 
+A suite that holds one product shows on the Products screen as a single card under the suite's name, linking to that product's page: Deposits, not a Deposits heading over Term deposits alone (decided 29 Nov 2026). The heading returns when the suite gains a second product.
+
 **Next products (decided 29 Nov 2026).** Banking first, then SEBI, each product from one or more further baselines:
 
 1. KYC and AML: RBI's (Commercial Banks - Know Your Customer) Directions, 2025, the same family of Directions as the deposits baseline; it applies to every bank product and RBI amended it again in November 2026.
