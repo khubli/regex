@@ -43,7 +43,16 @@ Regex turns regulatory circulars into change entries a developer can act on. The
 
 Rules that apply to every sector live once, under Across all sectors, rather than being copied into each suite.
 
-**Next products (decided 29 Nov 2026).** In this order, each from one more baseline: KYC and AML, from RBI's (Commercial Banks - Know Your Customer) Directions, 2025, the same family of Directions as the deposits baseline, which applies to every bank product and which RBI amended again in November 2026; cards, from RBI's (Digital Payments - Card-based transaction) Directions, 2026; mutual funds, from SEBI's Master Circular for Mutual Funds (reissued March 2026); depository participants, from SEBI's Master Circular for Depositories. Investment advisers and portfolio managers (SEBI) follow; loans come later, as their rules are spread over many RBI Directions. NPCI products beyond UPI wait: NPCI has no consolidated circular for IMPS or NACH, and NEFT and RTGS are RBI's. A regulator can now have several baselines (technical design, "The nightly reader"), so each new product is a baseline, its topic map and its title words in an instance's settings, with no engine change.
+**Next products (decided 29 Nov 2026).** Banking first, then SEBI, each product from one or more further baselines:
+
+1. KYC and AML: RBI's (Commercial Banks - Know Your Customer) Directions, 2025, the same family of Directions as the deposits baseline; it applies to every bank product and RBI amended it again in November 2026.
+2. Loans: RBI's (Commercial Banks - Credit Facilities) Directions, 2025 and (Commercial Banks - Interest Rates on Advances) Directions, 2025; one product page draws on both.
+3. Cards: RBI's (Commercial Banks - Credit Cards and Debit Cards: Issuance and Conduct) Directions, 2025.
+4. Payments beyond UPI: RBI's Domestic Money Transfer Directions, 2026 (NEFT, RTGS and IMPS, to confirm), the Bharat Bill Payment System Directions, 2024 (BBPS) and the Digital Payments - E-mandate Framework, 2026 (NACH and mandates); the Authentication mechanisms for digital payment transactions Directions, 2025 apply across payments and cards. These come from RBI's payments department, laid out differently from the 2025 Commercial Banks Directions, so the parser may need work first.
+5. Mutual funds: SEBI's Master Circular for Mutual Funds (reissued March 2026).
+6. Depository participants: SEBI's Master Circular for Depositories.
+
+Investment advisers and portfolio managers (SEBI) follow. NPCI's own circulars beyond UPI wait: NPCI has no consolidated circular for IMPS or NACH. A regulator can now have several baselines (technical design, "The nightly reader"), so each new product is a baseline, its topic map and its title words in an instance's settings, with no engine change.
 
 Products are peers: no product is the parent of another. One regulator document can feed several products, and a product can draw on several documents and regulators. The RBI deposit-rate directions feed both CASA and term deposits; paragraphs that apply to both (the interest rate framework, definitions) show on both pages. Covered today: CASA (Banking, CASA), Term deposits (Banking, Deposits), UPI (Banking, Payments), Stock broking (Broking, Stock broking). The rest of the map is shown greyed out as not covered yet, so the Products screen also reads as the roadmap.
 

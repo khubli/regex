@@ -35,6 +35,8 @@ A regulator can have several baselines: RBI's deposits Directions and its KYC Di
 | `reissue_title` | `"Master Circular for Stock Brokers"` | SEBI only, optional: a new master circular listed with this title supersedes this baseline: the run alerts, and you load it by hand |
 | `listed` | `"2025-06-17"` | SEBI only, with `reissue_title`: this baseline's own listing date, so it isn't taken for a reissue |
 
+**Adding a baseline later.** Add its `[[baseline]]` table and its topic map in a pull request (and, for an RBI Direction already amended, its published versions in `versions.toml` with their entries). A baseline or version that `originals.sha256` does not list yet is fetched once by the action: the pull request's check and the deploy fetch it for their build only, and the next nightly run fetches it, records its hash in `originals.sha256`, keeps it in R2 and commits. `python -m regex_job.instance fetch-originals` does the same by hand.
+
 With one baseline from a regulator, an entry or a rule summary can name it by its source (`baseline = "rbi"`). Once a regulator has two, the build refuses that and asks for the baseline's number.
 
 The parsers are built for the three MVP baselines. Another document from the same regulator may be laid out differently; the parser's checks fail loudly rather than load it wrong.

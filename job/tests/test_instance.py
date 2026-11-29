@@ -403,6 +403,44 @@ class TwoBaselinesTest(unittest.TestCase):
         self.assertIsNone(nightly.reissue_of(it, reissues))
 
 
+class FetchMissingTest(unittest.TestCase):
+    """A baseline or version added to an instance already set up: fetched once, recorded only by the nightly run."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.inst = make_instance(self.tmp.name)
+        for name in ("baselines/meridia.html", "baselines/tidepay.pdf", "rbi/version-0.html", "rbi/version-1.html"):
+            instance.add_original(self.inst, name, (self.inst.raw / name).read_bytes())
+        self.body = (self.inst.raw / "rbi" / "version-2.html").read_bytes()
+        (self.inst.raw / "rbi" / "version-2.html").unlink()          # the version added since setup
+        self.urls = []
+
+        def urlopen(req, timeout):
+            self.urls.append(req.full_url)
+            r = FakeResponse(self.body)
+            r.headers = {"Content-Type": "text/html; charset=utf-8"}
+            return r
+        patch = mock.patch("urllib.request.urlopen", urlopen)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_check_fetches_without_recording(self):
+        got = instance.fetch_missing(self.inst, record=False, delay=0)
+        self.assertEqual([(g["file"], g["fetched"]) for g in got], [("rbi/version-2.html", True)])
+        self.assertEqual(self.urls, ["https://example.invalid/v2"])
+        self.assertNotIn("rbi/version-2.html", self.inst.originals.read_text())
+        instance.build(self.inst)
+
+    def test_the_nightly_run_records_and_lists_it(self):
+        listing = self.inst.raw / "new.txt"
+        instance.fetch_missing(self.inst, listing=listing, delay=0)
+        self.assertIn("rbi/version-2.html", self.inst.originals.read_text())
+        self.assertEqual(listing.read_text(), "rbi/version-2.html\n")
+        self.assertEqual(instance.fetch_missing(self.inst, listing=listing, delay=0), [])     # nothing left to fetch
+        self.assertEqual(len(self.urls), 1)
+
+
 class ExampleTest(unittest.TestCase):
     """The starter instance in examples/instance must read, and refuse to deploy until [site] is filled in."""
 
