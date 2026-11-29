@@ -10,7 +10,7 @@ inputs:
     description: "setup: fetch the baselines once, keep them in R2, record what is listed now as seen. nightly: read new circulars, commit what was found. deploy: build the database, load D1, deploy the Worker. build: check that the database builds."
     required: true
   mode:
-    description: "nightly only: nightly, seed (record everything listed now as seen), no-draft, try, or summaries (draft every rule summary that is missing or out of date, and read no circulars)"
+    description: "nightly only: nightly, seed (record everything listed now as seen), no-draft, try, or summaries (draft the rule summaries that are missing or out of date, up to summaries_at_once, and read no circulars)"
     default: nightly
   try-source:
     description: "try only: rbi, npci or sebi"

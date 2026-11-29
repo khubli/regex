@@ -125,7 +125,7 @@ A rule can name several products (`products = ["casa", "term deposits"]`); produ
 
 ## 9. Rule summaries
 
-Each product page opens with Regex's own summary of the rules in force: per topic in your map, a few lines in plain words, each citing the paragraphs it rests on. The nightly reader drafts them with your model, a few topics a night, into `summaries/<product>.toml`; to draft them all at once, run the **nightly** workflow with mode `summaries`. Code checks every line: a line that cites no paragraph, or one that is not in force or not mapped to that product, is not shown.
+Each product page opens with Regex's own summary of the rules in force: per topic in your map, a few lines in plain words, each citing the paragraphs it rests on. The nightly reader drafts them with your model, a few topics a night, into `summaries/<product>.toml`; to draft them sooner, run the **nightly** workflow with mode `summaries` (30 topics a run; run it again for the rest). Code checks every line: a line that cites no paragraph, or one that is not in force or not mapped to that product, is not shown.
 
 A summary is labelled AI-drafted until a person changes it. To correct a topic, edit its lines and set `review_state = "corrected"`; the push deploys. Each topic records the version of every paragraph it cites. When one of those paragraphs changes, the page marks the line out of date and the reader redrafts an AI-drafted topic; a corrected or hand-written one is never overwritten, and the run summary tells you to look at it. If you change a line's citations by hand, `python -m regex_job.summary --db raw/regex.sqlite --file summaries/<product>.toml --stamp` records the versions in force for them (it rewrites the file without its comments).
 

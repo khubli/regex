@@ -8,7 +8,7 @@ Run through regex_job.instance:
     python -m regex_job.instance --dir ../my-regex nightly --try rbi <notification URL>
                                     # draft one circular into raw/tries/ only, to compare with a hand entry
     python -m regex_job.instance --dir ../my-regex nightly --summaries
-                                    # only step 5, with no nightly limit: the first drafting of the summaries
+                                    # only step 5, up to summaries_at_once topics: the first drafting of the summaries
 
 Expects raw/regex.sqlite built first (regex_job.instance build). Settings are regex.toml's [reader].
 
@@ -52,8 +52,7 @@ import traceback
 from . import amend, checks, draft, entry, llm, normalise, rbi_html, reader, sources, summary
 from .instance import add_original
 
-LIMITS = {"drafts_per_night": 6, "attempts": 3, "delay_seconds": 6, "summaries_per_night": 8}
-SUMMARIES_AT_ONCE = 200          # --summaries: every topic, within reason
+LIMITS = {"drafts_per_night": 6, "attempts": 3, "delay_seconds": 6, "summaries_per_night": 8, "summaries_at_once": 30}
 VERSIONS_HEADER = """# The RBI baseline's own published versions since the one loaded, oldest first, each with the
 # entries (in entries/rbi/) whose paragraph changes it carries. The build applies them in this
 # order and refuses a version whose paragraph diff differs from what its entries name. The
@@ -562,7 +561,7 @@ def main(inst, args):
         if getattr(args, "summaries", False):
             if run.provider is None:
                 run.alert("no LLM configured: %s" % run.report.get("llm"))
-            run.summaries(SUMMARIES_AT_ONCE)
+            run.summaries(run.limits["summaries_at_once"])
         else:
             run.run()
     except Exception as e:                 # write what was done, then fail loudly

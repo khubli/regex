@@ -46,7 +46,8 @@ Each source table present is read every night; leave one out to skip that regula
 | `[reader.sebi] baseline_title` | none | A new master circular with this title supersedes the loaded baseline: the run alerts, and you load it by hand |
 | `[reader.sebi] baseline_listed` | none | The loaded baseline's listing date, so the baseline itself isn't taken for a reissue |
 | `[reader.limits] drafts_per_night` | 6 | More waits for the next night |
-| `[reader.limits] summaries_per_night` | 8 | Rule summary topics drafted or redrafted a night; more wait. The `summaries` mode drafts them all at once |
+| `[reader.limits] summaries_per_night` | 8 | Rule summary topics drafted or redrafted a night; more wait |
+| `[reader.limits] summaries_at_once` | 30 | Topics the `summaries` mode drafts in one run; run it again for the rest |
 | `[reader.limits] attempts` | 3 | A circular that fails to draft this many times is left for you |
 | `[reader.limits] delay_seconds` | 6 | Between requests to one site |
 
@@ -72,7 +73,7 @@ Each source table present is read every night; leave one out to skip that regula
 | Input | Default | Meaning |
 |---|---|---|
 | `command` | required | `setup` (once: fetch the baselines, keep them in R2, seed the reader), `nightly`, `deploy` or `build` (check the database builds; for pull requests) |
-| `mode` | `nightly` | For `nightly`: `nightly`, `seed` (record everything listed now as seen), `no-draft` (list, fetch and keep, but call no model), `try` (draft one circular into the log only) or `summaries` (draft every rule summary that is missing or out of date, and read no circulars) |
+| `mode` | `nightly` | For `nightly`: `nightly`, `seed` (record everything listed now as seen), `no-draft` (list, fetch and keep, but call no model), `try` (draft one circular into the log only) or `summaries` (draft the rule summaries that are missing or out of date, up to `summaries_at_once`, and read no circulars) |
 | `try-source`, `try-url` | | For `try`: `rbi`, `npci` or `sebi`, and the circular's page (RBI, SEBI) or PDF (NPCI) |
 | `dir` | `.` | The folder holding `regex.toml`, if not the repository's root |
 | `cloudflare-api-token`, `cloudflare-account-id` | required | For R2, D1 and the Worker |
