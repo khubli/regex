@@ -11,7 +11,7 @@ marker and one inside a footnote; a signature block; other tables on the page.
 import unittest
 
 from regex_job import checks, rbi_html
-from tests.util import RBI_SAMPLE
+from tests.util import RBI_SAMPLE, SAMPLES
 
 EXPECTED_IDS = [
     "1", "2", "3", "3(1)", "3(2)", "3(3)",
@@ -135,6 +135,107 @@ class RbiHtmlTest(unittest.TestCase):
     def test_not_a_master_direction_page(self):
         with self.assertRaises(ValueError):
             rbi_html.parse(b"<html><body><p>Access denied</p></body></html>")
+
+
+TRANSFER_IDS = [
+    "1", "1(a)", "1(b)", "2", "2(a)", "2(b)",
+    "3", "3(a)", "3(b)", "3(c)", "3(c)(i)", "3(c)(ii)", "3(d)", "3(e)", "3(f)", "3(g)", "3(h)", "3(i)",
+    "4", "4(a)", "4(a)(i)", "4(a)(ii)", "4(a)(iii)", "4(b)", "4(b)(i)", "4(b)(ii)",
+    "5", "5(i)", "5(ii)", "5(ii)(a)", "5(ii)(b)", "5(iii)",
+    "6", "6(a)", "6(b)", "6(c)", "7", "7(I)", "7(I)(a)", "7(I)(b)", "7(II)", "8", "8(a)", "9", "A1",
+]
+
+
+class HeadedDirectionsTest(unittest.TestCase):
+    """A Direction whose sections are numbered in heading lines, behind a covering letter.
+
+    Cases in the sample: a covering letter with numbered paragraphs, a rule, a reference line and
+    an "Annex" line before the title again; sections as numbered heading lines; lettered items as
+    "a." and "(a)", in paragraphs and in heading lines; "i." as a letter after "h." and as a roman
+    numeral elsewhere; roman and lettered lists under items; upper roman items; a note under a
+    lettered heading; a repeal table; an annexure with a table; a numbered footnote at the foot.
+    """
+    @classmethod
+    def setUpClass(cls):
+        cls.html = (SAMPLES / "meridia-lantern-transfer-directions.html").read_bytes()
+        cls.doc = rbi_html.parse(cls.html)
+
+    def test_ids_in_order_and_checks_pass(self):
+        self.assertEqual([u.id for u in self.doc.units], TRANSFER_IDS)
+        checks.run(self.doc)
+
+    def test_the_covering_letter_is_left_out(self):
+        self.assertEqual(self.doc.number, "CBM/DPS/2031-32/88")
+        self.assertEqual(self.doc.issued, "2031-05-12")
+        self.assertEqual(self.doc.title, "Central Bank of Meridia (Lantern Transfers) Directions, 2031")
+        self.assertEqual([e[0] for e in self.doc.excluded], ["covering letter"])
+        everything = " ".join(u.text for u in self.doc.units)
+        self.assertNotIn("Lamp Office has started", everything)
+        self.assertNotIn("Brandt", everything)
+        self.assertEqual(self.doc.preamble[-1][:20], "In exercise of the p")
+
+    def test_section_heading_is_the_first_line(self):
+        self.assertEqual(self.doc.unit("2").text.split("\n"), ["Applicability", "These Directions apply to:"])
+        self.assertEqual(self.doc.unit("2").marker, "2. ")
+        self.assertEqual(self.doc.unit("4(a)").text, "Lamp Office")
+        self.assertEqual(self.doc.unit("8(a)").text.split("\n")[-1][:6], "Note -")
+
+    def test_letters_and_romans(self):
+        self.assertEqual((self.doc.unit("3(i)").parent, self.doc.unit("3(i)").marker), ("3", "i. "))
+        self.assertEqual(self.doc.unit("5(i)").parent, "5")
+        self.assertEqual(self.doc.unit("5(ii)(b)").parent, "5(ii)")
+        self.assertEqual(self.doc.unit("6(b)").marker, "(b) ")
+        self.assertEqual((self.doc.unit("7(I)(a)").parent, self.doc.unit("7(I)(a)").level), ("7(I)", 3))
+        # a paragraph after a list goes to the section, as in every Direction
+        self.assertEqual(self.doc.unit("3(d)").parent, "3")
+
+    def test_annexure_and_tables(self):
+        self.assertEqual(len(self.doc.unit("9").tables), 1)
+        annex = self.doc.unit("A1")
+        self.assertEqual(annex.text.split("\n")[0], "Annexure-1")
+        self.assertEqual(annex.tables[0][1], ["Savings jar", "5,000 florins"])
+
+    def test_footnote_at_the_foot_stays_with_its_item(self):
+        self.assertEqual([f.mark for f in self.doc.unit("6(b)").footnotes], ["1"])
+        self.assertEqual(self.doc.endnotes, [])
+
+    def test_nothing_is_dropped(self):
+        self.assertEqual(self.doc.stats["source_key_chars"], self.doc.stats["captured_key_chars"])
+        self.assertEqual(self.doc.notes, [])
+
+    def test_a_gap_in_the_letters_fails_the_checks(self):
+        broken = self.html.replace(b"<p>e. Sending bank", b"<p>f. Sending bank")
+        self.assertNotEqual(broken, self.html)
+        with self.assertRaises(checks.CheckError):
+            checks.run(rbi_html.parse(broken))
+
+
+class CoveringLetterTest(unittest.TestCase):
+    """A Direction in the usual layout behind a covering letter, with its repeal printed as "I."."""
+
+    def test_letter_left_out_and_repeal_kept(self):
+        html = (SAMPLES / "meridia-lantern-customer-directions.html").read_text()
+        title = '<p class="head">Central Bank of Meridia (Lantern Banks – Knowing the Jar Holder) Directions, 2031</p>'
+        letter = ("<p>Dear Sir / Madam,</p>" + title +
+                  "<p>The rules on knowing jar holders are brought together below.</p>"
+                  "<p>2. These Directions are issued under the Lantern Banking Act.</p>"
+                  "<p>Yours faithfully,</p><hr>")
+        html = html.replace(title, letter + title, 1)
+        html = html.replace("<p>(Ms. Ilse Varga)",
+                            '<p class="head">Chapter IV - Repeal</p>'
+                            "<p>I. The circulars listed below are repealed.</p>"
+                            "<table><tr><td>No.</td><td>Circular</td></tr><tr><td>1</td><td>Jar holders</td></tr></table>"
+                            "<p>(Ms. Ilse Varga)")
+        doc = rbi_html.parse(html)
+        checks.run(doc)
+        self.assertEqual([u.id for u in doc.units],
+                         ["1", "2", "2(1)", "2(2)", "3", "3(i)", "3(ii)", "3(iii)", "4", "4(1)", "4(2)", "5", "6", "I"])
+        self.assertEqual(doc.number, "CBM/DOR/2031-32/64")
+        self.assertEqual(doc.issued, "2031-03-03")
+        self.assertEqual([e[0] for e in doc.excluded], ["covering letter", "table of contents", "signature"])
+        self.assertNotIn("Lantern Banking Act", doc.unit("2").text)
+        self.assertEqual(len(doc.unit("I").tables), 1)
+        self.assertEqual(doc.stats["source_key_chars"], doc.stats["captured_key_chars"])
 
 
 if __name__ == "__main__":

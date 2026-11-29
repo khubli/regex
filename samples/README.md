@@ -6,6 +6,7 @@ Invented documents for tests and the demo. Nothing here comes from a real regula
 | --- | --- | --- |
 | `meridia-lantern-directions.html` | A central bank's Master Direction page, in an updated version with amendment endnotes | Hand-written |
 | `meridia-lantern-customer-directions.html` | A second Master Direction from the same central bank, as issued, on knowing the customer: the tests load it beside the first, so one regulator has two baselines | Hand-written |
+| `meridia-lantern-transfer-directions.html` | A third Master Direction from the same central bank, on transfers, in the layout that numbers its sections in heading lines, behind a covering letter | Hand-written |
 | `make_tidepay_pdf.py` | A payment operator's consolidated circular, as a PDF | Run it to write `tidepay-consolidated-circular.pdf` here (needs reportlab). The PDF is not committed, because this repo ignores every `*.pdf`; the tests build it in a temporary folder |
 | `make_meridia_versions.py` | The earlier versions a central bank keeps of that page | Rebuilds the three versions before the committed one by undoing the invented amendments; the tests call it, or run it to write them to a folder |
 | `entries/*.toml` | Hand-written change entries | Four invented amendments to the Meridia Directions (the fourth AI-drafted and awaiting its published version), one standalone Tidepay circular and one restricted one |

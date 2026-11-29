@@ -13,10 +13,25 @@ Unnumbered paragraphs (provisos, notes, explanations, the body under a title
 line) belong to the numbered paragraph above. A continuation that follows a list
 belongs to the list's parent, not its last item.
 
+Some Directions (the payments ones) number their sections in heading lines instead:
+
+    <p class=head>4. Definitions      section            id 4
+    a.  or  (a)                       lettered item      id 4(a)   (a p or a p.head)
+    i.  or  (i)                       roman item         id 7(i), or 6(a)(i) under a lettered item
+    I.                                upper roman item   id 5(I)
+    <p class=head>Annexure-1          annexure           id A1, its lines and tables kept whole
+
+In such a document "i." is a letter when it follows "h.", and a roman numeral otherwise. A page
+that opens with a covering letter, a rule and the Directions' own title again keeps only the
+Directions: the letter's number and date are read, and its numbered paragraphs are left out.
+An "I." paragraph straight under a chapter heading (a repeal printed that way) is a paragraph
+of its own, id I.
+
 Two kinds of footnote: numbered ones are the regulator's text, printed directly
-under their paragraph, and are kept with it. Roman endnotes after the rule at the
-foot record amendment history; they are kept apart and their numbers are never
-used as ids, because they are renumbered in every version.
+under their paragraph (or, in a headed document, at the foot), and are kept with it.
+Roman endnotes after the rule at the foot record amendment history; they are kept
+apart and their numbers are never used as ids, because they are renumbered in every
+version.
 """
 import datetime
 import re
@@ -31,6 +46,8 @@ RE_PARA = re.compile(r"^(\d{1,3})\.\s+")
 RE_SUB = re.compile(r"^\((\d{1,2})\)\s*")
 RE_ITEM = re.compile(r"^\(([ivx]+)\)\s*")
 RE_BARE_ITEM = re.compile(r"^([ivx]+)\.\s+")
+RE_UPPER_ITEM = re.compile(r"^([IVX]+)\.\s+")
+RE_LETTER = re.compile(r"^(?:\(([a-z])\)\s*|([a-z])\.\s+)")
 RE_FOOTNOTE = re.compile(r"^(\d{1,2})\s+")
 # "Explanation: (i) ..." with its first item on the explanation's own line. The items of such an
 # explanation are kept as lines of the paragraph it explains, not as sub-paragraphs: RBI cites them as
@@ -62,6 +79,35 @@ def _text_and_marks(el):
     return squash(copy.get_text(" ")), marks
 
 
+def _is_head(el):
+    return getattr(el, "name", None) == "p" and "head" in (el.get("class") or [])
+
+
+def _cover_end(children):
+    """Where the Directions start on a page that opens with a covering letter, else 0.
+
+    The letter carries the Directions' title, then a rule, then the title again over the
+    Directions themselves (with an "Annex" line or a reference between them on some pages).
+    """
+    heads = [(i, key(RE_UPDATED.sub("", el.get_text(" ")))) for i, el in enumerate(children) if _is_head(el)]
+    heads = [(i, k) for i, k in heads if k]
+    if not heads or len(heads[0][1]) < 20:
+        return 0
+    first_at, first = heads[0]
+    for i, k in heads[1:]:
+        ruled = any(getattr(el, "name", None) == "hr" for el in children[first_at + 1:i])
+        if ruled and len(k) >= 20 and (k == first or k in first or first in k):
+            return i
+    return 0
+
+
+def _plain_text(el):
+    copy = bs4.BeautifulSoup(str(el), "lxml")
+    for s in copy.find_all("sup"):
+        s.decompose()
+    return copy.get_text(" ")
+
+
 def _date(s):
     for fmt in ("%B %d, %Y", "%b %d, %Y", "%d %B %Y"):
         try:
@@ -84,17 +130,70 @@ def parse(html: bytes | str) -> ParsedDocument:
     explaining = None             # the unit whose inline explanation's items are still running
     seen_title = False
     toc_skipped = False
+    left_out = 0                  # letters and digits of the source left out by rule (contents, covering letter)
+    children = list(body.children)
+    annex = None                  # the annexure unit whose lines are running
+    annexes = 0
+    after_chapter = False         # a chapter heading, and no unit since
+    letters = {}                  # unit id -> its last lettered child's letter (headed documents)
+
+    cover = _cover_end(children)
+    if cover:
+        lines = 0
+        for el in children[:cover]:
+            if isinstance(el, bs4.element.Comment):
+                continue
+            text = squash(str(el) if getattr(el, "name", None) is None else _plain_text(el))
+            left_out += len(key(text))
+            if not text or getattr(el, "name", None) != "p":
+                continue
+            lines += 1
+            if doc.number is None and RE_NUMBER.search(text):
+                doc.number = RE_NUMBER.search(text).group(0)
+            elif doc.issued is None and _date(text):
+                doc.issued = _date(text)
+        doc.excluded.append(["covering letter", "%d paragraphs" % lines])
+        children = children[cover:]
+    # a headed document: its first numbered paragraph is a heading line ("1. Short Title")
+    numbered = [el for el in children if getattr(el, "name", None) == "p" and RE_PARA.match(squash(_plain_text(el)))]
+    headed = bool(numbered) and _is_head(numbered[0])
 
     def add(uid, parent, level, text, marker, source="printed"):
         u = Unit(id=uid, parent=parent.id if parent else None, level=level, text=text,
                  heading=" / ".join(h for h in (chapter, section) if h) or None,
                  marker=marker, marker_source=source)
         doc.units.append(u)
+        nonlocal after_chapter
+        after_chapter = False
         captured.append(marker)
         captured.append(text)
         return u
 
-    for el in body.children:
+    def headed_child(text, marks):
+        """A lettered, roman or upper roman item inside a numbered section of a headed document."""
+        nonlocal cur, sub
+        lm, rm, um = RE_LETTER.match(text), RE_ITEM.match(text) or RE_BARE_ITEM.match(text), RE_UPPER_ITEM.match(text)
+        if lm:
+            letter = lm.group(1) or lm.group(2)
+            last = letters.get(para.id)
+            expected = "a" if last is None else chr(ord(last) + 1)
+            if letter == expected or not rm:
+                letters[para.id] = letter
+                sub = cur = add("%s(%s)" % (para.id, letter), para, 2, text[lm.end():], text[:lm.end()])
+                cur._marks = marks
+                return True
+        if rm and explaining is not cur:
+            parent = sub or para
+            cur = add("%s(%s)" % (parent.id, rm.group(1)), parent, parent.level + 1, text[rm.end():], text[:rm.end()])
+            cur._marks = marks
+            return True
+        if um:
+            sub = cur = add("%s(%s)" % (para.id, um.group(1)), para, 2, text[um.end():], text[:um.end()])
+            cur._marks = marks
+            return True
+        return False
+
+    for el in children:
         name = getattr(el, "name", None)
         if name is None:
             if squash(str(el)):
@@ -115,6 +214,25 @@ def parse(html: bytes | str) -> ParsedDocument:
             text = squash(el.get_text(" "))
             if not text:
                 continue
+            if headed and seen_title:
+                plain, marks = _text_and_marks(el)
+                m = RE_PARA.match(plain)
+                if m:
+                    para = cur = add(m.group(1), None, 1, plain[m.end():], plain[:m.end()])
+                    cur._marks = marks
+                    sub = explaining = annex = None
+                    last_plain = None
+                    continue
+                if annex is None and para is not None and headed_child(plain, marks):
+                    last_plain = None
+                    continue
+                if text.lower().startswith("annex"):
+                    annexes += 1
+                    annex = para = cur = add("A%d" % annexes, None, 1, plain, "")
+                    cur._marks = marks
+                    sub = None
+                    last_plain = None
+                    continue
             captured.append(text)
             doc.headings.append(text)
             last_plain = None
@@ -125,6 +243,7 @@ def parse(html: bytes | str) -> ParsedDocument:
                 doc.version_label = squash(m.group(1)) if m else "as issued"
             elif text.lower().startswith("chapter"):
                 chapter, section, schedule = text, None, None
+                after_chapter = True
             elif text.lower().startswith("schedule"):
                 schedules += 1
                 schedule, section = "S%d" % schedules, text
@@ -145,6 +264,8 @@ def parse(html: bytes | str) -> ParsedDocument:
             if cur is None:
                 if toc_skipped:
                     doc.notes.append("table before the first paragraph, not the contents")
+                else:
+                    left_out += len(key(_plain_text(el)))
                 toc_skipped = True
                 doc.excluded.append(["table of contents", "%d rows" % len(rows)])
                 continue            # contents table: excluded by rule, and left out of the conservation count
@@ -204,6 +325,12 @@ def parse(html: bytes | str) -> ParsedDocument:
                 continue
             captured.pop()
 
+        if annex is not None:
+            cur.add_line(text)
+            cur._marks = getattr(cur, "_marks", []) + marks
+            captured.append(text)
+            continue
+
         if schedule:
             m = RE_BARE_ITEM.match(text) or RE_ITEM.match(text)
             if m:
@@ -232,7 +359,20 @@ def parse(html: bytes | str) -> ParsedDocument:
             cur._marks = marks
             last_plain = None
             continue
-        m = RE_ITEM.match(text) or RE_BARE_ITEM.match(text)
+        if headed:
+            if headed_child(text, marks):
+                last_plain = None
+                continue
+        else:
+            m = RE_UPPER_ITEM.match(text) if after_chapter else None
+            if m:
+                # "I." straight under a chapter heading, as the repeal paragraph of some Directions is printed
+                para = cur = add(m.group(1), None, 1, text[m.end():], text[:m.end()])
+                sub = explaining = None
+                cur._marks = marks
+                last_plain = None
+                continue
+        m = None if headed else RE_ITEM.match(text) or RE_BARE_ITEM.match(text)
         if m and explaining is not cur:
             parent = sub or para
             cur = add("%s(%s)" % (parent.id, m.group(1)), parent, parent.level + 1, text[m.end():], text[:m.end()])
@@ -259,24 +399,25 @@ def parse(html: bytes | str) -> ParsedDocument:
     by_mark = {}
     for u in doc.units:
         for mk in getattr(u, "_marks", []):
-            if not mk.isdigit():
+            if not mk.isdigit() or headed:     # a headed document prints its numbered footnotes at the foot too
                 by_mark.setdefault(mk, u.id)
         if hasattr(u, "_marks"):
             del u._marks
+    kept = []
     for note in doc.endnotes:
         mark = note[0]
         note[0] = by_mark.get(mark)
+        if headed and mark and mark.isdigit() and note[0] is not None:
+            # a headed document's numbered footnotes are the regulator's text: they go with their unit
+            doc.unit(note[0]).footnotes.append(Footnote(mark=mark, text=note[1]))
+            continue
         if note[0] is None:
             doc.notes.append("endnote not referenced from any paragraph")
+        kept.append(note)
+    doc.endnotes = kept
 
-    source = bs4.BeautifulSoup(str(body), "lxml")
-    for s in source.find_all("sup"):
-        s.decompose()
-    toc = source.find("table")
-    if toc is not None and doc.excluded and doc.excluded[0][0] == "table of contents":
-        toc.decompose()
     doc.stats = {
-        "source_key_chars": len(key(source.get_text(" "))),
+        "source_key_chars": len(key(_plain_text(body))) - left_out,
         "captured_key_chars": len(key(" ".join(captured))),
         "units": len(doc.units),
         "from_list_position": sum(u.marker_source == "position" for u in doc.units),

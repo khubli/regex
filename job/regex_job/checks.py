@@ -29,6 +29,8 @@ def _expected(first: str, n: int):
         return [chr(97 + i) for i in range(n)]
     if first == "A":
         return [chr(65 + i) for i in range(n)]
+    if first == "I":
+        return [r.upper() for r in ROMAN[:n]]
     return None
 
 
@@ -50,7 +52,8 @@ def structure_failures(doc) -> list:
         groups = {}
         for k in kids:
             m = _last_marker(k.id)
-            kind = "digit" if m.isdigit() else "upper" if re.fullmatch(r"[A-Z]", m) else "lower" if re.fullmatch(r"[a-z]+", m) else "other"
+            kind = ("digit" if m.isdigit() else "upper" if re.fullmatch(r"[A-Z]|[IVX]+", m)
+                    else "lower" if re.fullmatch(r"[a-z]+", m) else "other")
             groups.setdefault(kind, []).append(m)
         for kind, marks in groups.items():
             if kind == "other":

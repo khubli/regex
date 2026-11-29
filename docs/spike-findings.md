@@ -206,3 +206,15 @@ Run on 2026-11-20 from GitHub-hosted runners: the listings and one circular page
 - **Inner lists**: one section carries a numbered list of its own (1.1 to 2.5) that is not the circular's numbering; out-of-sequence numbers stay in the text of the paragraph they sit in, with a note.
 - **Later circulars**: the one sampled (October 2026) cites no paragraph of the master circular. Many SEBI circulars stand alone until SEBI reissues the master circular, which renumbers sections.
 - Effect: SEBI paragraph ids are "PART I", "15", "15.3.2.1", "Annexure-1" and "Appendix". An amendment that names paragraphs is entered as awaiting, as for RBI; a reissue of the master circular raises an alert and is loaded as a new baseline by hand, because its numbering is not the old one's.
+
+## Spike 7: the next products' RBI Directions
+
+Run on 2026-11-29 from GitHub-hosted runners, a handful of requests six seconds apart, with the engine's RBI parser as it stood and with a change under test.
+
+- **Interest Rates on Advances and Credit Cards and Debit Cards** parse as the deposits Directions do and are loaded (loans and cards).
+- **Credit Facilities** (875 units) does not pass the checks yet: several paragraphs restart their sub-numbering part-way (a second run of (1), (2) or (i), (ii) under the same paragraph), one list starts at (ii), the top level skips two numbers, and the text count is a few characters over. Parked until the payments Directions are in.
+- **Payments Directions come in a second layout.** BBPS, e-mandate and authentication number their sections in heading lines ("4. Definitions"), with the content below as plain lines, lettered lines ("a." or "(a)", sometimes as heading lines themselves), roman lines ("i."), upper roman lines ("I.") and lists, and end with annexures. The old parser found no paragraphs in two of them and the wrong ones in the third. "i." is a letter in one list (after "h.") and a roman numeral in another, so it is read by what came before it.
+- **Covering letters.** Two pages (BBPS, Domestic Money Transfer) open with the covering letter, whose own numbered paragraphs ("2.", "3.") collided with the Directions' numbering. The letter ends with a rule and the Directions' title printed again; everything before that second title is left out, after its number and date are read.
+- **Domestic Money Transfer** is in the usual layout, apart from its repeal: one paragraph printed "I." under the last chapter heading. It is kept as a paragraph with that id.
+- **Footnotes at the foot.** The headed Directions print their numbered footnotes after a rule at the end of the page, not under the paragraph; they are kept with the paragraph that carries the marker.
+- Effect: with the second layout read only where the first numbered paragraph is a heading line, all four payments Directions pass the checks (23, 61, 32 and 34 units), and the deposits (both versions), advances, cards and Credit Facilities parses are identical to before, ids and text.
