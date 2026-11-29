@@ -95,6 +95,26 @@ def references(con, t):
     return [(r[2], r[3], r[4]) for r in con.execute("PRAGMA foreign_key_list(%s)" % t)]
 
 
+def depths(rs, cols, col):
+    """How deep each row sits under the rows of its own table it points at through `col` (paragraph.parent_id)."""
+    at, ia = cols.index(col), cols.index("id")
+    up = {r[ia]: r[at] for r in rs}
+    memo = {}
+
+    def depth(i):
+        chain = []
+        while i in up and i not in memo and i not in chain:
+            chain.append(i)
+            i = up[i]
+        d = memo.get(i, -1 if i not in up else 0)
+        for j in reversed(chain):
+            d += 1
+            memo[j] = d
+        return memo[chain[0]] if chain else memo.get(i, 0)
+
+    return {i: depth(i) for i in up}
+
+
 def changes(con, now):
     """The statements that turn D1's rows (`now`) into the build's (`con`), touching only rows that differ.
 
@@ -147,8 +167,15 @@ def changes(con, now):
         cols, key = p["cols"], p["key"]
         redo = sorted(p["redo"], key=lambda i: tuple("" if v is None else str(v) for v in i)) if not key else sorted(p["redo"], key=repr)
         gone = [i for i in redo if p["old_by"].get(i)]
+        # A table that points at itself (paragraph, product) deletes its deepest rows first and inserts
+        # its shallowest first: each DELETE of a chunk is checked on its own, and a chunk may not take a
+        # parent while a child in a later chunk still points at it (29 Nov 2026, when a second RBI
+        # baseline renumbered every paragraph and the deploy stopped on a foreign key).
+        own = [col for parent, col, pcol in references(con, t) if parent == t and pcol == "id"] if key == ["id"] else []
+        old_depth = depths([r for rs in p["old_by"].values() for r in rs], cols, own[0]) if own else {}
+        new_depth = depths(rows(con, t, cols), cols, own[0]) if own else {}
         if key == ["id"]:
-            ids = sorted(i[0] for i in gone)
+            ids = sorted((i[0] for i in gone), key=lambda v: (-old_depth.get(v, 0), v))
             dels = ["DELETE FROM %s WHERE id IN (%s);" % (t, ", ".join(literal(v) for v in ids[n:n + CHUNK]))
                     for n in range(0, len(ids), CHUNK)]
         elif key:
@@ -159,6 +186,8 @@ def changes(con, now):
                     for i in gone]
         want = set(p["redo"])
         ins = [r for r in rows(con, t, cols) if p["ident"](r) in want]          # in the build's own order
+        if own:
+            ins.sort(key=lambda r: new_depth.get(r[cols.index("id")], 0))         # stable: build order within a depth
         deletes[t] = dels
         inserts[t] = [insert(t, cols, r) for r in ins]
         gone_n = sum(len(p["old_by"][i]) for i in gone)
