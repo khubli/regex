@@ -32,6 +32,10 @@ RE_SUB = re.compile(r"^\((\d{1,2})\)\s*")
 RE_ITEM = re.compile(r"^\(([ivx]+)\)\s*")
 RE_BARE_ITEM = re.compile(r"^([ivx]+)\.\s+")
 RE_FOOTNOTE = re.compile(r"^(\d{1,2})\s+")
+# "Explanation: (i) ..." with its first item on the explanation's own line. The items of such an
+# explanation are kept as lines of the paragraph it explains, not as sub-paragraphs: RBI cites them as
+# the explanation to that paragraph, and taking (ii) as an item with no (i) before it would leave a gap.
+RE_EXPLAIN_INLINE = re.compile(r"^Explanations?\s*[:.\-\u2013\u2014]?\s*\(i\)\s")
 RE_SIGNATURE = re.compile(r"^\([^()\d]{3,}\)\s*\S")
 RE_NUMBER = re.compile(r"\b[A-Z]{2,5}/[A-Za-z()./-]*\d{4}-\d{2}/\d+")
 RE_UPDATED = re.compile(r"\(\s*Updated as on ([^)]+)\)", re.I)
@@ -77,6 +81,7 @@ def parse(html: bytes | str) -> ParsedDocument:
     schedule = None
     schedules = 0
     last_plain = None             # (unit, line) of the last unmarked body paragraph, for the signature rule
+    explaining = None             # the unit whose inline explanation's items are still running
     seen_title = False
     toc_skipped = False
 
@@ -216,23 +221,27 @@ def parse(html: bytes | str) -> ParsedDocument:
         if m:
             para = cur = add(m.group(1), None, 1, text[m.end():], text[:m.end()])
             sub = None
+            explaining = None
             cur._marks = marks
             last_plain = None
             continue
         m = RE_SUB.match(text)
         if m:
             sub = cur = add("%s(%s)" % (para.id, m.group(1)), para, 2, text[m.end():], text[:m.end()])
+            explaining = None
             cur._marks = marks
             last_plain = None
             continue
         m = RE_ITEM.match(text) or RE_BARE_ITEM.match(text)
-        if m:
+        if m and explaining is not cur:
             parent = sub or para
             cur = add("%s(%s)" % (parent.id, m.group(1)), parent, parent.level + 1, text[m.end():], text[:m.end()])
             cur._marks = marks
             last_plain = None
             continue
 
+        if RE_EXPLAIN_INLINE.match(text):
+            explaining = cur
         cur.add_line(text)
         cur._marks = getattr(cur, "_marks", []) + marks
         captured.append(text)
