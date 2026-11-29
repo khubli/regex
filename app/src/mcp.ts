@@ -4,13 +4,13 @@
 // See https://modelcontextprotocol.io/specification/2025-06-18/basic/transports
 import * as Q from "./db.ts";
 import { addDays, deadlines, isIsoDate, productName, productSlug, resolveTopics, status } from "./model.ts";
-import { REVIEW, VERIFY, regulator } from "./views.ts";
+import { REVIEW, SUMMARY_REVIEW, VERIFY, regulator } from "./views.ts";
 
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const SERVER = { name: "regex", title: "Regex", version: "0.1.0" };
 
 const INSTRUCTIONS = `Regex tracks Indian financial-regulator rules (RBI, NPCI, SEBI) by paragraph, and the change entries that say what each circular amended, who must act and by when.
-Keep three things apart when you answer: regulator_text is what the regulator published; regex_summary is Regex's own summary of a change, and its review_state says whether a person wrote or checked it; regex_interpretation (system impact) is Regex's reading, not the regulator's words. Say which is which.
+Keep three things apart when you answer: regulator_text is what the regulator published; regex_summary is Regex's own summary of a change, and its review_state says whether a person wrote or checked it; regex_interpretation (system impact) is Regex's reading, not the regulator's words; regex_rule_summary (in get_rules) is Regex's own short summary of a product's rules on a topic, each line citing the paragraphs it rests on. Say which is which.
 Cite the paragraph and its url for every rule you state. If no paragraph supports a statement, say so rather than state it as fact.
 Restricted circulars exist but are not public; Regex has no content for them.
 Typical use: search for words, or get_rules for a product; then get_paragraph or get_change for the full text and history.`;
@@ -143,16 +143,27 @@ const TOOLS: Tool[] = [
   },
   {
     name: "get_rules", title: "Rules in force for a product",
-    description: "The paragraphs in force on a date (default today) for a product, grouped by topic. Without a topic it lists topics and paragraph excerpts; with a topic it returns full regulator text. Paragraphs with a change coming later say so.",
+    description: "The paragraphs in force on a date (default today) for a product, grouped by topic, with Regex's own summary of each topic where one is written (regex_rule_summary: Regex's words, not the regulator's; each line cites its paragraphs and says if it is out of date). Without a topic it lists topics and paragraph excerpts; with a topic it returns full regulator text. Paragraphs with a change coming later say so.",
     inputSchema: { type: "object", properties: {
       product: { type: "string", description: "Product name from list_products" },
       topic: { type: "string", description: "Optional topic name from an earlier get_rules answer, for full text" },
       on: { type: "string", description: "Optional date, YYYY-MM-DD; default today" },
     }, required: ["product"], additionalProperties: false },
     async run(db, ctx, args) {
-      const { names } = await productIds(db, str(args, "product", true));
+      const { names, ids } = await productIds(db, str(args, "product", true));
       const on = date(args, "on") ?? ctx.today;
       const topic = str(args, "topic")?.toLowerCase();
+      const summary = await Q.ruleSummary(db, [...ids!][0], on);
+      const summaryOf = (docId: number, name: string) => {
+        const lines = summary.filter((l) => l.document_id === docId && l.topic === name);
+        if (!lines.length) return {};
+        return { regex_rule_summary: {
+          review_state: [...new Set(lines.map((l) => SUMMARY_REVIEW[l.review_state] ?? l.review_state))].join("; "),
+          ...(lines[0].written ? { written: lines[0].written } : {}),
+          lines: lines.map((l) => ({ text: l.text, out_of_date: !!l.out_of_date,
+            cites: l.cites.map((c) => ({ para: c.para_id, paragraph_id: c.paragraph_id, url: paraUrl(ctx, c.paragraph_id) })) })),
+        } };
+      };
       const out = [];
       for (const doc of await Q.mappedBaselines(db)) {
         const [paras, rules, coming] = await Promise.all([Q.paragraphsOn(db, doc.id, on), Q.topicRules(db, doc.id), Q.comingChanges(db, doc.id, on)]);
@@ -174,7 +185,7 @@ const TOOLS: Tool[] = [
           }]);
         }
         if (groups.size) out.push({ regulator: regulator(doc.source), baseline: doc.circular_number, title: doc.title, source_url: doc.source_url,
-          topics: [...groups].map(([name, paragraphs]) => ({ topic: name, paragraphs })) });
+          topics: [...groups].map(([name, paragraphs]) => ({ topic: name, ...summaryOf(doc.id, name), paragraphs })) });
       }
       return { on, product: str(args, "product"), ...(topic ? { topic } : {}), baselines: out,
         ...(out.length ? {} : { note: topic ? "No paragraphs in force under that topic." : "No mapped paragraphs in force for this product." }) };

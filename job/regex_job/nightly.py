@@ -7,6 +7,8 @@ Run through regex_job.instance:
     python -m regex_job.instance --dir ../my-regex nightly --no-draft # list, fetch and store; leave drafting for later
     python -m regex_job.instance --dir ../my-regex nightly --try rbi <notification URL>
                                     # draft one circular into raw/tries/ only, to compare with a hand entry
+    python -m regex_job.instance --dir ../my-regex nightly --summaries
+                                    # only step 5, with no nightly limit: the first drafting of the summaries
 
 Expects raw/regex.sqlite built first (regex_job.instance build). Settings are regex.toml's [reader].
 
@@ -24,7 +26,11 @@ Each night:
    AI-drafted entries awaiting it; if they agree, add it to versions.toml and originals.sha256 and
    turn those entries' awaiting paragraphs into applied ones. If not, raise an alert and change
    nothing for that version.
-5. Write seen.json, raw/nightly-report.json and raw/nightly-new-files.txt (originals for R2).
+5. Draft the rule summary (regex_job.summary) of each covered product's topics that has none, and
+   redraft an AI-drafted one that is out of date because a paragraph it cites has changed, a few a
+   night, into summaries/<product>.toml. A hand-written or corrected topic that is out of date is
+   reported, never overwritten.
+6. Write seen.json, raw/nightly-report.json and raw/nightly-new-files.txt (originals for R2).
    Exit 1 if anything needs a person: a list that failed, a draft that failed, a version that
    disagrees. What did work is still written, so the next run does not repeat it.
 
@@ -43,10 +49,11 @@ import tempfile
 import tomllib
 import traceback
 
-from . import amend, checks, draft, entry, llm, normalise, rbi_html, reader, sources
+from . import amend, checks, draft, entry, llm, normalise, rbi_html, reader, sources, summary
 from .instance import add_original
 
-LIMITS = {"drafts_per_night": 6, "attempts": 3, "delay_seconds": 6}
+LIMITS = {"drafts_per_night": 6, "attempts": 3, "delay_seconds": 6, "summaries_per_night": 8}
+SUMMARIES_AT_ONCE = 200          # --summaries: every topic, within reason
 VERSIONS_HEADER = """# The RBI baseline's own published versions since the one loaded, oldest first, each with the
 # entries (in entries/rbi/) whose paragraph changes it carries. The build applies them in this
 # order and refuses a version whose paragraph diff differs from what its entries name. The
@@ -74,7 +81,8 @@ class Run:
         self.fetch = sources.Fetcher(delay=self.limits["delay_seconds"], log=log,
                                      user_agent=self.cfg.get("user_agent") or sources.USER_AGENT)
         self.report = {"started": now(), "listed": {}, "new": [], "drafted": [], "listed_only": [], "entered_already": [],
-                       "not_relevant": [], "waiting": [], "failed": [], "version": None, "alerts": []}
+                       "not_relevant": [], "waiting": [], "failed": [], "version": None, "alerts": [],
+                       "summaries": {"drafted": [], "failed": [], "by_hand_out_of_date": [], "waiting": 0}}
         self.new_files = []
         self.provider = None
         if not args.no_draft:
@@ -203,6 +211,7 @@ class Run:
             self.report["waiting"].append(it.key)
         if not self.args.seed:
             self.watch_rbi_version()
+            self.summaries(self.limits["summaries_per_night"])
         else:
             self.report["seeded"] = sum(1 for r in self.items.values() if r["status"] == "before reader")
 
@@ -385,7 +394,68 @@ class Run:
         self.report["version"] = {"label": doc.version_label, "result": "applied", "entries": names,
                                   "paragraphs": out.get("paragraphs"), "warnings": out.get("warnings")}
 
-    # ---- 5. write
+    # ---- 5. rule summaries
+
+    def summaries(self, limit):
+        """Draft missing topics and redraft out-of-date AI-drafted ones, up to limit; rewrite the files that changed."""
+        if self.provider is None:
+            return
+        rep = self.report["summaries"]
+        on = reader.today_in_india()
+        con = sqlite3.connect(self.inst.db)
+        try:
+            files, order, todo = {}, {}, []
+            for doc_id, src, number, title in con.execute(
+                    "SELECT d.id, s.name, d.circular_number, d.title FROM document d JOIN source s ON s.id = d.source_id "
+                    "WHERE d.type = 'baseline' AND EXISTS (SELECT 1 FROM topic_map m WHERE m.document_id = d.id)").fetchall():
+                doc = {"id": doc_id, "source": src, "number": number, "title": title}
+                force = summary.in_force(con, doc_id, on)
+                products = [r[0] for r in con.execute(
+                    "SELECT DISTINCT p.name FROM (SELECT product_id FROM topic_map WHERE document_id = ? UNION "
+                    "SELECT product_id FROM topic_map_also WHERE document_id = ?) m JOIN product p ON p.id = m.product_id "
+                    "JOIN product_place pp ON pp.product_id = p.id ORDER BY p.name", (doc_id, doc_id))]
+                for product in products:
+                    if product not in files:
+                        path = self.inst.summaries / (summary.slug(product) + ".toml")
+                        files[product] = summary.read(path) if path.exists() else {"product": product, "topics": []}
+                    have = {t["name"]: t for t in files[product]["topics"]}
+                    names = summary.topics_for(con, doc_id, product, on)
+                    order.setdefault(product, []).extend(names)
+                    for name in names:
+                        t = have.get(name)
+                        gone = [c for line in t["lines"] for c in line["cites"] if c not in force] if t else []
+                        stale = (summary.out_of_date(t, force) + gone) if t else []
+                        if t is None:
+                            todo.append((doc, product, name, "new"))
+                        elif stale and t["review_state"] == "ai_drafted":
+                            todo.append((doc, product, name, "out of date"))
+                        elif stale:
+                            rep["by_hand_out_of_date"].append({"product": product, "topic": name, "paragraphs": sorted(set(stale))})
+            changed = set()
+            for doc, product, name, why in todo[:limit]:
+                try:
+                    t, flags = summary.draft(self.provider, con, doc, product, name, on)
+                except (llm.LLMError, summary.SummaryError) as e:
+                    rep["failed"].append({"product": product, "topic": name, "error": str(e)[:300]})
+                    self.alert("rule summary %s / %s: %s" % (product, name, str(e)[:300]))
+                    continue
+                topics = [x for x in files[product]["topics"] if x["name"] != name] + [t]
+                rank = {n: i for i, n in enumerate(order[product])}
+                files[product]["topics"] = sorted(topics, key=lambda x: rank.get(x["name"], len(rank)))
+                changed.add(product)
+                rep["drafted"].append({"product": product, "topic": name, "why": why, "lines": len(t["lines"]), "flags": flags})
+            rep["waiting"] = max(0, len(todo) - limit)
+        finally:
+            con.close()
+        for product in sorted(changed):
+            self.inst.summaries.mkdir(exist_ok=True)
+            header = ["Regex's rule summary of %s, by topic: Regex's words, each line citing the paragraphs it rests on." % product,
+                      "Drafted by the nightly reader (regex_job.summary). To correct a topic by hand, edit it and set",
+                      'review_state = "corrected"; the reader then reports it when it goes out of date instead of redrafting.']
+            (self.inst.summaries / (summary.slug(product) + ".toml")).write_text(
+                summary.to_toml(files[product], header=header), encoding="utf-8")
+
+    # ---- 6. write
 
     def finish(self):
         self.state.pop("last_run", None)       # the run's own time is in the report, so a quiet night commits nothing
@@ -422,6 +492,15 @@ def markdown(r):
             out.append("- %s: %s" % (k.replace("_", " ").capitalize(), ", ".join(r[k])))
     if r.get("version"):
         out.append("- RBI baseline page: %s (%s)" % (r["version"]["result"], r["version"].get("label")))
+    sm = r.get("summaries") or {}
+    for d in sm.get("drafted", []):
+        out.append("- Rule summary %s / %s: %s, %d lines%s" % (d["product"], d["topic"], d["why"], d["lines"],
+                                                             "; flags: " + "; ".join(d["flags"]) if d["flags"] else ""))
+    for d in sm.get("by_hand_out_of_date", []):
+        out.append("- Rule summary %s / %s is out of date (%s); it was written or corrected by a person, so redraft it by hand"
+                   % (d["product"], d["topic"], ", ".join(d["paragraphs"])))
+    if sm.get("waiting"):
+        out.append("- Rule summaries still to draft: %d" % sm["waiting"])
     for a in r["alerts"]:
         out.append("- **Alert:** %s" % a)
     return "\n".join(out) + "\n\n"
@@ -480,7 +559,12 @@ def main(inst, args):
         return try_one(inst, args)
     run = Run(inst, args)
     try:
-        run.run()
+        if getattr(args, "summaries", False):
+            if run.provider is None:
+                run.alert("no LLM configured: %s" % run.report.get("llm"))
+            run.summaries(SUMMARIES_AT_ONCE)
+        else:
+            run.run()
     except Exception as e:                 # write what was done, then fail loudly
         run.alert("the run stopped: %s: %s" % (type(e).__name__, e))
         traceback.print_exc()

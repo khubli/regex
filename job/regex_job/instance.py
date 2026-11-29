@@ -2,7 +2,7 @@
 
     python -m regex_job.instance build             # rebuild raw/regex.sqlite and raw/d1.sql from raw/ (fetches nothing)
     python -m regex_job.instance fetch-baselines   # fetch the baselines regex.toml names into raw/ (once, at the start)
-    python -m regex_job.instance nightly [--seed | --no-draft | --try SOURCE URL]
+    python -m regex_job.instance nightly [--seed | --no-draft | --try SOURCE URL | --summaries]
     python -m regex_job.instance originals get|put|put-new FILE   # raw/ <-> the private R2 bucket
     python -m regex_job.instance site-config       # check [site] and write raw/wrangler.toml for the deploy
 
@@ -11,6 +11,7 @@ Every command takes --dir (the instance; defaults to the current folder). The in
     regex.toml          settings: baselines, the nightly reader, the site
     entries/rbi|npci|sebi/*.toml   change entries, hand-written or AI-drafted (format: regex_job.entry)
     topics/*.toml       topic maps, one per baseline (format: regex_job.topics)
+    summaries/*.toml    Regex's rule summary of each product, by topic (format: regex_job.summary)
     versions.toml       the RBI baseline's published versions, oldest first, with the entries each carries
     seen.json           every circular the nightly reader has listed, and what it did with it
     originals.sha256    the originals the build needs, with their hashes (paths under raw/)
@@ -62,6 +63,7 @@ class Instance:
         self.db = self.raw / "regex.sqlite"
         self.entries = self.root / "entries"
         self.topics = self.root / "topics"
+        self.summaries = self.root / "summaries"
         self.versions = self.root / "versions.toml"
         self.seen = self.root / "seen.json"
         self.originals = self.root / "originals.sha256"
@@ -113,14 +115,14 @@ def read_entry(path, numbers):
 
 def build(inst):
     """Rebuild raw/regex.sqlite and raw/d1.sql from the originals in raw/, the entries and the maps."""
-    from . import amend, checks, export, load, topics
+    from . import amend, checks, export, load, reader, summary, topics
     if not inst.baselines():
         raise InstanceError("regex.toml names no [[baseline]]")
     inst.raw.mkdir(exist_ok=True)
     db = inst.db
     for p in (db, inst.raw / "d1.sql"):
         p.unlink(missing_ok=True)
-    report = {"baselines": [], "versions": [], "entries": 0, "maps": []}
+    report = {"baselines": [], "versions": [], "entries": 0, "maps": [], "summaries": []}
     con = sqlite3.connect(db)
     try:
         con.executescript(schema_sql())
@@ -154,6 +156,12 @@ def build(inst):
     report["entries"] = len(es) + len(in_chain)
     for p in sorted(inst.topics.glob("*.toml")) if inst.topics.is_dir() else []:
         report["maps"].append(topics.write(db, topics.read(p)))
+    today = reader.today_in_india()
+    for p in sorted(inst.summaries.glob("*.toml")) if inst.summaries.is_dir() else []:
+        s = summary.read(p)
+        if p.stem != summary.slug(s["product"]):
+            raise InstanceError("summaries/%s is for %s; name it %s.toml" % (p.name, s["product"], summary.slug(s["product"])))
+        report["summaries"].append(summary.write(db, s, on=today))
     con = sqlite3.connect(db)
     try:
         lines = list(export.statements(con))
@@ -322,6 +330,7 @@ def main(argv=None):
     n.add_argument("--seed", action="store_true", help="record everything listed now as seen; draft nothing")
     n.add_argument("--no-draft", action="store_true", help="list, fetch and store, but do not call the LLM")
     n.add_argument("--try", dest="try_", nargs=2, metavar=("SOURCE", "URL"), help="draft one circular into raw/tries/ only")
+    n.add_argument("--summaries", action="store_true", help="only draft the rule summaries that are missing or out of date, all of them")
     o = sub.add_parser("originals", help="move the originals between raw/ and the private R2 bucket")
     o.add_argument("verb", choices=["get", "put", "put-new"])
     o.add_argument("listing", nargs="?", help="put-new: the file listing what to upload (raw/nightly-new-files.txt)")
@@ -346,8 +355,9 @@ def main(argv=None):
             (inst.raw / "wrangler.toml").write_text(site_config(inst), encoding="utf-8")
             print("config ok: raw/wrangler.toml")
     except Exception as e:      # noqa: BLE001 - one plain line, then fail
-        from . import amend, checks, topics
-        if isinstance(e, (InstanceError, checks.CheckError, amend.AmendError, topics.MapError, ValueError, OSError)):
+        from . import amend, checks, summary, topics
+        if isinstance(e, (InstanceError, checks.CheckError, amend.AmendError, topics.MapError, summary.SummaryError,
+                          ValueError, OSError)):
             print("FAILED: %s" % e, file=sys.stderr)
             return 1
         raise

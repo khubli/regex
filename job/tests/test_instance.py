@@ -10,6 +10,7 @@ and drafts nothing without an LLM.
 import io
 import json
 import pathlib
+import re
 import shutil
 import sqlite3
 import tempfile
@@ -17,7 +18,7 @@ import types
 import unittest
 from unittest import mock
 
-from regex_job import instance, nightly, sources
+from regex_job import instance, llm, nightly, reader, sources, summary
 from tests.util import ENTRIES, SAMPLES, npci_sample, rbi_versions
 
 LISTINGS = SAMPLES / "listings"
@@ -94,6 +95,17 @@ class BuildTest(unittest.TestCase):
         con.close()
         again = instance.build(self.inst)           # rebuilt from scratch, same result
         self.assertEqual(again["statements"], out["statements"])
+
+    def test_summaries_are_loaded_and_checked(self):
+        shutil.copytree(SAMPLES / "summaries", self.inst.summaries)
+        with mock.patch.object(reader, "today_in_india", lambda: "2031-08-01"):
+            out = instance.build(self.inst)
+        self.assertEqual(sorted(s["product"] for s in out["summaries"]), ["casa", "term deposits", "upi"])
+        self.assertEqual([d for s in out["summaries"] for d in s["dropped"]], [])
+        self.assertIn("INSERT INTO rule_summary_cite", (self.inst.raw / "d1.sql").read_text())
+        (self.inst.summaries / "casa.toml").rename(self.inst.summaries / "savings.toml")
+        with self.assertRaisesRegex(instance.InstanceError, "name it casa.toml"):
+            instance.build(self.inst)
 
     def test_missing_original(self):
         (self.inst.raw / "baselines" / "tidepay.pdf").unlink()
@@ -212,6 +224,67 @@ class NightlyTest(unittest.TestCase):
         kept = (self.inst.raw / "nightly-new-files.txt").read_text().split()
         self.assertEqual(kept[0], "circulars/rbi/rbi-9102.html")
         self.assertTrue(all((self.inst.raw / k).exists() for k in kept))
+
+
+class Echo(llm.Provider):
+    """Answers every summary prompt with one line citing the first paragraph it was given."""
+    name = "fake"
+
+    def raw(self, prompt, files):
+        m = re.search(r"only from this list: (.*?)\. Every line", prompt)
+        if not m:
+            raise llm.LLMError("Echo only writes summaries")
+        first = m.group(1).split(", ")[0]
+        return json.dumps({"lines": [{"text": "A rule from %s." % first, "cites": [first]}]})
+
+
+class SummaryDraftTest(unittest.TestCase):
+    run_reader = NightlyTest.run_reader
+
+    def setUp(self):
+        NightlyTest.setUp(self)
+        p1 = mock.patch.object(reader, "today_in_india", lambda: "2031-08-01")
+        p2 = mock.patch.object(llm, "from_env", lambda env=None: Echo("echo-1"))
+        for p in (p1, p2):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_first_drafting_then_only_what_is_out_of_date(self):
+        code, _, report = self.run_reader(no_draft=False, summaries=True)
+        self.assertEqual(code, 0, report["alerts"])
+        drafted = {(d["product"], d["topic"]) for d in report["summaries"]["drafted"]}
+        self.assertIn(("casa", "who may open an account"), drafted)
+        self.assertIn(("term deposits", "penalties"), drafted)
+        self.assertIn(("upi", "settlement"), drafted)
+        self.assertNotIn(("casa", "penalties"), drafted)                        # penalties are term deposits only
+        self.assertEqual(sorted(p.name for p in self.inst.summaries.glob("*.toml")), ["casa.toml", "term-deposits.toml", "upi.toml"])
+        out = instance.build(self.inst)
+        self.assertEqual([d for s in out["summaries"] for d in s["dropped"]], [])
+
+        # Nothing changed: nothing to draft.
+        code, _, report = self.run_reader(no_draft=False, summaries=True)
+        self.assertEqual(report["summaries"]["drafted"], [])
+
+        # A cited paragraph changed since one topic was written; another, corrected by hand, changed too.
+        path = self.inst.summaries / "term-deposits.toml"
+        s = summary.read(path)
+        for t in s["topics"]:
+            if t["name"] in ("penalties", "interest rates"):
+                t["against"] = {k: "000000000000" for k in t["against"]}
+            if t["name"] == "interest rates":
+                t["review_state"] = "corrected"
+        path.write_text(summary.to_toml(s), encoding="utf-8")
+        code, _, report = self.run_reader(no_draft=False, summaries=True)
+        self.assertEqual([(d["topic"], d["why"]) for d in report["summaries"]["drafted"]], [("penalties", "out of date")])
+        self.assertEqual([d["topic"] for d in report["summaries"]["by_hand_out_of_date"]], ["interest rates"])
+        again = {t["name"]: t for t in summary.read(path)["topics"]}
+        self.assertNotEqual(set(again["penalties"]["against"].values()), {"000000000000"})
+        self.assertEqual(again["interest rates"]["review_state"], "corrected")
+
+    def test_a_quiet_night_drafts_a_few(self):
+        code, _, report = self.run_reader(no_draft=False)            # the circulars' drafts fail: Echo only writes summaries
+        self.assertEqual(len(report["summaries"]["drafted"]), nightly.LIMITS["summaries_per_night"])
+        self.assertGreater(report["summaries"]["waiting"], 0)
 
 
 class ExampleTest(unittest.TestCase):

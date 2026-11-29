@@ -1,4 +1,4 @@
-"""Build the demo database from the invented samples only: both baselines, every sample entry, the topic maps.
+"""Build the demo database from the invented samples only: both baselines, every sample entry, the topic maps and summaries.
 
     python samples/make_demo_db.py out/regex.sqlite
 
@@ -11,7 +11,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "job"))
 
-from regex_job import amend, checks, entry, load, npci_pdf, rbi_html, topics  # noqa: E402
+from regex_job import amend, checks, entry, load, npci_pdf, rbi_html, summary, topics  # noqa: E402
 from tests import util  # noqa: E402
 
 # Applied in the order their versions were published.
@@ -20,6 +20,8 @@ CHAIN = (("meridia-jars-amendment-2031", "June 01, 2031"),
          ("meridia-jars-second-amendment-2031", "September 01, 2031"))
 # Entered without a version: standalone, restricted, and an amendment whose version is not out yet.
 STANDALONE = ("tidepay-oc-12", "tidepay-oc-13-restricted", "meridia-jars-fourth-amendment-2031")
+# The demo's today (app/scripts/demo.ts, the app's tests): summaries are checked against what is in force then.
+TODAY = "2031-08-01"
 
 
 def make(path):
@@ -40,6 +42,10 @@ def make(path):
         amend.run(con, [entry.read(util.ENTRIES / (name + ".toml")) for name in STANDALONE])
         for m in sorted((ROOT / "samples" / "topics").glob("*.toml")):
             topics.write(con, topics.read(m))
+        for f in sorted((ROOT / "samples" / "summaries").glob("*.toml")):
+            out = summary.write(con, summary.read(f), on=TODAY)
+            if out["dropped"]:
+                raise ValueError("%s: lines dropped: %s" % (f.name, out["dropped"]))
     finally:
         con.close()
     return path

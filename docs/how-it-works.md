@@ -8,6 +8,7 @@ flowchart LR
     cfg["regex.toml<br/>baselines · reader · site"]
     ent[("entries/<br/>change entries")]
     maps["topics/<br/>topic maps"]
+    sums[("summaries/<br/>rule summaries")]
     seen[("seen.json<br/>what the reader has seen")]
   end
   regs[["Regulators' sites<br/>RBI · NPCI · SEBI"]]
@@ -23,6 +24,7 @@ flowchart LR
   fetch --> r2
   model <--> draft
   draft --> ent
+  draft --> sums
   apply --> ent
   subgraph deploy["Deploy"]
     build["5 Build<br/>paragraphs · versions · entries"] --> d1[("Cloudflare D1")]
@@ -30,6 +32,7 @@ flowchart LR
   r2 --> build
   ent --> build
   maps --> build
+  sums --> build
   d1 --> site["6 Your site and MCP server<br/>behind Cloudflare Access"]
   site --> people["You, in a browser<br/>or from Claude, ChatGPT, Cursor"]
 ```
@@ -74,7 +77,7 @@ The run then rebuilds the database to check everything still loads, commits `see
 
 ## 5. Build and deploy
 
-The deploy fetches nothing from a regulator. It takes the originals from R2 (each checked against `originals.sha256`), loads the baselines, applies RBI's published versions in order with their entries, enters every other entry, writes the topic maps and exports the whole database as one SQL file. It applies the schema to D1 as migrations, compares D1's data with the build and writes only the rows that differ, deploys the Worker, then requests the site and `/mcp` without signing in and fails unless both are refused.
+The deploy fetches nothing from a regulator. It takes the originals from R2 (each checked against `originals.sha256`), loads the baselines, applies RBI's published versions in order with their entries, enters every other entry, writes the topic maps, checks and loads the rule summaries and exports the whole database as one SQL file. It applies the schema to D1 as migrations, compares D1's data with the build and writes only the rows that differ, deploys the Worker, then requests the site and `/mcp` without signing in and fails unless both are refused.
 
 ## 6. Read it
 
@@ -82,12 +85,12 @@ The Worker renders the screens from D1 as plain HTML, with no frontend framework
 
 - **Circulars:** dates due in the next 90 days, then every change entry one line each, filtered by regulator, sector or product.
 - **Products:** the map of sectors, suites and products; the ones not covered yet in grey.
-- **Product page:** where a product's rules stand today: a count of the changes still to come, linking to its circulars, and its topics from your topic map; each topic is a page of the rules in force today, with what changed and what is on the way.
+- **Product page:** where a product's rules stand today. It opens with Regex's rule summary, topic by topic: a few lines in Regex's words, each citing the paragraphs it rests on, labelled with who wrote it, and marked out of date when a cited paragraph has changed since. Then a count of the changes still to come, linking to its circulars, and each topic as a page of the regulator's text in force today, with what changed and what is on the way.
 - **Change detail:** the entry, its timeline, each paragraph before and after with the changed words marked, and the interpretation, labelled.
 
 Each paragraph has its own page with every version. The site installs as an app on a phone and keeps pages you have read for offline use.
 
-The **MCP server** at `/mcp` reads the same queries: `search`, `get_rules`, `get_paragraph`, `list_changes`, `get_change`, `upcoming_deadlines`, `list_products`. Every answer keeps `regulator_text`, `regex_summary` (with its review state) and `regex_interpretation` apart, and carries each paragraph's link on your site.
+The **MCP server** at `/mcp` reads the same queries: `search`, `get_rules`, `get_paragraph`, `list_changes`, `get_change`, `upcoming_deadlines`, `list_products`. Every answer keeps `regulator_text`, `regex_summary` (with its review state), `regex_rule_summary` (a product's rules in Regex's words, per topic) and `regex_interpretation` apart, and carries each paragraph's link on your site.
 
 ## Privacy
 

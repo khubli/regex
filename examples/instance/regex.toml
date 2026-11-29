@@ -50,6 +50,7 @@ baseline_listed = "2025-06-17"
 drafts_per_night = 6        # more than this waits for the next night
 attempts = 3                # a circular that fails to draft this many times is left for a person
 delay_seconds = 6           # between requests to one site
+summaries_per_night = 8     # rule summary topics drafted or redrafted a night
 
 # ---- Your private site, behind Cloudflare Access. See the engine's docs/setup.md, step 3.
 
@@ -61,6 +62,6 @@ d1_database_id = "REPLACE"                                # from `npx wrangler d
 r2_bucket = "regex-raw"                                   # from `npx wrangler r2 bucket create regex-raw`
 # "Report a correction" on every entry opens an issue in your private repository; leave out for no link.
 # corrections_url = "https://github.com/YOU/my-regex/issues/new?title=Correction:%20{slug}"
-# Optional: let people ask for access at /request-access (docs/setup.md, step 10).
+# Optional: let people ask for access at /request-access (docs/setup.md, step 11).
 # requests_repo = "YOU/my-regex"                          # each request opens an issue here (secret REQUESTS_GITHUB_TOKEN)
 # access_admins = ["you@example.com"]                     # who may read the requests at /access-requests

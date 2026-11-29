@@ -1,6 +1,6 @@
 // Gathers what each screen needs from the database. Kept apart from the Worker so tests can call it directly.
 import * as Q from "./db.ts";
-import { addDays, deadlines, productSlug, resolveTopics, status, topicSlug } from "./model.ts";
+import { type Product, addDays, deadlines, productSlug, resolveTopics, status, topicSlug } from "./model.ts";
 import * as V from "./views.ts";
 
 type Ctx = V.Ctx;
@@ -50,9 +50,11 @@ export async function productsPage(db: Q.Db, ctx: Ctx): Promise<string> {
   return V.productsPage(ctx, sectors);
 }
 
-/** A product's rules in force, grouped by topic, from every baseline whose map names the product. */
-async function rulesFor(db: Q.Db, ctx: Ctx, name: string): Promise<V.BaselineRules[]> {
+/** A product's rules in force, grouped by topic, from every baseline whose map names the product, with Regex's summary of each topic. */
+async function rulesFor(db: Q.Db, ctx: Ctx, me: Product): Promise<V.BaselineRules[]> {
+  const name = me.name;
   const out: V.BaselineRules[] = [];
+  const summary = await Q.ruleSummary(db, me.id, ctx.today);
   for (const doc of (await Q.mappedBaselines(db)).filter((d) => d.products.includes(name))) {
     const [paras, rules, coming] = await Promise.all([
       Q.paragraphsOn(db, doc.id, ctx.today), Q.topicRules(db, doc.id), Q.comingChanges(db, doc.id, ctx.today)]);
@@ -68,6 +70,10 @@ async function rulesFor(db: Q.Db, ctx: Ctx, name: string): Promise<V.BaselineRul
       if (!groups.has(group)) groups.set(group, { name: group, slug: topicSlug(group), fromMap: topic !== null, items: [] });
       groups.get(group)!.items.push({ row, coming: next });
     }
+    for (const g of groups.values()) {
+      const lines = g.fromMap ? summary.filter((l) => l.topic === g.name && l.document_id === doc.id) : [];
+      if (lines.length) g.summary = lines;
+    }
     if (groups.size) out.push({ doc, groups: [...groups.values()] });
   }
   return out;
@@ -81,7 +87,7 @@ async function placed(db: Q.Db, slug: string) {
 export async function product(db: Q.Db, ctx: Ctx, slug: string): Promise<string | null> {
   const me = await placed(db, slug);
   if (!me) return null;
-  const [baselines, changes, tags] = await Promise.all([rulesFor(db, ctx, me.name), Q.changes(db), Q.tags(db)]);
+  const [baselines, changes, tags] = await Promise.all([rulesFor(db, ctx, me), Q.changes(db), Q.tags(db)]);
   const tagsOf = byChange(tags);
   const mine = changes.filter((c) => (tagsOf.get(c.id) ?? []).some((t) => t.product_id === me.id))
     .map((row) => ({ row, status: status(row, ctx.today) }));
@@ -93,7 +99,7 @@ export async function product(db: Q.Db, ctx: Ctx, slug: string): Promise<string 
 export async function topic(db: Q.Db, ctx: Ctx, slug: string, topicKey: string): Promise<string | null> {
   const me = await placed(db, slug);
   if (!me) return null;
-  const baselines = await rulesFor(db, ctx, me.name);
+  const baselines = await rulesFor(db, ctx, me);
   const at = baselines.find((b) => b.groups.some((g) => g.slug === topicKey));
   if (!at) return null;
   return V.topicPage(ctx, { product: me, baseline: at, group: at.groups.find((g) => g.slug === topicKey)!,

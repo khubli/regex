@@ -123,7 +123,13 @@ topic = "interest rates"
 
 A rule can name several products (`products = ["casa", "term deposits"]`); products are the ones in the engine's taxonomy (`schema/0008_taxonomy.sql`). The deepest rule wins, and a paragraph an amendment inserts later is covered by the rule above it. A rule that names a paragraph the baseline doesn't have stops the build, so mistakes show at once. Pull requests run the **check** workflow, which builds the database with your branch.
 
-## 9. Ask from your assistant (optional)
+## 9. Rule summaries
+
+Each product page opens with Regex's own summary of the rules in force: per topic in your map, a few lines in plain words, each citing the paragraphs it rests on. The nightly reader drafts them with your model, a few topics a night, into `summaries/<product>.toml`; to draft them all at once, run the **nightly** workflow with mode `summaries`. Code checks every line: a line that cites no paragraph, or one that is not in force or not mapped to that product, is not shown.
+
+A summary is labelled AI-drafted until a person changes it. To correct a topic, edit its lines and set `review_state = "corrected"`; the push deploys. Each topic records the version of every paragraph it cites. When one of those paragraphs changes, the page marks the line out of date and the reader redrafts an AI-drafted topic; a corrected or hand-written one is never overwritten, and the run summary tells you to look at it. If you change a line's citations by hand, `python -m regex_job.summary --db raw/regex.sqlite --file summaries/<product>.toml --stamp` records the versions in force for them (it rewrites the file without its comments).
+
+## 10. Ask from your assistant (optional)
 
 Your site answers MCP at `https://<your domain>/mcp`: read-only tools to search the rules, read a paragraph with its history, list changes and deadlines. It sits behind the same Access application, so clients sign in as you.
 
@@ -141,7 +147,7 @@ Your site answers MCP at `https://<your domain>/mcp`: read-only tools to search 
 
 For a script, or a client without OAuth, create an Access **service token** (Zero Trust → Access → Service credentials → Service Tokens → Create), add a second policy to the application with action **Service Auth** that includes it, and send `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers with each request. Keep the secret in the client's own secret store.
 
-## 10. Let people ask for access (optional)
+## 11. Let people ask for access (optional)
 
 Visitors who aren't on your Access policy see Cloudflare's "access denied" page. To let them ask instead:
 

@@ -205,6 +205,25 @@ a:hover { text-decoration-color: currentColor; transition-duration: var(--m-in);
 .topic-card { padding: var(--s-4); display: grid; gap: var(--s-1); align-content: start; }
 .topic-card a { font-weight: 500; }
 .topic-card .note { font-size: var(--t-label); }
+/* Regex's rule summary: its own words, set apart from the regulator's text by a dashed rule */
+.briefs { display: grid; gap: var(--s-3); }
+.brief { padding: var(--s-4) var(--s-5); }
+.brief header { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-3); margin-bottom: var(--s-2); }
+.brief h3 { margin: 0; font: 500 17px/1.35 var(--font-text); letter-spacing: 0; }
+.brief h3 a { color: var(--ink); text-decoration: none; }
+.brief h3 a:hover { text-decoration: underline; }
+.brief header .note { font-size: var(--t-label); }
+.brief-lines { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--s-2); }
+.brief-lines li { padding-left: var(--s-3); border-left: 2px dashed var(--line-strong); line-height: 1.5; }
+.brief-lines li.stale { border-left-color: var(--warn); }
+.brief-cites { display: inline-flex; flex-wrap: wrap; gap: var(--s-1); margin-left: var(--s-2); vertical-align: 1px; }
+.brief-cites .pid { padding: 0 var(--s-1); }
+.brief-lines .note { display: flex; margin-top: var(--s-1); font-size: var(--t-label); color: var(--warn); }
+.brief-by { display: flex; gap: var(--s-2); align-items: center; margin-top: var(--s-3); font-size: var(--t-label); color: var(--muted); }
+.brief-by .i { width: 14px; height: 14px; color: var(--warn); }
+.in-brief { margin-bottom: var(--s-5); }
+.in-brief h3 { margin: 0 0 var(--s-2); font: 500 var(--t-label)/1.4 var(--font-text); letter-spacing: 0; color: var(--muted); }
+.more-h { margin: var(--s-6) 0 0; font: 500 17px/1.35 var(--font-text); letter-spacing: 0; }
 
 /* ---- change rows (circulars and a product's changes) */
 .rows { list-style: none; padding: 0; overflow: hidden; }
