@@ -290,8 +290,12 @@ def draft(provider, con, doc: dict, product: str, topic: str, on: str) -> tuple:
     paras = paragraphs_for(con, doc["id"], product, topic, on)
     if not paras:
         raise SummaryError("no paragraph in force is mapped to %s / %s" % (product, topic))
-    answer = provider.complete(build_prompt(product, topic, doc, paras), SCHEMA)
-    lines, flags = check(answer, paras)
+    prompt = build_prompt(product, topic, doc, paras)
+    try:
+        lines, flags = check(provider.complete(prompt, SCHEMA), paras)
+    except SummaryError as err:            # asked once more, told why (ids and rules only, never text)
+        lines, flags = check(provider.complete(prompt + "\n\nYour last answer had no usable line (%s). "
+                                               "Answer again, keeping to the rules." % err, SCHEMA), paras)
     hashes = {p["id"]: p["hash"][:HASH] for p in paras}
     cited = list(dict.fromkeys(c for line in lines for c in line["cites"]))
     return ({"name": topic, "baseline": doc["source"], "review_state": "ai_drafted", "provider": provider.name,

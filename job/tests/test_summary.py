@@ -134,9 +134,14 @@ class SummaryTest(unittest.TestCase):
 
     def test_a_draft_with_no_good_line_fails(self):
         doc = {"id": summary.baseline(self.con, "rbi")[0], "source": "rbi", "number": "n", "title": "t"}
-        fake = llm.Fake([{"lines": [{"text": "Made up.", "cites": ["5(1)"]}]}])
+        bad = {"lines": [{"text": "Made up.", "cites": ["5(1)"]}]}
+        fake = llm.Fake([bad, bad])
         with self.assertRaisesRegex(summary.SummaryError, "no line survived"):
             summary.draft(fake, self.con, doc, "term deposits", "penalties", TODAY)
+        self.assertIn("no usable line", fake.calls[1][0])
+        fake = llm.Fake([bad, {"lines": [{"text": "Second time.", "cites": ["4(1)(ii)"]}]}])
+        t, _ = summary.draft(fake, self.con, doc, "term deposits", "penalties", TODAY)
+        self.assertEqual(t["lines"][0]["text"], "Second time.")
 
     def test_topics_for_a_product_in_document_order(self):
         doc = summary.baseline(self.con, "rbi")[0]
