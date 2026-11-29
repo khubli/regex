@@ -16,13 +16,13 @@ Each night:
 1. Read the listings of the sources [reader] names: the RBI notifications index, NPCI's UPI list for
    this year, the first page of SEBI's circulars and master circulars. Items not in seen.json are new.
    RBI and SEBI items whose title has none of the configured words are recorded as not relevant without
-   a fetch. A SEBI reissue of the baseline master circular raises an alert for a person.
+   a fetch. A SEBI reissue of a baseline master circular raises an alert for a person.
 2. Fetch each new item (a few a night, a fixed delay apart), keep the original under raw/circulars/
    for R2, read its number, date and text.
 3. Draft an entry with the configured LLM (REGEX_LLM_PROVIDER), labelled AI-drafted, into
    entries/rbi/, entries/npci/ or entries/sebi/. A circular already entered by hand is left alone; one the
    model calls not relevant is recorded with its reason; a restricted one is listed only.
-4. Read the RBI baseline's page. If RBI has published an updated version, check it against the
+4. Read each RBI baseline's page. If RBI has published an updated version, check it against the
    AI-drafted entries awaiting it; if they agree, add it to versions.toml and originals.sha256 and
    turn those entries' awaiting paragraphs into applied ones. If not, raise an alert and change
    nothing for that version.
@@ -53,7 +53,7 @@ from . import amend, checks, draft, entry, llm, normalise, rbi_html, reader, sou
 from .instance import add_original
 
 LIMITS = {"drafts_per_night": 6, "attempts": 3, "delay_seconds": 6, "summaries_per_night": 8, "summaries_at_once": 30}
-VERSIONS_HEADER = """# The RBI baseline's own published versions since the one loaded, oldest first, each with the
+VERSIONS_HEADER = """# The RBI baselines' own published versions since the ones loaded, oldest first, each with the
 # entries (in entries/rbi/) whose paragraph changes it carries. The build applies them in this
 # order and refuses a version whose paragraph diff differs from what its entries name. The
 # nightly reader appends a version when RBI publishes one, after checking it against the entries
@@ -80,7 +80,7 @@ class Run:
         self.fetch = sources.Fetcher(delay=self.limits["delay_seconds"], log=log,
                                      user_agent=self.cfg.get("user_agent") or sources.USER_AGENT)
         self.report = {"started": now(), "listed": {}, "new": [], "drafted": [], "listed_only": [], "entered_already": [],
-                       "not_relevant": [], "waiting": [], "failed": [], "version": None, "alerts": [],
+                       "not_relevant": [], "waiting": [], "failed": [], "versions": [], "alerts": [],
                        "summaries": {"drafted": [], "failed": [], "by_hand_out_of_date": [], "waiting": 0}}
         self.new_files = []
         self.provider = None
@@ -98,26 +98,46 @@ class Run:
     # ---- context the drafting step needs
 
     def context(self, as_of=None):
-        """The baselines' paragraph ids in force now, or on as_of (for --try on a circular already applied)."""
+        """The baselines' paragraph ids in force now, or on as_of (for --try on a circular already applied),
+        with the products their topic maps give them and their settings from regex.toml."""
         if as_of:
             when, args = "v.valid_from <= ? AND (v.valid_to IS NULL OR v.valid_to > ?)", (as_of, as_of)
         else:
             when, args = "v.valid_to IS NULL", ()
         con = sqlite3.connect(self.inst.db)
         try:
-            baselines = {}
-            for src, number, title, doc_id in con.execute(
-                    "SELECT s.name, d.circular_number, d.title, d.id FROM document d JOIN source s ON s.id = d.source_id "
-                    "WHERE d.type = 'baseline' AND EXISTS (SELECT 1 FROM paragraph p WHERE p.document_id = d.id)"):
+            baselines = []
+            for src, number, title, doc_id, url in con.execute(
+                    "SELECT s.name, d.circular_number, d.title, d.id, d.source_url FROM document d JOIN source s ON s.id = d.source_id "
+                    "WHERE d.type = 'baseline' AND EXISTS (SELECT 1 FROM paragraph p WHERE p.document_id = d.id) ORDER BY d.id").fetchall():
                 ids = [r[0] for r in con.execute(
                     "SELECT p.para_id FROM paragraph p WHERE p.document_id = ? AND EXISTS (SELECT 1 FROM paragraph_version v "
                     "WHERE v.paragraph_id = p.id AND " + when + ") ORDER BY p.position", (doc_id,) + args)]
-                baselines[src] = {"number": number, "title": title, "ids": ids, "document_id": doc_id}
+                products = [r[0] for r in con.execute(
+                    "SELECT DISTINCT p.name FROM (SELECT product_id FROM topic_map WHERE document_id = ? UNION "
+                    "SELECT product_id FROM topic_map_also WHERE document_id = ?) m JOIN product p ON p.id = m.product_id "
+                    "ORDER BY p.name", (doc_id, doc_id))]
+                baselines.append({"source": src, "number": number, "title": title, "ids": ids, "document_id": doc_id,
+                                  "products": products, **self.settings(src, url)})
             topics = {r[0] for r in con.execute("SELECT name FROM topic")}
             roles = sorted({r[0] for r in con.execute("SELECT role FROM applicability")})
         finally:
             con.close()
+        for src in ("rbi", "sebi"):          # the one-baseline settings under [reader.<source>], from before several were allowed
+            mine = [b for b in baselines if b["source"] == src]
+            old = self.cfg.get(src) or {}
+            if len(mine) == 1:
+                mine[0].setdefault("page", old.get("baseline_page"))
+                mine[0].setdefault("reissue_title", old.get("baseline_title"))
+                mine[0].setdefault("listed", old.get("baseline_listed"))
         return {"baselines": baselines, "topics": sorted(topics), "roles": roles}
+
+    def settings(self, src, url):
+        """A loaded baseline's own keys in its [[baseline]] table, found by its url."""
+        for b in self.inst.baselines():
+            if b["source"] == src and b["url"] == url:
+                return {k: str(b[k]) for k in ("scope", "page", "reissue_title", "listed") if b.get(k)}
+        return {}
 
     def examples(self, src):
         names = (self.cfg.get("examples") or {}).get(src, [])
@@ -176,8 +196,8 @@ class Run:
         known = self.known_numbers()
         words = {src: [w.lower() for w in self.cfg[src]["title_words"]] for src in ("rbi", "sebi")
                  if (self.cfg.get(src) or {}).get("title_words")}
-        reissue = (self.cfg.get("sebi") or {}).get("baseline_title", "").lower()
-        loaded = (self.cfg.get("sebi") or {}).get("baseline_listed", "")
+        reissues = [(b["reissue_title"], b.get("listed") or "", b["number"]) for b in draft.baselines_of(self.ctx, "sebi")
+                    if b.get("reissue_title")]
         todo = []
         for it in items:
             rec = self.items.get(it.key)
@@ -188,14 +208,12 @@ class Run:
                     self.report["entered_already"].append(it.key)
                 elif self.args.seed:
                     self.record(it, "before reader")
-                elif it.source == "sebi" and reissue and it.extra.get("kind") == "master-circulars" \
-                        and it.title.lower().startswith(reissue) and (it.listed or "") <= loaded:
-                    self.record(it, "baseline", note="the loaded baseline")
-                elif it.source == "sebi" and reissue and it.extra.get("kind") == "master-circulars" \
-                        and it.title.lower().startswith(reissue):
+                elif (r := reissue_of(it, reissues)) and (it.listed or "") <= r[1]:
+                    self.record(it, "baseline", note="the loaded baseline %s" % r[2])
+                elif r:
                     self.record(it, "baseline reissued", note="load it as the next baseline, with its map, by hand")
-                    self.alert("SEBI has issued a new %s (%s, %s): it supersedes the loaded baseline; load it as the "
-                               "next baseline by hand" % (self.cfg["sebi"]["baseline_title"], it.url, it.listed))
+                    self.alert("SEBI has issued a new %s (%s, %s): it supersedes the loaded baseline %s; load it as the "
+                               "next baseline by hand" % (r[0], it.url, it.listed, r[2]))
                 elif it.source in words and not any(w in it.title.lower() for w in words[it.source]):
                     self.record(it, "not relevant", reason="title has none of the configured words")
                     self.report["not_relevant"].append(it.key)
@@ -328,16 +346,24 @@ class Run:
     # ---- 4. RBI's updated version of the baseline
 
     def watch_rbi_version(self):
-        base = self.ctx["baselines"].get("rbi")
-        page = (self.cfg.get("rbi") or {}).get("baseline_page")
-        if not base or not page:
-            return
+        """Each RBI baseline with a page, in turn."""
+        watched = [b for b in draft.baselines_of(self.ctx, "rbi") if b.get("page")]
+        for base in watched:
+            self.watch_one(base, many=len(draft.baselines_of(self.ctx, "rbi")) > 1)
+
+    def watch_one(self, base, *, many):
+        page = base["page"]
+        report = {"baseline": base["number"]}
+        self.report["versions"].append(report)
         try:
             body = self.fetch.get(page, accept="text/html")
             doc = rbi_html.parse(body)
             checks.run(doc)
         except (sources.FetchError, checks.CheckError, ValueError) as e:
-            self.alert("RBI baseline page: %s" % e)
+            self.alert("RBI baseline page (%s): %s" % (base["number"], e))
+            return
+        if squash(doc.number) != squash(base["number"]):
+            self.alert("RBI baseline page for %s holds %s: check its page in regex.toml" % (base["number"], doc.number))
             return
         h = normalise.document_hash(doc.units)
         con = sqlite3.connect(self.inst.db)
@@ -347,11 +373,11 @@ class Run:
         finally:
             con.close()
         if h in seen:
-            self.report["version"] = {"label": doc.version_label, "result": "unchanged"}
+            report.update(label=doc.version_label, result="unchanged")
             return
         date = amend.load_date(doc.version_label or "")
         if not date:
-            self.alert("RBI baseline page: a new version, but its label %r has no date" % doc.version_label)
+            self.alert("RBI baseline page (%s): a new version, but its label %r has no date" % (base["number"], doc.version_label))
             return
         chain = self.inst.version_chain()
         in_chain = {n for v in chain for n in v["entries"]}
@@ -360,7 +386,9 @@ class Run:
             if p.name in in_chain:
                 continue
             e = entry.read(p)
-            if e["awaiting"] and min(a["effective"] for a in e["awaiting"]) <= date:
+            if not e["awaiting"] or not awaits(e, base["number"], many):
+                continue
+            if min(a["effective"] for a in e["awaiting"]) <= date:
                 waiting.append((p, e))
         promoted = [dict(e, baseline=base["number"], paragraphs=e["awaiting"], awaiting=[]) for _, e in waiting]
         with tempfile.TemporaryDirectory() as tmp:
@@ -368,14 +396,14 @@ class Run:
             shutil.copyfile(self.inst.db, trial)
             try:
                 if not promoted:
-                    raise amend.AmendError("RBI published a version and no entry is awaiting one")
+                    raise amend.AmendError("RBI published a version of %s and no entry is awaiting one" % base["number"])
                 out = amend.run(trial, promoted, doc, dry_run=True)
             except (amend.AmendError, ValueError) as e:
-                self.report["version"] = {"label": doc.version_label, "result": "disagrees", "problems": str(e)[:1500]}
-                self.alert("RBI published an updated version (%s) that does not match the entries awaiting it: %s"
-                           % (doc.version_label, str(e)[:600]))
+                report.update(label=doc.version_label, result="disagrees", problems=str(e)[:1500])
+                self.alert("RBI published an updated version of %s (%s) that does not match the entries awaiting it: %s"
+                           % (base["number"], doc.version_label, str(e)[:600]))
                 return
-        key = "rbi/md-%s.html" % date
+        key = ("rbi/md-%s-%s.html" % (draft.slug_for("rbi", base["number"], ""), date)) if many else "rbi/md-%s.html" % date
         path = self.inst.raw / key
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(body)
@@ -390,8 +418,8 @@ class Run:
         for p, _ in waiting:
             text = p.read_text(encoding="utf-8").replace("[[awaiting]]", "[[paragraphs]]")
             p.write_text(text, encoding="utf-8")
-        self.report["version"] = {"label": doc.version_label, "result": "applied", "entries": names,
-                                  "paragraphs": out.get("paragraphs"), "warnings": out.get("warnings")}
+        report.update(label=doc.version_label, result="applied", entries=names,
+                      paragraphs=out.get("paragraphs"), warnings=out.get("warnings"))
 
     # ---- 5. rule summaries
 
@@ -476,6 +504,20 @@ def squash(s):
     return re.sub(r"[^a-z0-9]", "", (s or "").lower())
 
 
+def reissue_of(it, reissues):
+    """(title, listed, number) of the SEBI baseline this listed master circular reissues, or None."""
+    if it.source != "sebi" or it.extra.get("kind") != "master-circulars":
+        return None
+    return next((r for r in reissues if it.title.lower().startswith(r[0].lower())), None)
+
+
+def awaits(e, number, many):
+    """Whether an RBI entry's awaiting paragraphs are for this baseline. "rbi" stands for the only one."""
+    if e.get("baseline") == "rbi" and not many:
+        return True
+    return squash(e.get("baseline")) == squash(number)
+
+
 def markdown(r):
     out = ["## Nightly reader", "", "Listed: %s. New: %d. Requests: %d." % (
         ", ".join("%s %d" % kv for kv in r["listed"].items()) or "nothing", len(r["new"]), r.get("requests", 0))]
@@ -489,8 +531,9 @@ def markdown(r):
     for k in ("entered_already", "not_relevant", "waiting"):
         if r[k]:
             out.append("- %s: %s" % (k.replace("_", " ").capitalize(), ", ".join(r[k])))
-    if r.get("version"):
-        out.append("- RBI baseline page: %s (%s)" % (r["version"]["result"], r["version"].get("label")))
+    for v in r.get("versions") or []:
+        if v.get("result"):
+            out.append("- RBI baseline page, %s: %s (%s)" % (v["baseline"], v["result"], v.get("label")))
     sm = r.get("summaries") or {}
     for d in sm.get("drafted", []):
         out.append("- Rule summary %s / %s: %s, %d lines%s" % (d["product"], d["topic"], d["why"], d["lines"],
@@ -524,14 +567,14 @@ def try_one(inst, args):
     # The baseline as it stood when the circular was issued, since the hand entry may already be applied;
     # no examples, since the hand entry is what the draft is compared with.
     ctx = dict(run.context(as_of=got["issued"]) if got.get("issued") else run.ctx, examples=[])
-    base = ctx["baselines"].get(src, {})
-    log("try: baseline %s as on %s, %d paragraphs in force" % (base.get("number"), got.get("issued"), len(base.get("ids") or [])))
+    for base in draft.baselines_of(ctx, src):
+        log("try: baseline %s as on %s, %d paragraphs in force" % (base["number"], got.get("issued"), len(base["ids"])))
     dest = inst.raw / "tries"
     dest.mkdir(parents=True, exist_ok=True)
     # draft.draft, in steps, so the model's answer is kept even when the code check refuses it
     files = got["files"]
     prompt = draft.build_prompt(item, got["text"], ctx, file_names=[pathlib.Path(f).name for f in files])
-    answer = run.provider.complete(prompt, draft.SCHEMA, files=files)
+    answer = run.provider.complete(prompt, draft.schema_for(ctx), files=files)
     (dest / "answer.json").write_text(json.dumps(answer, indent=1, ensure_ascii=False), encoding="utf-8")
     try:
         out = draft.check(answer, item, ctx)

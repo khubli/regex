@@ -287,6 +287,122 @@ class SummaryDraftTest(unittest.TestCase):
         self.assertGreater(report["summaries"]["waiting"], 0)
 
 
+KYC_MAP = """
+source = "rbi"
+baseline = "CBM/DOR/2031-32/64"
+products = ["kyc and aml"]
+
+[[rules]]
+paragraphs = ["1", "2"]
+topic = "scope"
+
+[[rules]]
+paragraphs = ["3", "4", "5", "6"]
+topic = "knowing the holder"
+"""
+
+
+class TwoBaselinesTest(unittest.TestCase):
+    """A regulator with two baselines: RBI's deposits Directions and its customer Directions, each with its own
+    page and products. Cases: both load and both are watched; the "rbi" shorthand is refused where it is
+    ambiguous, in an entry and in a summary; the drafting context lists both with their products."""
+    run_reader = NightlyTest.run_reader
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.inst = make_instance(self.tmp.name)
+        root = self.inst.root
+        shutil.copyfile(SAMPLES / "meridia-lantern-customer-directions.html", root / "raw" / "baselines" / "customer.html")
+        cfg = CONFIG.replace('url = "https://example.invalid/cbm/41"\n',
+                             'url = "https://example.invalid/cbm/41"\npage = "https://example.invalid/page/41"\n'
+                             'scope = "any circular on what lantern banks must do for jars"\n')
+        cfg = cfg.replace("[reader]", '[[baseline]]\nsource = "rbi"\nfile = "baselines/customer.html"\n'
+                                      'url = "https://example.invalid/cbm/64"\npage = "https://example.invalid/page/64"\n\n[reader]')
+        (root / "regex.toml").write_text(cfg, encoding="utf-8")
+        (root / "topics" / "meridia-customer.toml").write_text(KYC_MAP, encoding="utf-8")
+        self.inst = instance.Instance(root)
+        versions = rbi_versions()
+        pages = {"https://example.invalid/page/41": versions["September 01, 2031"],
+                 "https://example.invalid/page/64": (SAMPLES / "meridia-lantern-customer-directions.html").read_bytes()}
+        self.requests = []
+
+        def sites(req, timeout):
+            self.requests.append(req.full_url)
+            if req.full_url in pages:
+                return FakeResponse(pages[req.full_url])
+            return fake_sites(req, timeout)
+        real = sources.Fetcher
+        patch = mock.patch.object(sources, "Fetcher", lambda **kw: real(**dict(kw, opener=sites, sleep=lambda s: None)))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_both_load_and_both_are_watched(self):
+        out = instance.build(self.inst)
+        self.assertEqual([(b["number"], b["result"]) for b in out["baselines"]],
+                         [("CBM/DOR/2031-32/41", "loaded"), ("HPC/TIDE/CC/01", "loaded"), ("CBM/DOR/2031-32/64", "loaded")])
+        self.assertEqual(len(out["maps"]), 3)
+        code, _, report = self.run_reader()
+        self.assertEqual(code, 0, report["alerts"])
+        self.assertEqual([(v["baseline"], v["result"]) for v in report["versions"]],
+                         [("CBM/DOR/2031-32/41", "unchanged"), ("CBM/DOR/2031-32/64", "unchanged")])
+        self.assertIn("https://example.invalid/page/64", self.requests)
+
+    def test_a_page_that_holds_another_baseline_alerts(self):
+        instance.build(self.inst)
+        cfg = self.inst.config_path.read_text().replace('page = "https://example.invalid/page/64"', 'page = "https://example.invalid/page/41"')
+        self.inst.config_path.write_text(cfg)
+        self.inst = instance.Instance(self.inst.root)
+        code, _, report = self.run_reader()
+        self.assertEqual(code, 1)
+        self.assertIn("RBI baseline page for CBM/DOR/2031-32/64 holds CBM/DOR/2031-32/41", report["alerts"][0])
+
+    def test_context_lists_both_with_their_products(self):
+        instance.build(self.inst)
+        run = nightly.Run(self.inst, types.SimpleNamespace(seed=False, no_draft=True, try_=None))
+        got = {b["number"]: b for b in run.ctx["baselines"]}
+        self.assertEqual(got["CBM/DOR/2031-32/64"]["products"], ["kyc and aml"])
+        self.assertEqual(got["CBM/DOR/2031-32/41"]["products"], ["casa", "term deposits"])
+        self.assertEqual(got["CBM/DOR/2031-32/41"]["scope"], "any circular on what lantern banks must do for jars")
+        self.assertEqual(got["CBM/DOR/2031-32/64"]["page"], "https://example.invalid/page/64")
+
+    def test_the_source_shorthand_is_refused_when_ambiguous(self):
+        p = self.inst.entries / "rbi" / "meridia-jars-fourth-amendment-2031.toml"
+        p.write_text(p.read_text().replace('baseline = "CBM/DOR/2031-32/41"', 'baseline = "rbi"'), encoding="utf-8")
+        with self.assertRaisesRegex(instance.InstanceError, "2 rbi baselines are loaded"):
+            instance.build(self.inst)
+        p.write_text(p.read_text().replace('baseline = "rbi"', 'baseline = "CBM/DOR/2031-32/41"'), encoding="utf-8")
+        shutil.copytree(SAMPLES / "summaries", self.inst.summaries)        # these say baseline = "rbi"
+        with mock.patch.object(reader, "today_in_india", lambda: "2031-08-01"), \
+                self.assertRaisesRegex(summary.SummaryError, "give the baseline's number"):
+            instance.build(self.inst)
+        for f in self.inst.summaries.glob("*.toml"):
+            f.write_text(f.read_text().replace('baseline = "rbi"', 'baseline = "CBM/DOR/2031-32/41"'), encoding="utf-8")
+        with mock.patch.object(reader, "today_in_india", lambda: "2031-08-01"):
+            out = instance.build(self.inst)
+        self.assertEqual([d for s in out["summaries"] for d in s["dropped"]], [])
+
+    def test_baseline_keys_are_checked(self):
+        cfg = self.inst.config_path.read_text().replace('page = "https://example.invalid/page/64"', 'pages = "x"')
+        self.inst.config_path.write_text(cfg)
+        with self.assertRaisesRegex(instance.InstanceError, "unknown key pages"):
+            instance.Instance(self.inst.root)
+
+    def test_which_entries_await_which_baseline(self):
+        self.assertTrue(nightly.awaits({"baseline": "rbi"}, "CBM/DOR/2031-32/41", False))
+        self.assertFalse(nightly.awaits({"baseline": "rbi"}, "CBM/DOR/2031-32/41", True))
+        self.assertTrue(nightly.awaits({"baseline": "CBM/DOR/2031-32/64"}, "CBM/DOR/2031-32/64", True))
+        self.assertFalse(nightly.awaits({"baseline": "CBM/DOR/2031-32/64"}, "CBM/DOR/2031-32/41", True))
+
+    def test_a_sebi_reissue_is_matched_to_its_baseline(self):
+        reissues = [("Master Circular for Harbour Brokers", "2031-06-17", "HSB/MC/1"),
+                    ("Master Circular for Harbour Funds", "2031-03-20", "HSB/MC/2")]
+        it = types.SimpleNamespace(source="sebi", extra={"kind": "master-circulars"}, title="Master Circular for Harbour Funds")
+        self.assertEqual(nightly.reissue_of(it, reissues)[2], "HSB/MC/2")
+        it.extra = {"kind": "circulars"}
+        self.assertIsNone(nightly.reissue_of(it, reissues))
+
+
 class ExampleTest(unittest.TestCase):
     """The starter instance in examples/instance must read, and refuse to deploy until [site] is filled in."""
 

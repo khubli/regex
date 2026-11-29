@@ -12,7 +12,7 @@ Every command takes --dir (the instance; defaults to the current folder). The in
     entries/rbi|npci|sebi/*.toml   change entries, hand-written or AI-drafted (format: regex_job.entry)
     topics/*.toml       topic maps, one per baseline (format: regex_job.topics)
     summaries/*.toml    Regex's rule summary of each product, by topic (format: regex_job.summary)
-    versions.toml       the RBI baseline's published versions, oldest first, with the entries each carries
+    versions.toml       the RBI baselines' published versions, oldest first, with the entries each carries
     seen.json           every circular the nightly reader has listed, and what it did with it
     originals.sha256    the originals the build needs, with their hashes (paths under raw/)
     raw/                downloaded originals and the built database; never committed
@@ -36,6 +36,10 @@ import urllib.request
 ENGINE = pathlib.Path(__file__).resolve().parents[2]
 SCHEMA = ENGINE / "schema"
 SOURCES = ("rbi", "npci", "sebi")
+# valid_from: the date its paragraphs are in force from; scope: a line for the drafting prompt on what else
+# is in scope; page (RBI): where RBI publishes its updated versions; reissue_title and listed (SEBI): the
+# title a reissue of it is listed under, and its own listing date.
+BASELINE_KEYS = {"source", "file", "url", "valid_from", "scope", "page", "reissue_title", "listed"}
 BASELINE_KINDS = {"rbi": (b"<html", "text/html"), "npci": (b"%PDF-", "application/pdf"), "sebi": (b"%PDF-", "application/pdf")}
 
 
@@ -70,6 +74,14 @@ class Instance:
         for b in self.baselines():
             if b.get("source") not in SOURCES or not b.get("file") or not b.get("url"):
                 raise InstanceError("each [[baseline]] needs source (%s), file and url" % ", ".join(SOURCES))
+            unknown = set(b) - BASELINE_KEYS
+            if unknown:
+                raise InstanceError("[[baseline]] %s: unknown key %s" % (b["file"], ", ".join(sorted(unknown))))
+            if b.get("page") and b["source"] != "rbi":
+                raise InstanceError("[[baseline]] %s: page is for RBI baselines (SEBI's are watched by reissue_title)" % b["file"])
+        urls = [b["url"] for b in self.baselines()]
+        if len(set(urls)) != len(urls):
+            raise InstanceError("two [[baseline]] tables have the same url")
 
     def baselines(self):
         return self.cfg.get("baseline", [])
@@ -91,25 +103,28 @@ def schema_sql():
 # ---- build
 
 def baseline_numbers(db):
+    """{source: [numbers of its loaded baselines]}."""
     con = sqlite3.connect(db)
     try:
         rows = con.execute("SELECT s.name, d.circular_number FROM document d JOIN source s ON s.id = d.source_id "
-                           "WHERE d.type = 'baseline'").fetchall()
+                           "WHERE d.type = 'baseline' ORDER BY d.id").fetchall()
     finally:
         con.close()
     out = {}
     for src, number in rows:
-        if src in out:
-            raise InstanceError("more than one %s baseline is loaded; an entry's baseline = %r is ambiguous" % (src, src))
-        out[src] = number
+        out.setdefault(src, []).append(number)
     return out
 
 
 def read_entry(path, numbers):
     from . import entry
     e = entry.read(path)
-    if e["baseline"] in numbers:                   # "rbi" stands for the loaded RBI baseline, and so on
-        e["baseline"] = numbers[e["baseline"]]
+    if e["baseline"] in numbers:                   # "rbi" stands for the loaded RBI baseline, when there is one
+        if len(numbers[e["baseline"]]) > 1:
+            raise InstanceError("%s: [amends] baseline = %r, but %d %s baselines are loaded (%s); give the number"
+                                % (path.name, e["baseline"], len(numbers[e["baseline"]]), e["baseline"],
+                                   ", ".join(numbers[e["baseline"]])))
+        e["baseline"] = numbers[e["baseline"]][0]
     return e
 
 
@@ -139,7 +154,7 @@ def build(inst):
     numbers = baseline_numbers(db)
     chain = inst.version_chain()
     in_chain = {name for v in chain for name in v["entries"]}
-    for v in chain:                     # the RBI baseline's published versions, oldest first
+    for v in chain:                     # the RBI baselines' published versions, oldest first (each names its baseline by number)
         es = [read_entry(inst.entries / "rbi" / name, numbers) for name in v["entries"]]
         doc = load.parse_file("rbi", str(inst.raw / v["file"]))
         checks.run(doc)

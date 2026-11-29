@@ -43,6 +43,8 @@ Regex turns regulatory circulars into change entries a developer can act on. The
 
 Rules that apply to every sector live once, under Across all sectors, rather than being copied into each suite.
 
+**Next products (decided 29 Nov 2026).** In this order, each from one more baseline: KYC and AML, from RBI's (Commercial Banks - Know Your Customer) Directions, 2025, the same family of Directions as the deposits baseline, which applies to every bank product and which RBI amended again in November 2026; cards, from RBI's (Digital Payments - Card-based transaction) Directions, 2026; mutual funds, from SEBI's Master Circular for Mutual Funds (reissued March 2026); depository participants, from SEBI's Master Circular for Depositories. Investment advisers and portfolio managers (SEBI) follow; loans come later, as their rules are spread over many RBI Directions. NPCI products beyond UPI wait: NPCI has no consolidated circular for IMPS or NACH, and NEFT and RTGS are RBI's. A regulator can now have several baselines (technical design, "The nightly reader"), so each new product is a baseline, its topic map and its title words in an instance's settings, with no engine change.
+
 Products are peers: no product is the parent of another. One regulator document can feed several products, and a product can draw on several documents and regulators. The RBI deposit-rate directions feed both CASA and term deposits; paragraphs that apply to both (the interest rate framework, definitions) show on both pages. Covered today: CASA (Banking, CASA), Term deposits (Banking, Deposits), UPI (Banking, Payments), Stock broking (Broking, Stock broking). The rest of the map is shown greyed out as not covered yet, so the Products screen also reads as the roadmap.
 
 ## Change entry

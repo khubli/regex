@@ -59,17 +59,17 @@ A few new circulars a night, a fixed delay apart. RBI circulars are read from th
 
 ## 3. Draft and check
 
-Your model is given the circular, the list of the baseline's paragraph ids in force today, the known products, topics and roles, and a few of your own entries as examples. It answers in JSON: whether the circular is relevant, and if so the entry. Regex's own code then checks the answer:
+Your model is given the circular, the paragraph ids in force today of each of that regulator's baselines, what each baseline covers (its products, and a scope line you can set), the known topics and roles, and a few of your own entries as examples. It answers in JSON: whether the circular is relevant, and if so the entry. Regex's own code then checks the answer:
 
 - it must match the schema, whichever provider produced it (a bad answer is asked for once more, then the circular waits for the next night);
-- every paragraph it names must exist in the baseline, with an operation (substitute, insert, delete) and a scope (the paragraph, a footnote or a phrase);
-- every date must be a real ISO date, and every product one Regex knows.
+- the baseline it says it amends must be one you loaded for that regulator, and every paragraph it names must exist in it, with an operation (substitute, insert, delete) and a scope (the paragraph, a footnote or a phrase);
+- every date must be a real ISO date, and every product one your topic maps cover.
 
 The entry is written to `entries/<source>/` labelled `ai_drafted`, with the provider, model and prompt version, and a header saying where the original is kept. An RBI amendment's paragraphs are written as **awaiting**: the text an amendment prints is not always what the regulator's consolidated version later says (see [spike-findings.md](spike-findings.md), spike 4), so Regex doesn't show it as the rule.
 
 ## 4. Apply the regulator's own version
 
-RBI publishes an updated version of the Direction when an amendment takes effect. Each night the reader reads the Direction's page; when its content has changed, it diffs the new version against the one before, paragraph by paragraph, after normalising the text (lower-case letters and digits only). The paragraphs that changed must be exactly the ones the awaiting entries named. If they are, the version is added to `versions.toml`, the original to R2, and the entries' paragraphs become applied: each gets a new version, dated, linked to its entry. If not, nothing is written for that version and the run alerts with the paragraphs that differ.
+RBI publishes an updated version of the Direction when an amendment takes effect. Each night the reader reads each RBI baseline's page; when its content has changed, it diffs the new version against the one before, paragraph by paragraph, after normalising the text (lower-case letters and digits only). The paragraphs that changed must be exactly the ones the awaiting entries named. If they are, the version is added to `versions.toml`, the original to R2, and the entries' paragraphs become applied: each gets a new version, dated, linked to its entry. If not, nothing is written for that version and the run alerts with the paragraphs that differ.
 
 NPCI and SEBI circulars that don't name a paragraph of the baseline are entered as standalone changes, linked to the circular they build on. SEBI reissues its master circular about once a year; the reader alerts when it does, and the new one is loaded as the next baseline.
 

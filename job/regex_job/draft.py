@@ -7,20 +7,25 @@
                       # but the flags go into the file and the run's report
 
 AI reads and writes; code checks. The model's answer is checked against SCHEMA by the
-provider interface, then here: every baseline paragraph it names must exist (or, for an
-insert, its parent must), dates must be ISO, products must be in the taxonomy, and
+provider interface, then here: the baseline it says it amends must be one loaded for the
+regulator, every paragraph it names must exist in that baseline (or, for an insert, its
+parent must), dates must be ISO, products must be ones a topic map covers, and
 what_changed must cite every paragraph the entry names. Paragraphs an RBI amendment
 names are entered as `awaiting`: they are applied, and checked, only when RBI publishes
 its own updated version of the baseline (regex_job.amend).
+
+A regulator can have several baselines (RBI's deposits and KYC Directions, say). The context
+lists them all, each with the products its topic map gives it and an optional scope line from
+regex.toml, and the prompt is built from that, so a new baseline needs no change here.
 """
 import datetime
 import json
 import pathlib
 import re
 
-PROMPT_VERSION = "draft-entry-v3"
+PROMPT_VERSION = "draft-entry-v4"
 PROMPTS = pathlib.Path(__file__).resolve().parent / "prompts"
-PRODUCTS = ("casa", "term deposits", "upi", "stock broking")    # the covered products; peers since 28 Nov 2026
+PRODUCTS = ("casa", "term deposits", "upi", "stock broking")    # the MVP's products: used only when no topic map names any
 DEFAULT_ROLES = ("commercial banks", "remitter banks", "beneficiary banks", "psp banks", "payee psps",
                  "acquirer banks", "issuer banks", "upi apps", "payment aggregators", "member banks",
                  "stock brokers", "trading members", "clearing members", "stock exchanges", "clearing corporations",
@@ -33,9 +38,10 @@ _date = {"type": ["string", "null"], "pattern": r"^\d{4}-\d{2}-\d{2}$"}
 _text = {"type": "string", "minLength": 1}
 SCHEMA = {
     "type": "object",
-    "required": ["relevance", "relevance_reason", "circular", "entry"],
+    "required": ["relevance", "relevance_reason", "baseline", "circular", "entry"],
     "properties": {
         "relevance": {"enum": ["amends_baseline", "relevant", "not_relevant"]},
+        "baseline": {"type": ["string", "null"]},
         "relevance_reason": _text,
         "circular": {
             "type": "object", "required": ["number", "title", "issued", "type", "restricted"],
@@ -72,6 +78,34 @@ class DraftError(ValueError):
     pass
 
 
+def baselines_of(ctx: dict, source: str) -> list:
+    """The loaded baselines of one regulator, in load order."""
+    return [b for b in ctx.get("baselines") or [] if b["source"] == source]
+
+
+def products_of(ctx: dict) -> list:
+    """The covered products: every product a loaded baseline's topic map names."""
+    out = sorted({p for b in ctx.get("baselines") or [] for p in b.get("products") or []})
+    return out or list(PRODUCTS)
+
+
+def schema_for(ctx: dict) -> dict:
+    """SCHEMA with the products limited to the covered ones."""
+    s = json.loads(json.dumps(SCHEMA))
+    s["properties"]["entry"]["properties"]["products"]["items"]["properties"]["product"]["enum"] = products_of(ctx)
+    return s
+
+
+def coverage(ctx: dict) -> str:
+    """One line per loaded baseline: its products, its title and number, and its scope line."""
+    lines = []
+    for b in ctx.get("baselines") or []:
+        products = " and ".join(b.get("products") or []) or "no product yet"
+        line = '- %s: the rules in "%s" (%s, from %s)' % (products, b["title"], b["number"], REGULATOR.get(b["source"], b["source"]))
+        lines.append(line + (", and %s" % b["scope"].rstrip(".") if b.get("scope") else ""))
+    return "\n".join(lines) or "- nothing yet"
+
+
 def parent_id(pid: str) -> str | None:
     """7(3) -> 7, 27(3)(iv) -> 27(3), S1.ii -> S1, 12.9.1 -> 12.9; None at the top."""
     m = re.match(r"^(.*)\([^()]+\)$", pid)
@@ -94,13 +128,10 @@ def slug_for(source: str, number: str | None, key: str) -> str:
 def build_prompt(item: dict, document_text: str, ctx: dict, *, file_names=()) -> str:
     """item: source, title, url, number; ctx: baseline numbers, titles and ids, vocab, examples."""
     src = item["source"]
-    base = ctx.get("baselines", {}).get(src, {})
-    ids = base.get("ids") or []
-    if ids:
-        baseline_ids = ("Paragraph ids of %s, in order (an id with a heading after it starts a part or chapter):\n%s"
-                        % (base.get("number"), ", ".join(ids)))
-    else:
-        baseline_ids = "No baseline paragraphs are loaded for this regulator."
+    mine = baselines_of(ctx, src)
+    parts = ["Paragraph ids of %s (%s), in order (an id with a heading after it starts a part or chapter):\n%s"
+             % (b["number"], b["title"], ", ".join(b["ids"])) for b in mine if b.get("ids")]
+    baseline_ids = "\n\n".join(parts) or "No baseline paragraphs are loaded for this regulator."
     example = (PROMPTS.parent.parent.parent / "samples" / "entries" / "meridia-jars-second-amendment-2031.toml")
     example_text = example.read_text(encoding="utf-8") if example.exists() else ""
     real = ctx.get("examples") or []
@@ -115,14 +146,10 @@ def build_prompt(item: dict, document_text: str, ctx: dict, *, file_names=()) ->
     hint = "The regulator's list gives it as: %r (%s)." % (item.get("title"), item.get("url"))
     if item.get("number"):
         hint += " Its number from the list: %s." % item["number"]
-    rbi = ctx.get("baselines", {}).get("rbi", {})
-    sebi = ctx.get("baselines", {}).get("sebi", {})
     fields = {
-        "regulator": REGULATOR.get(src, src), "circular_hint": hint,
-        "rbi_baseline_title": rbi.get("title", "the RBI deposits baseline"), "rbi_baseline_number": rbi.get("number", ""),
-        "sebi_baseline_title": sebi.get("title", "the SEBI Master Circular for Stock Brokers"), "sebi_baseline_number": sebi.get("number", ""),
-        "baseline_title": base.get("title", "none"), "baseline_number": base.get("number", "none"),
-        "roles": ", ".join(ctx.get("roles") or DEFAULT_ROLES), "products": ", ".join(PRODUCTS),
+        "regulator": REGULATOR.get(src, src), "circular_hint": hint, "coverage": coverage(ctx),
+        "baselines": "; ".join('"%s" (%s)' % (b["title"], b["number"]) for b in mine) or "none",
+        "roles": ", ".join(ctx.get("roles") or DEFAULT_ROLES), "products": ", ".join(products_of(ctx)),
         "topics": ", ".join(sorted(ctx.get("topics") or [])) or "any",
         "number_form": NUMBER_FORM.get(src, "as printed"), "baseline_ids": baseline_ids,
         "example": example_text, "examples_real": examples_real, "document": document,
@@ -164,7 +191,18 @@ def check(answer: dict, item: dict, ctx: dict) -> dict:
 
     e = answer["entry"]
     timeline = {k: _iso(v) for k, v in e["timeline"].items() if v}
-    base = ctx.get("baselines", {}).get(src, {})
+    mine = baselines_of(ctx, src)
+    base = {}
+    if answer["relevance"] == "amends_baseline":
+        named = answer.get("baseline")
+        if named:
+            base = next((b for b in mine if _squash(b["number"]) == _squash(named)), None)
+            if base is None:
+                raise DraftError("the model says it amends %s, which is not a loaded %s baseline" % (named, src))
+        elif len(mine) == 1:
+            base = mine[0]
+        elif mine:
+            raise DraftError("the model says it amends a baseline but does not say which of the %d loaded for %s" % (len(mine), src))
     known = set(base.get("ids") or [])
     paragraphs = []
     if answer["relevance"] == "amends_baseline":
@@ -199,7 +237,10 @@ def check(answer: dict, item: dict, ctx: dict) -> dict:
     if not e["who_must_act"]:
         flags.append("who must act is not stated")
     known_topics = set(ctx.get("topics") or [])
+    covered = set(products_of(ctx))
     for p in e["products"]:
+        if p["product"] not in covered:
+            raise DraftError("product %r is not covered by any topic map" % p["product"])
         t = (p["topic"] or "").strip().lower()
         if known_topics and t and t not in known_topics:
             flags.append("new topic %r for %s: add it to the topic map or change it" % (t, p["product"]))
@@ -225,7 +266,7 @@ def _squash(s):
 
 def draft(provider, item: dict, document_text: str, ctx: dict, *, files=()) -> dict:
     prompt = build_prompt(item, document_text, ctx, file_names=[pathlib.Path(f).name for f in files])
-    answer = provider.complete(prompt, SCHEMA, files=files)
+    answer = provider.complete(prompt, schema_for(ctx), files=files)
     out = check(answer, item, ctx)
     if out["entry"] is not None:
         out["entry"].update(provider=provider.name, model=provider.model, prompt_version=PROMPT_VERSION)

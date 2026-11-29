@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Several baselines per regulator.** An instance can load RBI's deposits and KYC Directions side by side, or several SEBI master circulars, each with its own topic map and products. Each `[[baseline]]` can carry its own `page` (RBI's updated versions), `reissue_title` and `listed` (a SEBI reissue) and a `scope` line for the drafting prompt. The prompt (`draft-entry-v4`) lists every baseline and asks which one a circular amends; the products it may name are the ones the topic maps cover. With two baselines from one regulator, entries and rule summaries name a baseline by its number, not its source. `[reader.rbi] baseline_page` and `[reader.sebi] baseline_title` still work while a regulator has one baseline.
+
 ## 1.0.0
 
 First public release.
