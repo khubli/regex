@@ -90,47 +90,82 @@ def read_dump(text):
     return con
 
 
+def references(con, t):
+    """(parent table, child column, parent column) for each foreign key of table t."""
+    return [(r[2], r[3], r[4]) for r in con.execute("PRAGMA foreign_key_list(%s)" % t)]
+
+
 def changes(con, now):
     """The statements that turn D1's rows (`now`) into the build's (`con`), touching only rows that differ.
 
     A row that changed is deleted and inserted again rather than updated, so a unique column moving
-    from one row to another never collides. Deletes go children first and inserts parents first;
-    foreign keys are checked at the end of the batch, since a changed parent is briefly absent.
+    from one row to another never collides. Deletes go children first and inserts parents first.
+    A row that points at a parent being rewritten is rewritten with it, even when the row itself is
+    unchanged: D1 checks foreign keys after each statement (it does not honour deferring them to the
+    end of the batch), so a parent may never be absent while a row still points at it. That happens
+    when the build numbers rows differently, as when a new topic shifts the ids of the ones after it.
     Returns the statements and, per table, how many rows each side touched."""
     ts = tables(con)
-    deletes, inserts, counts = {}, {}, {}
+    plan = {}
     for t in ts:
         cols, key = columns(con, t)
         new, old = rows(con, t, cols), rows(now, t, cols)
-        dels, ins = [], []
-        if key:
-            at = [cols.index(k) for k in key]
-            k = lambda r: tuple(r[i] for i in at)
-            new_by, old_by = {k(r): r for r in new}, {k(r): r for r in old}
-            gone = [kk for kk, r in old_by.items() if new_by.get(kk) != r]
-            ins = [r for kk, r in new_by.items() if old_by.get(kk) != r]
-            if key == ["id"]:
-                ids = [kk[0] for kk in gone]
-                dels = ["DELETE FROM %s WHERE id IN (%s);" % (t, ", ".join(literal(i) for i in ids[n:n + CHUNK]))
-                        for n in range(0, len(ids), CHUNK)]
-            else:
-                dels = ["DELETE FROM %s WHERE %s;" % (t, " AND ".join("%s = %s" % (c, literal(v)) for c, v in zip(key, kk)))
-                        for kk in gone]
-            gone_n = len(gone)
-        else:                       # no key: compare whole rows, as many copies as each side holds
-            nc, oc = Counter(new), Counter(old)
-            differ = [r for r in dict.fromkeys(list(oc) + list(nc)) if oc[r] != nc[r]]
-            dels = ["DELETE FROM %s WHERE %s;" % (t, " AND ".join("%s IS %s" % (c, literal(v)) for c, v in zip(cols, r)))
-                    for r in differ if oc[r]]
-            redo = set(differ)
-            ins = [r for r in new if r in redo]
-            gone_n = sum(oc[r] for r in differ)
+        ident = (lambda r, at=[cols.index(k) for k in key]: tuple(r[i] for i in at)) if key else (lambda r: r)
+        new_by, old_by = {}, {}
+        for r in new:
+            new_by.setdefault(ident(r), []).append(r)
+        for r in old:
+            old_by.setdefault(ident(r), []).append(r)
+        # A row identity is redone when its rows differ between D1 and the build (for a table with no
+        # key, the identity is the whole row and "differ" means a different number of copies).
+        redo = {i for i in set(new_by) | set(old_by) if new_by.get(i, []) != old_by.get(i, [])}
+        plan[t] = {"cols": cols, "key": key, "ident": ident, "new_by": new_by, "old_by": old_by, "redo": redo}
+    # Cascade: a row in D1 that points at a parent row being deleted is redone too, parents first, and
+    # again within a table that points at itself (paragraph, product) until nothing more is added.
+    for t in ts:
+        p = plan[t]
+        refs = [(parent, col, pcol) for parent, col, pcol in references(con, t) if parent in plan]
+        if not refs:
+            continue
+        while True:
+            added = False
+            for parent, col, pcol in refs:
+                pp = plan[parent]
+                gone = {r[pp["cols"].index(pcol)] for i in pp["redo"] for r in pp["old_by"].get(i, [])}
+                if not gone:
+                    continue
+                at = p["cols"].index(col)
+                for i, rs in p["old_by"].items():
+                    if i not in p["redo"] and any(r[at] in gone for r in rs):
+                        p["redo"].add(i)
+                        added = True
+            if not added or not any(parent == t for parent, _, _ in refs):
+                break
+    deletes, inserts, counts = {}, {}, {}
+    for t in ts:
+        p = plan[t]
+        cols, key = p["cols"], p["key"]
+        redo = sorted(p["redo"], key=lambda i: tuple("" if v is None else str(v) for v in i)) if not key else sorted(p["redo"], key=repr)
+        gone = [i for i in redo if p["old_by"].get(i)]
+        if key == ["id"]:
+            ids = sorted(i[0] for i in gone)
+            dels = ["DELETE FROM %s WHERE id IN (%s);" % (t, ", ".join(literal(v) for v in ids[n:n + CHUNK]))
+                    for n in range(0, len(ids), CHUNK)]
+        elif key:
+            dels = ["DELETE FROM %s WHERE %s;" % (t, " AND ".join("%s = %s" % (c, literal(v)) for c, v in zip(key, i)))
+                    for i in gone]
+        else:
+            dels = ["DELETE FROM %s WHERE %s;" % (t, " AND ".join("%s IS %s" % (c, literal(v)) for c, v in zip(cols, i)))
+                    for i in gone]
+        want = set(p["redo"])
+        ins = [r for r in rows(con, t, cols) if p["ident"](r) in want]          # in the build's own order
         deletes[t] = dels
         inserts[t] = [insert(t, cols, r) for r in ins]
+        gone_n = sum(len(p["old_by"][i]) for i in gone)
         if gone_n or ins:
             counts[t] = {"deleted": gone_n, "inserted": len(ins)}
     body = [s for t in reversed(ts) for s in deletes[t]] + [s for t in ts for s in inserts[t]]
-    return (["PRAGMA defer_foreign_keys = on;"] + body if body else []), counts
+    return body, counts
 
 
 def main(argv=None) -> int:
