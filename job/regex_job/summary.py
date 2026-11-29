@@ -86,7 +86,7 @@ def parse(raw: dict, name="summary") -> dict:
         raise SummaryError("%s needs product" % name)
     out, seen = [], set()
     for t in raw.get("topic", []):
-        tname = (t.get("name") or "").strip().lower()
+        tname = (t.get("name") or "").strip()          # as the map writes it: "NRE and NRO deposits"
         if not tname or not t.get("baseline"):
             raise SummaryError("%s: each [[topic]] needs name and baseline" % name)
         if tname in seen:

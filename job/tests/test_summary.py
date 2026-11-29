@@ -82,6 +82,12 @@ class SummaryTest(unittest.TestCase):
             summary.write(self.con, one("interest rates", [("x", ["4(4)"])], product="deposits"), on=TODAY)
         self.addCleanup(lambda: summary.write(self.db, summary.read(SAMPLES / "summaries" / "casa.toml"), on=TODAY))
 
+    def test_topic_names_keep_their_case(self):
+        # Maps name topics as written ("NRE and NRO deposits"); the summary must find the same topic.
+        s = summary.parse({"product": "casa", "topic": [{"name": "NRE and NRO deposits", "baseline": "rbi",
+                                                         "line": [{"text": "x", "cites": ["4"]}]}]})
+        self.assertEqual(s["topics"][0]["name"], "NRE and NRO deposits")
+
     def test_bad_files_are_refused(self):
         with self.assertRaisesRegex(summary.SummaryError, "needs provider"):
             one("interest rates", [("x", ["4(4)"])], review_state="ai_drafted")
