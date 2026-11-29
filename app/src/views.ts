@@ -171,7 +171,7 @@ ${sectors.map((s) => html`<section class="sector" data-sector><h2>${productName(
 // ---- product and topic pages
 
 export type RuleItem = { row: Q.ParaRow; coming: Q.ComingRow[] };
-export type Group = { name: string; slug: string; fromMap: boolean; items: RuleItem[] };
+export type Group = { name: string; slug: string; fromMap: boolean; items: RuleItem[]; summary?: Q.SummaryLine[] };
 export type BaselineRules = { doc: Q.DocRow; groups: Group[] };
 
 const OPS: Record<string, string> = { delete: "Removed", insert: "Added" };
@@ -199,20 +199,48 @@ const productCrumbs = (p: Product) => html`<p class="crumbs"><a href="/products"
 const sourceLine = (doc: Q.DocRow) => html`${regulator(doc.source)}: ${doc.title} (${doc.circular_number})${
   doc.source_url ? html`, <a href="${doc.source_url}" rel="noopener">regulator's original</a>` : ""}`;
 
+/** Who wrote a topic's summary, said plainly. */
+export const SUMMARY_REVIEW: Record<string, string> = {
+  hand_written: "Written by a person",
+  ai_drafted: "AI-drafted from these paragraphs and checked by code, not yet by a person",
+  corrected: "AI-drafted, then corrected by a person",
+};
+
+/** Regex's summary of one topic: its lines, each citing the paragraphs it rests on, then who wrote it. */
+function brief(lines: Q.SummaryLine[]): Html {
+  const states = [...new Set(lines.map((l) => l.review_state))];
+  return html`<ul class="brief-lines">${lines.map((l) => html`<li${l.out_of_date ? raw(' class="stale"') : ""}><span>${l.text}</span>
+<span class="brief-cites">${l.cites.map((c) => html`<a class="pid" href="${`/paragraphs/${c.paragraph_id}`}" title="The regulator's paragraph">${c.para_id}</a>`)}</span>${
+    l.out_of_date ? html`<span class="note note-coming">Out of date: a paragraph it cites has changed since it was written. Read the paragraph.</span>` : ""}</li>`)}</ul>
+<p class="brief-by">${lines[0].review_state === "ai_drafted" ? icon("spark") : ""}${states.map((x) => SUMMARY_REVIEW[x] ?? x).join("; ")}.</p>`;
+}
+
 export function productPage(ctx: Ctx, d: { product: Product; baselines: BaselineRules[]; coming: number; total: number }): string {
   const p = d.product;
   const circulars = `/?product=${productSlug(p.name)}`;
+  const groups = d.baselines.flatMap((b) => b.groups);
+  const told = groups.filter((g) => g.summary);
+  const rest = groups.filter((g) => !g.summary);
+  const href = (g: Group) => `/products/${productSlug(p.name)}/${g.slug}`;
+  const count = (g: Group) => html`${inForce(g)} ${inForce(g) === 1 ? "paragraph" : "paragraphs"}`;
+  const flag = (g: Group) => groupFlag(g) ? html`<span class="note note-${groupFlag(g)}">${FLAG[groupFlag(g)]}</span>` : "";
+  const cards = (gs: Group[]) => html`<ul class="topics">${gs.map((g) => html`<li class="card topic-card">
+<a class="stretch" href="${href(g)}">${sentence(g.name)}</a>
+<span class="small">${count(g)}${g.fromMap ? "" : " · chapter, not yet mapped"}</span>
+${flag(g)}</li>`)}</ul>`;
   const body = html`<div class="page-head">${productCrumbs(p)}<h1>${productName(p.name)}</h1>
 ${d.baselines.length ? html`<p class="meta">Rules from ${d.baselines.map((b, i) => html`${i ? "; " : ""}${sourceLine(b.doc)}`)}, with every change since applied.</p>` : ""}
 ${d.total ? html`<p class="product-changes">${d.coming ? html`<span class="note note-coming">${d.coming} ${d.coming === 1 ? "change" : "changes"} coming</span> · ` : ""}<a href="${circulars}">${d.total} ${d.total === 1 ? "circular" : "circulars"} for ${productName(p.name)}</a></p>` : ""}</div>
 
 <section aria-labelledby="topics-h"><h2 id="topics-h">Rules by topic</h2>
-${d.baselines.length ? html`<p class="label">The regulator's text in force today, grouped in Regex's own map. A topic named after a chapter has not been mapped yet.</p>
-<ul class="topics">${d.baselines.flatMap((b) => b.groups).map((g) => html`<li class="card topic-card">
-<a class="stretch" href="${`/products/${productSlug(p.name)}/${g.slug}`}">${sentence(g.name)}</a>
-<span class="small">${inForce(g)} ${inForce(g) === 1 ? "paragraph" : "paragraphs"}${g.fromMap ? "" : " · chapter, not yet mapped"}</span>
-${groupFlag(g) ? html`<span class="note note-${groupFlag(g)}">${FLAG[groupFlag(g)]}</span>` : ""}</li>`)}</ul>`
-    : html`<p class="empty">No baseline is mapped to this product yet.</p>`}</section>`;
+${!d.baselines.length ? html`<p class="empty">No baseline is mapped to this product yet.</p>`
+    : told.length ? html`<p class="label">The rules in force today, in Regex's words: a summary, not the regulator's text. Each line links to the paragraphs it rests on; open a topic for the regulator's text.</p>
+<div class="briefs">${told.map((g) => html`<article class="card brief" id="${`t-${g.slug}`}">
+<header><h3><a href="${href(g)}">${sentence(g.name)}</a></h3><span class="small">${count(g)}</span>${flag(g)}</header>
+${brief(g.summary!)}</article>`)}</div>
+${rest.length ? html`<h3 class="more-h">More topics</h3><p class="label">No summary yet: open a topic for the regulator's text.</p>${cards(rest)}` : ""}`
+    : html`<p class="label">The regulator's text in force today, grouped in Regex's own map. A topic named after a chapter has not been mapped yet.</p>
+${cards(groups)}`}</section>`;
   return layout(ctx, productName(p.name), body, "products");
 }
 
@@ -226,6 +254,7 @@ export function topicPage(ctx: Ctx, d: { product: Product; baseline: BaselineRul
 <aside class="side"><nav class="toc" aria-label="Topics"><p class="toc-h">${productName(p.name)} topics</p>${d.others.map((o) => html`<a href="${`/products/${productSlug(p.name)}/${o.slug}`}" class="${groupFlag(o)}"${o.slug === g.slug ? raw(' aria-current="page"') : ""}><span>${sentence(o.name)}</span><span class="n">${inForce(o)}</span></a>`)}</nav></aside>
 <section class="rules"><h2 class="visually-hidden">Paragraphs</h2>
 ${g.fromMap ? "" : html`<p class="label">Grouped under the regulator's chapter heading: Regex's map does not give these paragraphs a topic yet.</p>`}
+${g.summary ? html`<div class="card brief in-brief"><h3>In brief, in Regex's words</h3>${brief(g.summary)}</div>` : ""}
 <p class="legend"><span class="note note-changed">changed since issue</span><span class="note note-coming">change on the way</span></p>
 ${g.items.map((i) => rule(ctx, i, base))}</section></div>`;
   return layout(ctx, `${sentence(g.name)} · ${productName(p.name)}`, body, "products");

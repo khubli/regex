@@ -1,0 +1,42 @@
+# Invented. Regex's rule summary for term jars (standing in for term deposits) in the Meridia Directions.
+product = "term deposits"
+
+[[topic]]
+name = "interest rates"
+baseline = "rbi"
+review_state = "ai_drafted"
+provider = "fake"
+model = "fake-1"
+prompt_version = "rule-summary-v1"
+written = 2031-06-10
+against = { "5(1)" = "1a4b925be49a", "5(2)(i)" = "2cb25beebaf3", "5(2)(ii)" = "f843b988f024", "5(3)" = "4862cdf8a2ae", "4(3)(i)" = "b20e7604cd0c" }
+
+[[topic.line]]
+text = "A term jar runs for at least seven days, except one opened by a school, and for no more than three years."
+cites = ["5(1)", "5(2)(i)"]
+
+[[topic.line]]
+text = "Rates may differ only by the jar's length, and by size only for bulk jars of 40,000 florins or more."
+cites = ["5(2)(ii)"]
+
+[[topic.line]]
+text = "Jars held by people living abroad earn no more than like jars held at home."
+cites = ["5(3)"]
+
+[[topic.line]]
+text = "A jar that falls due on a holiday earns the agreed rate for the holiday."
+cites = ["4(3)(i)"]
+
+[[topic]]
+name = "penalties"
+baseline = "rbi"
+review_state = "ai_drafted"
+provider = "fake"
+model = "fake-1"
+prompt_version = "rule-summary-v1"
+written = 2031-06-10
+against = { "4(1)(ii)" = "32c22e1f6c94" }
+
+[[topic.line]]
+text = "The charge for closing a term jar early is set in the board's policy."
+cites = ["4(1)(ii)"]

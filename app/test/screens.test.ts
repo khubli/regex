@@ -65,7 +65,7 @@ test("the old deposits address goes to the map", async () => {
   assert.equal(res.headers.get("location"), "/products");
 });
 
-test("product page: where the rules stand today, a topic per card; the history is under Circulars", async () => {
+test("product page: where the rules stand today, a topic per block; the history is under Circulars", async () => {
   const { status, body } = await get("/products/term-deposits");
   assert.equal(status, 200);
   assert.match(body, /<p class="crumbs"><a href="\/products">Products<\/a> <span>\/<\/span> Banking <span>\/<\/span> Deposits<\/p>/);
@@ -76,8 +76,42 @@ test("product page: where the rules stand today, a topic per card; the history i
   for (const t of ["general", "interest-rates", "penalties", "disclosures", "conduct", "repeal"])
     assert.match(topics, new RegExp(`href="/products/term-deposits/${t}"`), t);
   assert.doesNotMatch(topics, /who-may-open-an-account/);           // CASA only
-  assert.match(topics, /Interest rates<\/a>\n<span class="small">\d+ paragraphs<\/span>\n<span class="note note-coming">Change on the way/);
-  assert.doesNotMatch(body, /class="para |class="pid"/);
+  assert.match(topics, /Interest rates<\/a><\/h3><span class="small">\d+ paragraphs<\/span><span class="note note-coming">Change on the way/);
+  assert.match(topics, /Disclosures<\/a>\n<span class="small">2 paragraphs<\/span>\n<span class="note note-coming">Change on the way/);
+  assert.doesNotMatch(body, /class="para /);                           // the regulator's text is on the topic pages
+});
+
+test("product page opens with Regex's summary: its words, each line citing paragraphs, labelled, out of date when one changed", async () => {
+  const term = section((await get("/products/term-deposits")).body, "Rules by topic");
+  assert.match(term, /in Regex's words: a summary, not the regulator's text/);
+  const rates = term.split('id="t-interest-rates"')[1].split("</article>")[0];
+  assert.match(rates, /<li><span>A term jar runs for at least seven days[^<]*<\/span>\n<span class="brief-cites"><a class="pid" href="\/paragraphs\/\d+"[^>]*>5\(1\)<\/a><a class="pid" href="\/paragraphs\/\d+"[^>]*>5\(2\)\(i\)<\/a>/);
+  // written against 5(3) as the June amendment left it; the July amendment has replaced it since
+  assert.match(rates, /<li class="stale"><span>Jars held by people living abroad[^]*?5\(3\)<\/a><\/span><span class="note note-coming">Out of date/);
+  assert.equal((rates.match(/class="stale"/g) ?? []).length, 1);
+  assert.match(rates, /AI-drafted from these paragraphs and checked by code, not yet by a person\./);
+  assert.match(term, /<h3 class="more-h">More topics<\/h3>[^]*href="\/products\/term-deposits\/general"/);
+  assert.doesNotMatch(term.split("More topics")[0], /t-general/);       // no summary, so not a block
+
+  const casa = section((await get("/products/casa")).body, "Rules by topic");
+  assert.match(casa.split('id="t-interest-rates"')[1].split("</article>")[0], /Written by a person\./);
+  assert.match(casa.split('id="t-who-may-open-an-account"')[1].split("</article>")[0], /AI-drafted, then corrected by a person\./);
+  assert.doesNotMatch(casa, /class="stale"/);
+  // 4(2) is replaced on 1 September 2031: the line written against the old text goes out of date that day
+  const later = section((await get("/products/casa", "2031-09-02")).body, "Rules by topic");
+  assert.match(later.split('id="t-disclosures"')[1].split("</article>")[0], /<li class="stale"><span>Rates on offer must be the same at every branch/);
+
+  const upi = (await get("/products/upi")).body;
+  assert.match(upi, /id="t-settlement"/);
+});
+
+test("a topic page shows the topic's summary above the regulator's text", async () => {
+  const body = (await get("/products/term-deposits/penalties")).body;
+  const brief = body.split('class="card brief in-brief"')[1].split("</div>")[0];
+  assert.match(brief, /In brief, in Regex's words/);
+  assert.match(brief, /closing a term jar early/);
+  assert.ok(body.indexOf("in-brief") < body.indexOf('class="para '), "summary first, then the regulator's text");
+  assert.doesNotMatch((await get("/products/term-deposits/general")).body, /in-brief/);
 });
 
 test("a topic page holds the regulator's text for one topic, with what changed and what is coming", async () => {

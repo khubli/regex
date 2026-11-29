@@ -9,6 +9,7 @@ Everything about your instance lives in your private repository. This page lists
 | `regex.toml` | you | Settings (below) |
 | `entries/rbi/`, `entries/npci/`, `entries/sebi/` | the reader, and you | Change entries, one TOML file per circular. Format: [`job/regex_job/entry.py`](../job/regex_job/entry.py); invented examples in [`samples/entries/`](../samples/entries/) |
 | `topics/*.toml` | you | Topic maps, one per baseline. Format: [`job/regex_job/topics.py`](../job/regex_job/topics.py) |
+| `summaries/<product>.toml` | the reader, and you | Regex's rule summary of each product, by topic: a few lines in Regex's words, each citing its paragraphs. Format: [`job/regex_job/summary.py`](../job/regex_job/summary.py); invented examples in [`samples/summaries/`](../samples/summaries/) |
 | `seen.json` | the reader | Every circular it has listed, with what it did: `before reader`, `not relevant` (and why), `waiting`, `drafted`, `listed only`, `entered`, `baseline` |
 | `originals.sha256` | setup and the reader | Every original the build needs, with its SHA-256. The path is under `raw/` and is the key in R2 |
 | `versions.toml` | the reader, and you | The RBI baseline's own published versions since the one loaded, oldest first, each with the entries whose paragraph changes it carries |
@@ -45,6 +46,8 @@ Each source table present is read every night; leave one out to skip that regula
 | `[reader.sebi] baseline_title` | none | A new master circular with this title supersedes the loaded baseline: the run alerts, and you load it by hand |
 | `[reader.sebi] baseline_listed` | none | The loaded baseline's listing date, so the baseline itself isn't taken for a reissue |
 | `[reader.limits] drafts_per_night` | 6 | More waits for the next night |
+| `[reader.limits] summaries_per_night` | 8 | Rule summary topics drafted or redrafted a night; more wait |
+| `[reader.limits] summaries_at_once` | 30 | Topics the `summaries` mode drafts in one run; run it again for the rest |
 | `[reader.limits] attempts` | 3 | A circular that fails to draft this many times is left for you |
 | `[reader.limits] delay_seconds` | 6 | Between requests to one site |
 
@@ -70,7 +73,7 @@ Each source table present is read every night; leave one out to skip that regula
 | Input | Default | Meaning |
 |---|---|---|
 | `command` | required | `setup` (once: fetch the baselines, keep them in R2, seed the reader), `nightly`, `deploy` or `build` (check the database builds; for pull requests) |
-| `mode` | `nightly` | For `nightly`: `nightly`, `seed` (record everything listed now as seen), `no-draft` (list, fetch and keep, but call no model) or `try` (draft one circular into the log only) |
+| `mode` | `nightly` | For `nightly`: `nightly`, `seed` (record everything listed now as seen), `no-draft` (list, fetch and keep, but call no model), `try` (draft one circular into the log only) or `summaries` (draft the rule summaries that are missing or out of date, up to `summaries_at_once`, and read no circulars) |
 | `try-source`, `try-url` | | For `try`: `rbi`, `npci` or `sebi`, and the circular's page (RBI, SEBI) or PDF (NPCI) |
 | `dir` | `.` | The folder holding `regex.toml`, if not the repository's root |
 | `cloudflare-api-token`, `cloudflare-account-id` | required | For R2, D1 and the Worker |

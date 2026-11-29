@@ -9,6 +9,7 @@ Copy this folder into a new **private** repository and follow the engine's [setu
 | `regex.toml` | Settings: the baselines, the nightly reader, your site |
 | `entries/` | Change entries, AI-drafted by the reader or written by you |
 | `topics/` | Topic maps: which product and topic each baseline paragraph belongs to |
+| `summaries/` | Written by the reader, corrected by you: Regex's rule summary of each product, by topic |
 | `seen.json` | Written by the reader: every circular it has listed and what it did with it |
 | `originals.sha256` | Written by setup and the reader: the originals in your R2 bucket, with their hashes |
 | `versions.toml` | Written by the reader: RBI's updated versions of the baseline, with the entries each carries |

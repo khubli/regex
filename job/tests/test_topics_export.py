@@ -171,12 +171,39 @@ class ChangedRowsTest(unittest.TestCase):
         self.assertEqual(counts["change"], {"deleted": 3, "inserted": 2})
         self.assertEqual(counts["topic_map"], {"deleted": 0, "inserted": 1})
         self.assertNotIn("paragraph", counts)
-        d1.executescript("BEGIN;\n" + "\n".join(lines) + "\nCOMMIT;")
+        d1.isolation_level = None                       # D1 checks foreign keys after each statement
+        for line in lines:
+            d1.execute(line)
         self.assertEqual(d1.execute("PRAGMA foreign_key_check").fetchall(), [])
         self.same(d1, c)
         self.assertEqual(d1.execute("SELECT count(*) FROM access_request").fetchone()[0], 1, "requests are never touched")
         again, _ = export.changes(c, export.read_dump(self.dump(d1)))
         self.assertEqual(again, [], "a second deploy writes nothing")
+
+    def test_renumbered_parents_never_leave_a_row_pointing_at_nothing(self):
+        # A new topic early in the build shifts the ids of every topic after it. D1 checks foreign keys
+        # after each statement, so rows pointing at a renumbered topic must be rewritten with it, even
+        # when they are unchanged themselves (change_product, which has no key, among them).
+        before = self.dump(self.con)
+        d1 = self.d1(before)
+        c = self.con
+        c.execute("PRAGMA foreign_keys = OFF")
+        names = [r[0] for r in c.execute("SELECT name FROM topic ORDER BY id")]
+        shift = {old: new for (old,), new in zip(c.execute("SELECT id FROM topic ORDER BY id").fetchall(), range(2, len(names) + 2))}
+        c.execute("DELETE FROM topic")
+        c.executemany("INSERT INTO topic (id, name) VALUES (?, ?)", [(1, "a new first topic")] + [(shift[o], n) for o, n in zip(sorted(shift), names)])
+        for t in ("topic_map", "change_product", "rule_summary"):
+            for o in sorted(shift, reverse=True):
+                c.execute("UPDATE %s SET topic_id = ? WHERE topic_id = ?" % t, (shift[o], o))
+        c.commit()
+        lines, counts = export.changes(c, export.read_dump(before))
+        self.assertIn("change_product", counts)
+        self.assertNotIn("PRAGMA defer_foreign_keys", "\n".join(lines))
+        d1.isolation_level = None                       # every statement on its own, foreign keys on
+        for line in lines:
+            d1.execute(line)
+        self.same(d1, c)
+        self.assertEqual(export.changes(c, export.read_dump(self.dump(d1)))[0], [])
 
     def test_rows_without_a_key_keep_their_copies(self):
         before = self.dump(self.con)

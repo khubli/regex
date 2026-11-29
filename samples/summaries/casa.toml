@@ -1,0 +1,49 @@
+# Invented. Regex's rule summary for savings jars (standing in for casa) in the Meridia Directions.
+product = "casa"
+
+[[topic]]
+name = "interest rates"
+baseline = "rbi"
+review_state = "hand_written"
+written = 2031-07-25
+against = { "4(1)(i)" = "68389be2d32a", "4(4)" = "81eeb0744145" }
+
+[[topic.line]]
+text = "The rate on each kind of jar is set in a policy the bank's board approves."
+cites = ["4(1)(i)"]
+
+[[topic.line]]
+text = "A customer cannot bargain over the rate: the bank's published rate applies."
+cites = ["4(4)"]
+
+[[topic]]
+name = "disclosures"
+baseline = "rbi"
+review_state = "ai_drafted"
+provider = "fake"
+model = "fake-1"
+prompt_version = "rule-summary-v1"
+written = 2031-07-25
+against = { "4(2)" = "5e20f09fad6c", "4(1)(iii)" = "be4f9086f8a8" }
+
+[[topic.line]]
+text = "Rates on offer must be the same at every branch."
+cites = ["4(2)"]
+
+[[topic.line]]
+text = "The board's policy says how rates are told to customers."
+cites = ["4(1)(iii)"]
+
+[[topic]]
+name = "who may open an account"
+baseline = "rbi"
+review_state = "corrected"
+provider = "fake"
+model = "fake-1"
+prompt_version = "rule-summary-v1"
+written = 2031-07-25
+against = { "6(2)" = "d6beaa31c815", "S1(i)" = "2cb204d60a59", "S1(ii)" = "f2532281c81b", "S1(iii)" = "c9f02a2a55ad" }
+
+[[topic.line]]
+text = "No savings jar for a body listed in Schedule I (harbour trading companies, lighthouse boards, bodies whose income is tax-free under the Harbour Dues Act), unless it is an elected village council."
+cites = ["6(2)", "S1(i)", "S1(ii)", "S1(iii)"]

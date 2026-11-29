@@ -112,6 +112,38 @@ def write(db, m, *, schema_sql=None) -> dict:
             con.close()
 
 
+def resolve(con, doc_id) -> dict:
+    """Each paragraph's products and topic from the map written for the document: {para_id: (products, topic)}.
+
+    The deepest rule above a paragraph gives its products; the deepest rule with a topic gives its
+    topic; '*' covers the rest. The same rule as the app's resolveTopics (app/src/model.ts)."""
+    rules = {}
+    for para, product, topic in con.execute(
+            "SELECT m.para_id, p.name, t.name FROM topic_map m JOIN product p ON p.id = m.product_id "
+            "LEFT JOIN topic t ON t.id = m.topic_id WHERE m.document_id = ?", (doc_id,)):
+        rules[para] = ([product], topic)
+    for para, product in con.execute("SELECT a.para_id, p.name FROM topic_map_also a JOIN product p ON p.id = a.product_id "
+                                     "WHERE a.document_id = ? ORDER BY p.id", (doc_id,)):
+        if para in rules:
+            rules[para][0].append(product)
+    nodes = {i: (para, parent) for i, para, parent in
+             con.execute("SELECT id, para_id, parent_id FROM paragraph WHERE document_id = ?", (doc_id,))}
+    every = rules.get("*", ([], None))
+    out = {}
+    for i, (para, _) in nodes.items():
+        products = topic = None
+        q = i
+        while q is not None and (products is None or topic is None):
+            pid, parent = nodes[q]
+            r = rules.get(pid)
+            if r:
+                products = r[0] if products is None else products
+                topic = r[1] if topic is None else topic
+            q = parent
+        out[para] = (products if products is not None else every[0], topic if topic is not None else every[1])
+    return out
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--db", required=True)

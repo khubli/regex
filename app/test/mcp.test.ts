@@ -117,6 +117,18 @@ test("get_rules lists topics with excerpts, and full regulator text for one topi
   assert.ok(paras.some((p: any) => p.changes_coming?.length || p.last_changed_by), "carries change links");
 });
 
+test("get_rules carries Regex's rule summary apart from the regulator's text, cited and marked when out of date", async () => {
+  const r = await data("get_rules", { product: "term deposits" });
+  const rates = r.baselines.flatMap((b: any) => b.topics).find((t: any) => t.topic === "interest rates");
+  const s = rates.regex_rule_summary;
+  assert.match(s.review_state, /AI-drafted/);
+  assert.equal(s.lines.length, 4);
+  for (const l of s.lines) for (const c of l.cites) assert.match(c.url, /\/paragraphs\/\d+$/);
+  assert.deepEqual(s.lines.filter((l: any) => l.out_of_date).map((l: any) => l.cites.map((c: any) => c.para)), [["5(3)"]]);
+  const general = r.baselines.flatMap((b: any) => b.topics).find((t: any) => t.topic === "general");
+  assert.equal(general.regex_rule_summary, undefined);
+});
+
 test("get_change keeps regulator text, Regex's summary and its interpretation apart", async () => {
   const c = await data("get_change", { slug: "meridia-jars-third-amendment-2031" });
   assert.equal(c.url, "https://regex.test/changes/meridia-jars-third-amendment-2031");

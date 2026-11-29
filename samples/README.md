@@ -9,6 +9,7 @@ Invented documents for tests and the demo. Nothing here comes from a real regula
 | `make_meridia_versions.py` | The earlier versions a central bank keeps of that page | Rebuilds the three versions before the committed one by undoing the invented amendments; the tests call it, or run it to write them to a folder |
 | `entries/*.toml` | Hand-written change entries | Four invented amendments to the Meridia Directions (the fourth AI-drafted and awaiting its published version), one standalone Tidepay circular and one restricted one |
 | `topics/*.toml` | Topic maps for the two invented baselines | Hand-written |
+| `summaries/*.toml` | Rule summaries of the invented products (casa, term deposits, upi), one per file: hand-written, AI-drafted and corrected topics, and one line written against an older version, so the demo shows it out of date | Hand-written |
 | `listings/` | A central bank's notifications index and notification page, and a payment operator's JSON circulars list | Hand-written; the nightly reader's tests |
 | `make_demo_db.py` | The database the app reads | Builds a SQLite file from everything above; the app's tests and local runs use it |
 

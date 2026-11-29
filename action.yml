@@ -10,7 +10,7 @@ inputs:
     description: "setup: fetch the baselines once, keep them in R2, record what is listed now as seen. nightly: read new circulars, commit what was found. deploy: build the database, load D1, deploy the Worker. build: check that the database builds."
     required: true
   mode:
-    description: "nightly only: nightly, seed (record everything listed now as seen), no-draft, or try"
+    description: "nightly only: nightly, seed (record everything listed now as seen), no-draft, try, or summaries (draft the rule summaries that are missing or out of date, up to summaries_at_once, and read no circulars)"
     default: nightly
   try-source:
     description: "try only: rbi, npci or sebi"
@@ -62,7 +62,7 @@ runs:
         INSTANCE: ${{ inputs.dir }}
       run: |
         case "$COMMAND" in setup|nightly|deploy|build) ;; *) echo "::error::command must be setup, nightly, deploy or build"; exit 1;; esac
-        case "$MODE" in nightly|seed|no-draft|try) ;; *) echo "::error::mode must be nightly, seed, no-draft or try"; exit 1;; esac
+        case "$MODE" in nightly|seed|no-draft|try|summaries) ;; *) echo "::error::mode must be nightly, seed, no-draft, try or summaries"; exit 1;; esac
         [ -f "$INSTANCE/regex.toml" ] || { echo "::error::$INSTANCE/regex.toml not found; set dir to your instance folder"; exit 1; }
         {
           echo "PYTHONPATH=$GITHUB_ACTION_PATH/job"
@@ -128,6 +128,7 @@ runs:
         case "$MODE" in
           seed) run --seed ;;
           no-draft) run --no-draft ;;
+          summaries) run --summaries ;;
           try) run --try "$TRY_SOURCE" "$TRY_URL"; code=$?
                for f in "$INSTANCE"/raw/tries/*.toml; do [ -f "$f" ] && { echo "== $f"; cat "$f"; }; done; exit $code ;;
           *) run ;;
@@ -157,14 +158,16 @@ runs:
       run: |
         git config user.name "regex nightly reader"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-        git add seen.json entries originals.sha256 $( [ -f versions.toml ] && echo versions.toml )
+        git add seen.json entries originals.sha256 $( [ -f versions.toml ] && echo versions.toml ) $( [ -d summaries ] && echo summaries )
         if git diff --cached --quiet; then echo "nothing new"; echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0; fi
-        site=$(git diff --cached --name-only -- entries versions.toml | head -1)
+        site=$(git diff --cached --name-only -- entries versions.toml summaries | head -1)
         git commit -q -m "$( [ "$COMMAND" = setup ] && echo "Set up Regex" || echo "Nightly reader"), $(date -u +%Y-%m-%d)" -m "$(python3 - <<'PY'
         import json
         r = json.load(open("raw/nightly-report.json"))
-        print("Drafted: %s\nListed only: %s\nAlready entered: %d. Not relevant: %d. Alerts: %d." % (
+        s = r.get("summaries") or {}
+        print("Drafted: %s\nListed only: %s\nRule summaries drafted: %s\nAlready entered: %d. Not relevant: %d. Alerts: %d." % (
             ", ".join(d["number"] for d in r["drafted"]) or "none", ", ".join(d["number"] for d in r["listed_only"]) or "none",
+            ", ".join("%s / %s" % (d["product"], d["topic"]) for d in s.get("drafted", [])) or "none",
             len(r["entered_already"]), len(r["not_relevant"]), len(r["alerts"])))
         PY
         )"

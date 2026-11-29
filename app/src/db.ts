@@ -207,3 +207,27 @@ export async function searchChanges(db: Db, words: string[]): Promise<Set<number
   const rows = await all<{ id: number }>(db, `SELECT c.id FROM change c WHERE 1 = 1 ${where}`, ...words.map(like));
   return new Set(rows.map((r) => r.id));
 }
+
+export type SummaryCite = { summary_id: number; paragraph_id: number; para_id: string };
+export type SummaryLine = { id: number; topic: string; document_id: number; position: number; text: string; review_state: string;
+  provider: string | null; model: string | null; prompt_version: string | null; written: string | null;
+  out_of_date: number; cites: SummaryCite[] };
+
+/**
+ * Regex's rule summary of a product, line by line, with the paragraphs each line cites. A line is out
+ * of date on the date when a paragraph it cites has no version in force then, or one other than the
+ * version it was written against.
+ */
+export async function ruleSummary(db: Db, productId: number, on: string): Promise<SummaryLine[]> {
+  const [lines, cites] = await Promise.all([
+    all<Omit<SummaryLine, "cites">>(db, `SELECT s.id, t.name AS topic, s.document_id, s.position, s.text, s.review_state, s.provider, s.model,
+        s.prompt_version, s.written,
+        EXISTS (SELECT 1 FROM rule_summary_cite c WHERE c.summary_id = s.id AND NOT EXISTS (
+          SELECT 1 FROM paragraph_version v WHERE v.paragraph_id = c.paragraph_id AND v.valid_from <= ? AND (v.valid_to IS NULL OR v.valid_to > ?)
+            AND (c.against IS NULL OR substr(v.content_hash, 1, length(c.against)) = c.against))) AS out_of_date
+      FROM rule_summary s JOIN topic t ON t.id = s.topic_id WHERE s.product_id = ? ORDER BY t.name, s.position`, on, on, productId),
+    all<SummaryCite>(db, `SELECT c.summary_id, c.paragraph_id, p.para_id FROM rule_summary_cite c
+      JOIN rule_summary s ON s.id = c.summary_id JOIN paragraph p ON p.id = c.paragraph_id
+      WHERE s.product_id = ? ORDER BY c.summary_id, c.position`, productId)]);
+  return lines.map((l) => ({ ...l, cites: cites.filter((c) => c.summary_id === l.id) }));
+}
