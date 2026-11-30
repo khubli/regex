@@ -51,7 +51,7 @@ The **setup** workflow fetches each baseline named in `regex.toml` once, three r
 
 ## 1. List
 
-Each night the reader reads the lists the regulators publish: RBI's notifications index, NPCI's UPI circulars for the year (from the JSON its own page loads), and the first page of SEBI's circulars and master circulars. A circular already in `seen.json` is skipped. An RBI or SEBI circular whose title has none of your configured words is recorded as not relevant without being fetched. A list that fails, or comes back in a shape the reader doesn't recognise, raises an alert: it is never read as "nothing new".
+Each night the reader reads the lists the regulators publish: RBI's notifications index, NPCI's UPI circulars for the year (from the JSON its own page loads), and the first page of SEBI's circulars and master circulars. A circular already in `seen.json` is skipped. An RBI or SEBI circular whose title has none of your configured words is recorded as not relevant without being fetched. A list that comes back in a shape the reader doesn't recognise raises an alert: it is never read as "nothing new". A site that doesn't answer (a timeout, an error, a block page) is not asked again that night and is noted in `seen.json` with the day it went down. The first day shows in the run summary only, since regulators' sites have outages of a night; if it is still down the next day the run alerts once, and not again until it answers. What it published meanwhile is read when it answers, as long as it is still on its list.
 
 ## 2. Fetch
 

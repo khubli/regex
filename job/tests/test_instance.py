@@ -16,6 +16,7 @@ import sqlite3
 import tempfile
 import types
 import unittest
+import urllib.error
 from unittest import mock
 
 from regex_job import instance, llm, nightly, reader, sources, summary
@@ -224,6 +225,79 @@ class NightlyTest(unittest.TestCase):
         kept = (self.inst.raw / "nightly-new-files.txt").read_text().split()
         self.assertEqual(kept[0], "circulars/rbi/rbi-9102.html")
         self.assertTrue(all((self.inst.raw / k).exists() for k in kept))
+
+
+class UnreachableTest(unittest.TestCase):
+    """A site that refuses the reader (NPCI's 403s from 29 Nov 2026): the first day is in the summary only,
+    the second is one alert, later days are quiet, and a day it answers clears it. RBI's index refused:
+    its baseline pages are not asked for that run."""
+    run_reader = NightlyTest.run_reader
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.inst = make_instance(self.tmp.name)
+        instance.build(self.inst)
+        self.refuse = set()
+        self.requests = []
+
+        def sites(req, timeout):
+            self.requests.append(req.full_url)
+            if any(req.full_url.startswith(r) for r in self.refuse):
+                raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, io.BytesIO(b"denied"))
+            return fake_sites(req, timeout)
+        real = sources.Fetcher
+        patch = mock.patch.object(sources, "Fetcher", lambda **kw: real(**dict(kw, opener=sites, sleep=lambda s: None)))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def on(self, day):
+        with mock.patch.object(reader, "today_in_india", lambda: day):
+            code, _, report = self.run_reader()
+        return code, report, json.loads(self.inst.seen.read_text()).get("sources")
+
+    def test_alerts_once_on_the_second_day_then_clears(self):
+        self.refuse.add("https://www.npci.org.in/")
+        code, report, down = self.on("2031-10-01")
+        self.assertEqual((code, report["alerts"]), (0, []))
+        self.assertEqual(report["unreachable"][0]["source"], "npci")
+        self.assertIn("answered 403", report["unreachable"][0]["error"])
+        self.assertEqual(down, {"npci": {"down_since": "2031-10-01"}})
+        self.assertEqual(report["listed"], {"rbi": 3})               # RBI is still read
+        code, report, down = self.on("2031-10-01")                   # a second run the same day: still quiet
+        self.assertEqual(code, 0)
+        code, report, down = self.on("2031-10-02")
+        self.assertEqual(code, 1)
+        self.assertEqual(len(report["alerts"]), 1)
+        self.assertIn("NPCI has not answered the reader since 2031-10-01", report["alerts"][0])
+        self.assertEqual(down["npci"]["alerted"], "2031-10-02")
+        code, report, down = self.on("2031-10-05")
+        self.assertEqual((code, report["alerts"]), (0, []))
+        self.refuse.clear()
+        code, report, down = self.on("2031-10-06")
+        self.assertEqual((code, report["alerts"]), (0, []))
+        self.assertEqual(report["recovered"], [{"source": "npci", "since": "2031-10-01"}])
+        self.assertIsNone(down)
+        self.assertNotIn("sources", json.loads(self.inst.seen.read_text()))
+
+    def test_a_list_in_a_new_shape_still_alerts_at_once(self):
+        with mock.patch.object(sources, "list_npci", mock.Mock(side_effect=sources.SourceError("no content key"))):
+            code, report, down = self.on("2031-10-01")
+        self.assertEqual(code, 1)
+        self.assertIn("npci list: no content key", report["alerts"][0])
+        self.assertIsNone(down)
+
+    def test_rbi_refused_its_pages_are_not_asked(self):
+        cfg = self.inst.config_path.read_text().replace('url = "https://example.invalid/cbm/41"\n',
+                                                        'url = "https://example.invalid/cbm/41"\npage = "https://example.invalid/page/41"\n')
+        self.inst.config_path.write_text(cfg)
+        self.inst = instance.Instance(self.inst.root)
+        self.refuse.add(sources.RBI_INDEX)
+        code, report, down = self.on("2031-10-01")
+        self.assertEqual(code, 0)
+        self.assertNotIn("https://example.invalid/page/41", self.requests)
+        self.assertEqual(report["versions"][0]["result"], "not read: RBI did not answer")
+        self.assertEqual(list(down), ["rbi"])
 
 
 class Echo(llm.Provider):

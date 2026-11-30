@@ -108,7 +108,7 @@ AI-drafted entries are TOML files in `entries/rbi/`, `entries/npci/` and `entrie
 
 When an RBI amendment changes paragraphs of the Direction, the draft names them as **awaiting**: RBI publishes its updated Direction only when the change takes effect. The reader watches the Direction's page, and when RBI publishes the new version it checks the paragraphs that changed against the entries awaiting them. If they agree, it applies the version; if not, the run fails and tells you which paragraphs differ.
 
-When a run needs you (a list that failed, a draft that failed three times, an RBI version that disagrees), it still commits what worked and then fails, so GitHub emails you. The run's summary says what happened.
+When a run needs you (a list in a shape the reader doesn't know, a site down since the day before, a draft that failed three times, an RBI version that disagrees), it still commits what worked and then fails, so GitHub emails you. The run's summary says what happened.
 
 ## 8. Group the rules by topic (optional)
 
@@ -167,5 +167,5 @@ Your workflows use `khubli/regex@v1`, which moves with fixes and new features th
 
 - **The deploy fails at "Check the site is not public".** The site answered a request without a sign-in. Check the Access application covers exactly your `domain`, with no path, then run **deploy** again.
 - **"raw/... not found" or a hash mismatch.** The originals in R2 don't match `originals.sha256`. Run **setup** again only on a fresh repository; otherwise compare the bucket with the list.
-- **A regulator's site fails a list.** The run alerts and the next night tries again. Check whether the site is down from elsewhere before changing anything; NPCI and SEBI have both had outages of a night or two.
+- **A regulator's site doesn't answer.** The first night is only in the run summary; if it is still down the next day the run alerts once, and stays green after that until the site answers (`sources` in `seen.json` says since when). Check whether the site is down from elsewhere, or refusing the reader, before changing anything; NPCI and SEBI have both had outages of a night or two, and NPCI refused GitHub's runners (403) on consecutive nights from 29 Nov 2026.
 - **Drafts stop.** The model token has expired or the key ran out: the run summary says "drafting is off". Replace the secret.

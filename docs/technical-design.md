@@ -197,13 +197,13 @@ State is a file in the instance, `seen.json`: every item listed, with what was d
 
 Entries publish automatically. An AI-drafted entry says so at the top of its page, with the model and prompt version, and every entry has a "Report a correction" link where the deployment sets `CORRECTIONS_URL` (the hosted site opens an issue in `regex-data`). To correct a draft, edit its file and set `review_state = "corrected"`.
 
-A run with alerts (a list or fetch that failed, a draft that failed three nights running, a version that disagrees) still commits what worked, so the next night does not repeat it, and then fails, so GitHub emails the owner.
+A run with alerts (a list that changed shape, a site down since an earlier day, a draft that failed three nights running, a version that disagrees) still commits what worked, so the next night does not repeat it, and then fails, so GitHub emails the owner.
 
 Rules for the job:
 
 - **Idempotent.** A document is identified by circular number and content hash, so a re-run changes nothing. The hash is taken over the extracted paragraphs (number and normalised text), not the raw page: RBI serves the same notification with small byte differences from one fetch to the next, so a raw-file hash would report a change every night.
 - **Polite.** One run a night, a few requests, a fixed delay between them, an honest user agent. No retries, with one exception: an NPCI request that times out or returns a 5xx is tried once more after a fixed delay of at least a minute, because its list endpoint fails intermittently from hosted runners (spike 1). A second failure, or any 4xx or block page, fails the run.
-- **Fail loudly.** If a list page or the NPCI JSON response changes shape, or a fetch is blocked, the job records the failure and alerts; it never writes partial data. The NPCI endpoint is undocumented, so its response is checked against the expected shape on every run. The job logs status and timing for every request.
+- **Fail loudly, once.** If a list page or the NPCI JSON response changes shape, the job records the failure and alerts; it never writes partial data. If a site does not answer (timeout, 4xx, 5xx, block page), the job asks it nothing more that run and records the day it went down under `sources` in `seen.json`; it alerts on the second day in India, once, and not again until the site answers and the record is cleared. **Decided 30 Nov 2026**, after NPCI refused the reader from GitHub's runners (403) on consecutive nights and every nightly run failed: one site down should not fail every night. The NPCI endpoint is undocumented, so its response is checked against the expected shape on every run. The job logs status and timing for every request.
 - **Parser checks itself.** Every parse must pass its checks or the run fails. For both sources: top-level units numbered with no gaps, children under each parent numbered consecutively, no duplicate ids. For RBI, also: the captured text equals the source text (nothing dropped), with the signature block and the table of contents excluded by rule, not by accident. For NPCI, also: every section heading matches the document's own contents pages on title and page number.
 - **Check, then write.** A document is parsed and checked in memory; only then is it written, in one transaction. Loading the same content again changes nothing. A baseline with the same number but different content is refused, because new versions arrive through the amendment path, not the baseline loader.
 - **Originals first.** The raw file goes to R2 before any parsing, so parsing can be redone.
@@ -318,7 +318,7 @@ Still open after the spikes:
 | Risk | Effect | Response |
 | --- | --- | --- |
 | A site changes its page layout | Nightly job breaks | Adapter per source, parser self-checks, fail loudly, alert |
-| NPCI's list endpoint is undocumented and can change or fail | NPCI circulars missed | Response shape checked every run; one delayed retry; a failed run alerts and writes nothing |
+| NPCI's list endpoint is undocumented and can change or fail | NPCI circulars missed | Response shape checked every run; one delayed retry; a changed shape alerts at once, a site down alerts once on its second day |
 | An amendment restates a paragraph differently from the consolidated text | Extracted text is not what the regulator publishes | Narrowest-scope operations; RBI's version diff replaces extracted text; NPCI entries stay provisional |
 | A PDF table is extracted with cells out of order | Wrong table shown or false change detected | Tables read by position, stored as rows and cells |
 | The model misreads an amendment | Wrong rule shown as in force | Apply step rejects unknown paragraphs; the entry is marked provisional until RBI's updated version is published, then the version diff replaces the extracted text; correction link on every entry |

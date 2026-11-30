@@ -31,8 +31,14 @@ Each night:
    night, into summaries/<product>.toml. A hand-written or corrected topic that is out of date is
    reported, never overwritten.
 6. Write seen.json, raw/nightly-report.json and raw/nightly-new-files.txt (originals for R2).
-   Exit 1 if anything needs a person: a list that failed, a draft that failed, a version that
-   disagrees. What did work is still written, so the next run does not repeat it.
+   Exit 1 if anything needs a person: a list that changed shape, a draft that failed, a version that
+   disagrees, a site that has not answered since an earlier day. What did work is still written, so
+   the next run does not repeat it.
+
+A site that does not answer (a timeout, a 4xx or 5xx, a block page) is not asked again that run and
+is recorded in seen.json's "sources" with the day it went down. The first day is in the run summary
+only, since NPCI and SEBI have had outages of a night; from the second day it is one alert, not
+repeated until the site answers again and its record is cleared.
 
 Output and logs carry ids, numbers, titles and counts, never document text.
 """
@@ -77,10 +83,14 @@ class Run:
         self.limits = dict(LIMITS, **self.cfg.get("limits", {}))
         self.state = json.loads(inst.seen.read_text(encoding="utf-8")) if inst.seen.exists() else {"items": {}}
         self.items = self.state.setdefault("items", {})
+        self.sources = self.state.setdefault("sources", {})    # a site that has not answered: {"down_since", "alerted"}
+        self.down = set()                                      # sites that did not answer this run
+        self.asked = set()                                     # sites asked this run
         self.fetch = sources.Fetcher(delay=self.limits["delay_seconds"], log=log,
                                      user_agent=self.cfg.get("user_agent") or sources.USER_AGENT)
         self.report = {"started": now(), "listed": {}, "new": [], "drafted": [], "listed_only": [], "entered_already": [],
                        "not_relevant": [], "waiting": [], "failed": [], "versions": [], "alerts": [],
+                       "unreachable": [], "recovered": [],
                        "summaries": {"drafted": [], "failed": [], "by_hand_out_of_date": [], "waiting": 0}}
         self.new_files = []
         self.provider = None
@@ -168,18 +178,47 @@ class Run:
             if today[5:7] == "01" and int(today[8:10]) <= 7:      # the first week of January: last year's list too
                 lists.append(("npci", lambda: sources.list_npci(self.fetch, year - 1)))
         for src, fn in lists:
+            if src in self.down:
+                continue
             try:
                 got = fn()
-            except (sources.SourceError, sources.FetchError) as e:
+            except sources.FetchError as e:
+                self.unreachable(src, "%s list: %s" % (src, e))
+                continue
+            except sources.SourceError as e:
                 self.alert("%s list: %s" % (src, e))
                 continue
             self.report["listed"][src] = self.report["listed"].get(src, 0) + len(got)
             found += got
+        self.asked |= {s for s, _ in lists}
         return sources.dedupe(found)
 
     def alert(self, msg):
         log("ALERT: " + msg)
         self.report["alerts"].append(msg)
+
+    def unreachable(self, src, msg):
+        """A site that did not answer, refused, or served a block page. It is not asked again this run.
+        It alerts once, on the second day in India it has been down, and not again until it answers;
+        a site down for one night only (NPCI's 503s, SEBI's timeouts) is in the run summary, not an alert."""
+        self.down.add(src)
+        today = reader.today_in_india()
+        rec = self.sources.setdefault(src, {"down_since": today})
+        self.report["unreachable"].append({"source": src, "since": rec["down_since"], "error": msg[:300]})
+        log("UNREACHABLE: %s (down since %s)" % (msg, rec["down_since"]))
+        if rec["down_since"] < today and not rec.get("alerted"):
+            rec["alerted"] = today
+            self.alert("%s has not answered the reader since %s (%s). Its circulars are not being read; they are read when "
+                       "it answers again, as long as they are still on its list. Check whether the site is down from elsewhere "
+                       "or is refusing the reader. This alert is not repeated until it answers." % (src.upper(), rec["down_since"], msg))
+
+    def answered(self):
+        """Clear the record of each site asked this run that answered every request."""
+        for src in sorted(self.asked - self.down):
+            rec = self.sources.pop(src, None)
+            if rec:
+                self.report["recovered"].append({"source": src, "since": rec["down_since"]})
+                log("%s answers again (down since %s)" % (src, rec["down_since"]))
 
     def record(self, item, status, **kw):
         rec = self.items.setdefault(item.key, {"source": item.source, "title": item.title, "url": item.url,
@@ -228,8 +267,10 @@ class Run:
             self.report["waiting"].append(it.key)
         if not self.args.seed:
             self.watch_rbi_version()
+            self.answered()
             self.summaries(self.limits["summaries_per_night"])
         else:
+            self.answered()
             self.report["seeded"] = sum(1 for r in self.items.values() if r["status"] == "before reader")
 
     def one(self, it, known):
@@ -349,7 +390,12 @@ class Run:
         """Each RBI baseline with a page, in turn."""
         watched = [b for b in draft.baselines_of(self.ctx, "rbi") if b.get("page")]
         for base in watched:
+            if "rbi" in self.down:
+                self.report["versions"].append({"baseline": base["number"], "result": "not read: RBI did not answer"})
+                continue
             self.watch_one(base, many=len(draft.baselines_of(self.ctx, "rbi")) > 1)
+        if watched:
+            self.asked.add("rbi")
 
     def watch_one(self, base, *, many):
         page = base["page"]
@@ -357,9 +403,14 @@ class Run:
         self.report["versions"].append(report)
         try:
             body = self.fetch.get(page, accept="text/html")
+        except sources.FetchError as e:
+            report["result"] = "not read: RBI did not answer"
+            self.unreachable("rbi", "RBI baseline page (%s): %s" % (base["number"], e))
+            return
+        try:
             doc = rbi_html.parse(body)
             checks.run(doc)
-        except (sources.FetchError, checks.CheckError, ValueError) as e:
+        except (checks.CheckError, ValueError) as e:
             self.alert("RBI baseline page (%s): %s" % (base["number"], e))
             return
         if squash(doc.number) != squash(base["number"]):
@@ -486,6 +537,8 @@ class Run:
 
     def finish(self):
         self.state.pop("last_run", None)       # the run's own time is in the report, so a quiet night commits nothing
+        if not self.sources:
+            self.state.pop("sources", None)
         self.inst.seen.write_text(json.dumps(self.state, indent=1, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
         self.report["finished"] = now()
         self.report["requests"] = self.fetch.requests
@@ -543,6 +596,10 @@ def markdown(r):
                    % (d["product"], d["topic"], ", ".join(d["paragraphs"])))
     if sm.get("waiting"):
         out.append("- Rule summaries still to draft: %d" % sm["waiting"])
+    for d in r.get("unreachable") or []:
+        out.append("- Not answering since %s: %s" % (d["since"], d["error"]))
+    for d in r.get("recovered") or []:
+        out.append("- %s answers again (down since %s)" % (d["source"].upper(), d["since"]))
     for a in r["alerts"]:
         out.append("- **Alert:** %s" % a)
     return "\n".join(out) + "\n\n"
