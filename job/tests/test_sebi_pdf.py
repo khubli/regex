@@ -160,3 +160,6 @@ class SebiChapterLayoutTest(unittest.TestCase):
         self.assertEqual(self.u("Annexure-1A").text.split(" A fund")[0], "Category limits")
         self.assertIn(["index of annexures", "ANNEXURE 1A - CATEGORY LIMITS ................................ 8"],
                       self.doc.excluded)
+        # a wrapped index line, with no leaders on its first line, is still the index
+        self.assertNotIn("INDEX", self.u("Appendix").text)
+        self.assertNotIn("LETTERS THAT", self.u("Appendix").text)

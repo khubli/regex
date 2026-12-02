@@ -261,9 +261,11 @@ def build_funds(out):
     m.text("APPENDIX: LIST OF RESCINDED CIRCULARS", bold=True)
     m.table([50, 250, 184], [["S. No.", "Circular", "Subject"],
                              ["1", "HSB/HFD/CIR/3/2027", "Scheme documents"]])
+    m.text("INDEX OF ANNEXURES", bold=True)
     m.text("ANNEXURE 1: SCHEME CATEGORIES .................................. 8")
     m.text("ANNEXURE 1A - CATEGORY LIMITS ................................ 8")
-    m.text("ANNEXURE 2 & 3: REPORT FORMATS ............................... 9")
+    m.text("ANNEXURE 2 & 3: REPORT FORMATS AND THE LETTERS THAT")
+    m.text("GO WITH THEM ..................................................... 9")
 
     m.footer = "Annexures to the Master Circular for Harbour Funds"
     m.new_page()                                    # page 8

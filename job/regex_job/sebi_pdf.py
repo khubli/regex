@@ -235,7 +235,13 @@ def parse(path) -> ParsedDocument:
     if body_start is None:
         raise ValueError("no start of the body found: no part I heading or chapter 1 followed by paragraph 1.1")
     chapters = layout == "chapters"
-    annex_ids = []
+    annex_index = False
+
+    def _next_annex(text):
+        """Whether text heads the next annexure (not an index line that wrapped before its leaders)."""
+        m = RE_ANNEX.match(text)
+        n = int(m.group(1))
+        return n == annex_n + 1 or (n == annex_n and bool(m.group(2)))
     in_toc = False
     toc_sections = set()
     started = False
@@ -366,9 +372,12 @@ def parse(path) -> ParsedDocument:
                     part = text                 # a part inside a chapter: a heading, not a unit
                     doc.headings.append(text)
                     continue
-                if tail and RE_LEADERS.search(text):
-                    doc.excluded.append(["index of annexures", text])
-                    continue
+                if tail and re.fullmatch(r"(INDEX OF ANNEXURES|ANNEXURES|Index of Annexures)", text):
+                    annex_index = True          # its lines run until the first annexure, wrapped or not
+                if tail and (annex_index or RE_LEADERS.search(text)):
+                    if not (RE_ANNEX.match(text) and not RE_LEADERS.search(text) and _next_annex(text)):
+                        doc.excluded.append(["index of annexures", text])
+                        continue
             m = RE_PART.match(text)
             if not chapters and m and tail is None and m.group(1) == ROMAN[part_n] and len(text) < 120:
                 part_n += 1
@@ -392,6 +401,7 @@ def parse(path) -> ParsedDocument:
                 aid = "Annexure-%d%s" % (n, suffix) + ("-%s" % m.group(3) if m.group(3) else "")
                 if aid not in units and (n == annex_n + 1 or (n == annex_n and suffix)):
                     annex_n = int(m.group(3) or n)
+                    annex_index = False
                     tail = "annexure"
                     part = aid
                     add(aid, None, 1, m.group(4) or text, text[:m.start(4)].strip() if m.group(4) else text, p["number"])
