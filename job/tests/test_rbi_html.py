@@ -280,7 +280,7 @@ class AmendedDirectionsTest(unittest.TestCase):
     def test_amendment_endnotes_are_tied_by_number(self):
         tied = [note[0] for note in self.doc.endnotes]
         # the marker on a "[" line of its own goes to the first paragraph after it
-        self.assertEqual(tied, ["3(1)(ia)", "3(1)(ib)", "3(1)(iiia)", "4(2)", "4A"])
+        self.assertEqual(tied, ["3(1)(ia)", "3(1)(ib)", "3(1)(iiia)", "4(2)", "4A", "6"])
 
     def test_paragraph_number_alone_and_numbered_heading(self):
         self.assertEqual((self.u("3").text, self.u("3(1)").parent), ("", "3"))
@@ -300,6 +300,17 @@ class AmendedDirectionsTest(unittest.TestCase):
 
     def test_bare_romans_under_lettered_lines_stay_text(self):
         self.assertIn("i. Number of earners", self.u("8(1)(i)").text.split("\n"))
+
+    def test_letter_i_after_h_is_a_letter(self):
+        self.assertEqual(self.u("3(1)(iv)").text.split("\n")[-1], "(i) the oil kept for any of them.")
+
+    def test_title_in_a_heading_span(self):
+        self.assertEqual(self.doc.title, "Central Bank of Meridia (Lantern Banks – Lending) Directions, 2031")
+        self.assertEqual(self.doc.version_label, "November 01, 2031")
+
+    def test_marker_after_a_paragraph_number_is_not_a_footnote(self):
+        # "6. <sup>6</sup>": the paragraph's number starts with the marker's digit
+        self.assertEqual((self.u("6").text, self.u("6").footnotes), ("*****]", []))
 
     def test_heading_run_into_its_paragraph(self):
         self.assertEqual(self.u("12").heading, "Chapter III - Household Loans / Repayment of household loans")

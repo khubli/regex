@@ -39,7 +39,7 @@ In such a version a numbered heading line ("10. Loan disbursal") is a paragraph,
 is a sub-paragraph unless numbered paragraphs follow it (then it is a section heading), a heading run
 into the paragraph under it with a line break is split from it, numbered lines under an "Explanation"
 line of their own stay its text where their id is already taken, and bare romans under lettered "(a)"
-lines stay text.
+lines stay text, as does "(i)" straight after "(h)". A title may be a <span class=head> filling its line.
 
 Two kinds of footnote: numbered ones are the regulator's text, printed directly
 under their paragraph (or, in a headed document, at the foot), and are kept with it.
@@ -101,7 +101,23 @@ def _text_and_marks(el):
 
 
 def _is_head(el):
-    return getattr(el, "name", None) == "p" and "head" in (el.get("class") or [])
+    """A heading line: <p class=head>, or a <p> all of whose text is in <span class=head> (one Direction's title)."""
+    if getattr(el, "name", None) != "p":
+        return False
+    if "head" in (el.get("class") or []):
+        return True
+    spans = el.find_all("span", class_="head")
+    return bool(spans) and not el.get("class") and key(el.get_text(" ")) == key(" ".join(x.get_text(" ") for x in spans))
+
+
+def _starts_with_sup(el):
+    """Whether the first text of el is inside a superscript ("<sup>6</sup> text", not "68. <sup>6</sup>")."""
+    for node in el.descendants:
+        if getattr(node, "name", None) == "sup":
+            return True
+        if isinstance(node, bs4.element.NavigableString) and node.strip() and node.find_parent("sup") is None:
+            return False
+    return False
 
 
 def _cover_end(children):
@@ -182,6 +198,7 @@ def parse(html: bytes | str) -> ParsedDocument:
     letters = {}                  # unit id -> its last lettered child's letter (headed documents)
     pending = []                  # markers on a line of only brackets or on a heading, for the next unit
     lettered = None               # the unit whose last lines are lettered "(a)" lines: a bare "i." under them is text
+    last_letter = None            # and the letter of the last of those lines: "(i)" after "(h)" is a letter too
     explain_alone = None          # the unit under an "Explanation" line of its own
     ids = set()
 
@@ -267,6 +284,8 @@ def parse(html: bytes | str) -> ParsedDocument:
         if name == "hr":
             continue
         cls = el.get("class") or []
+        if _is_head(el):
+            cls = cls + ["head"]
 
         if name == "p" and "footnote" in cls:
             text, marks = _text_and_marks(el)
@@ -381,12 +400,11 @@ def parse(html: bytes | str) -> ParsedDocument:
             captured.append(text)
             continue
 
-        raw = squash(el.get_text(" "))
         text, marks = _text_and_marks(el)
         if not text:
             continue
         first_sup = el.find("sup")
-        starts_with_mark = first_sup is not None and raw.startswith(squash(first_sup.get_text()))
+        starts_with_mark = first_sup is not None and _starts_with_sup(el)
 
         if RE_BRACKETS.match(text):
             pending += marks        # "[" or "]" alone: an amendment's bracket, its marker kept for the next unit
@@ -469,7 +487,9 @@ def parse(html: bytes | str) -> ParsedDocument:
             if not m:
                 m = bare = RE_BARE_ITEM.match(t)
         parent = sub or para
-        if (m and explaining is not cur and not (bare and lettered is cur)
+        letter_i = (m and not bare and lettered is cur and len(m.group(1)) == 1
+                    and last_letter == chr(ord(m.group(1)) - 1))
+        if (m and explaining is not cur and not (bare and lettered is cur) and not letter_i
                 and not (explain_alone is cur and "%s(%s)" % (parent.id, m.group(1)) in ids)):
             cur = add("%s(%s)" % (parent.id, m.group(1)), parent, parent.level + 1, t[m.end():], text[:off + m.end()])
             cur._marks = marks
@@ -481,7 +501,7 @@ def parse(html: bytes | str) -> ParsedDocument:
         if RE_EXPLAIN_ALONE.match(text):
             explain_alone = cur
         if RE_LETTER_LINE.match(text):
-            lettered = cur
+            lettered, last_letter = cur, text[1]
         cur.add_line(text)
         cur._marks = getattr(cur, "_marks", []) + marks
         captured.append(text)
