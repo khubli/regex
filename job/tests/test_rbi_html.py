@@ -240,3 +240,75 @@ class CoveringLetterTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+LENDING_IDS = [
+    "1", "2", "3", "3(1)", "3(1)(ia)", "3(1)(ib)", "3(1)(ii)", "3(1)(iii)", "3(1)(iiia)", "3(1)(iv)",
+    "4", "4(1)", "4(2)", "4A", "4B", "5", "6", "7", "7(1)", "7(2)",
+    "8", "8(1)", "8(1)(i)", "8(1)(ii)", "8(2)", "9", "9(1)", "9(1)(i)", "9(1)(ii)", "9(2)", "9(2)(i)",
+    "10", "10(1)", "10(2)", "10(2)(i)", "10(2)(ii)", "10(2)(iii)", "11", "12",
+]
+
+
+class AmendedDirectionsTest(unittest.TestCase):
+    """A version that prints its amendments in place: "[" ... "]" around inserted or substituted text,
+    after the amendment's numbered marker, inserted paragraphs and items numbered 4A and (iiia), and an
+    item renumbered (ib) with no (i) left; with the layout's other quirks: a paragraph number alone on
+    its line, numbered and "(1)" heading lines, an explanation whose lines restart at (1), bare romans
+    under lettered lines, and a heading run into the paragraph under it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = rbi_html.parse((SAMPLES / "meridia-lantern-lending-directions.html").read_bytes())
+
+    def u(self, uid):
+        unit = self.doc.unit(uid)
+        self.assertIsNotNone(unit, uid)
+        return unit
+
+    def test_ids_in_order_and_checks_pass(self):
+        self.assertEqual([u.id for u in self.doc.units], LENDING_IDS)
+        checks.run(self.doc)
+
+    def test_amendment_brackets(self):
+        self.assertEqual(self.u("3(1)(ia)").marker, "[(ia) ")
+        self.assertEqual(self.u("3(1)(ib)").marker, "[(ib)] ")
+        self.assertEqual(self.u("4(2)").text, "Candle loans]")
+        self.assertEqual(self.u("3(1)(iii)").footnotes, [])      # an amendment's marker is not a footnote
+        self.assertEqual(self.u("4A").parent, None)
+
+    def test_amendment_endnotes_are_tied_by_number(self):
+        tied = [note[0] for note in self.doc.endnotes]
+        # the marker on a "[" line of its own goes to the first paragraph after it
+        self.assertEqual(tied, ["3(1)(ia)", "3(1)(ib)", "3(1)(iiia)", "4(2)", "4A"])
+
+    def test_paragraph_number_alone_and_numbered_heading(self):
+        self.assertEqual((self.u("3").text, self.u("3(1)").parent), ("", "3"))
+        self.assertEqual(self.u("7").text, "Disbursal of loans")
+        self.assertEqual(self.u("7(1)").parent, "7")
+
+    def test_sub_paragraph_heading_lines(self):
+        self.assertEqual(self.u("9(1)").text, "Loans which are household loans")
+        self.assertEqual(self.u("9(2)(i)").parent, "9(2)")
+        # a "(1)" heading over numbered paragraphs is a section heading
+        self.assertEqual(self.u("11").heading, "Chapter III - Household Loans / (1) Limits")
+
+    def test_explanation_lines_that_restart_at_one(self):
+        lines = self.u("10(2)(ii)").text.split("\n")
+        self.assertEqual(lines[1:3], ["Explanation", "(1) Registered cooperatives include those registered before 2020."])
+        self.assertEqual(self.u("10(2)(iii)").parent, "10(2)")
+
+    def test_bare_romans_under_lettered_lines_stay_text(self):
+        self.assertIn("i. Number of earners", self.u("8(1)(i)").text.split("\n"))
+
+    def test_heading_run_into_its_paragraph(self):
+        self.assertEqual(self.u("12").heading, "Chapter III - Household Loans / Repayment of household loans")
+        self.assertEqual(self.u("12").text, "A household loan shall be repaid within three years.")
+
+    def test_nothing_is_dropped(self):
+        self.assertEqual(checks.conservation_failures(self.doc), [])
+
+    def test_a_gap_after_an_inserted_item_still_fails(self):
+        doc = rbi_html.parse((SAMPLES / "meridia-lantern-lending-directions.html").read_bytes())
+        doc.units = [u for u in doc.units if u.id != "3(1)(iii)"]
+        self.assertTrue(any("children of 3(1)" in f for f in checks.structure_failures(doc)))

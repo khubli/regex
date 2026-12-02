@@ -3,8 +3,15 @@ import re
 
 from .normalise import key
 
-ROMAN = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii", "xiii", "xiv", "xv",
-         "xvi", "xvii", "xviii", "xix", "xx"]
+def _roman(n: int) -> str:
+    out = ""
+    for value, numeral in ((50, "l"), (40, "xl"), (10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i")):
+        while n >= value:
+            out, n = out + numeral, n - value
+    return out
+
+
+ROMAN = [_roman(n) for n in range(1, 61)]
 
 
 class CheckError(Exception):
@@ -34,6 +41,20 @@ def _expected(first: str, n: int):
     return None
 
 
+def _inserted_folded(marks):
+    """Items an amendment inserted after (iv) are printed (iva), (ivb): they follow (iv) and are not counted.
+    Items inserted before the first are printed (ia), (ib), and stand for (i) when no (i) is left."""
+    out = []
+    for m in marks:
+        if m not in ROMAN and m[:-1] in ROMAN:
+            if out and out[-1] == m[:-1]:
+                continue
+            if not out and m[:-1] == "i":
+                m = "i"
+        out.append(m)
+    return out
+
+
 def structure_failures(doc) -> list:
     out = []
     ids = [u.id for u in doc.units]
@@ -58,11 +79,14 @@ def structure_failures(doc) -> list:
         for kind, marks in groups.items():
             if kind == "other":
                 continue
+            if kind == "lower":
+                marks = _inserted_folded(marks)
             want = _expected(marks[0], len(marks))
             if want is None or marks != want:
                 out.append("children of %s not consecutive: %s" % (parent or "top level", ", ".join(marks[:12])))
     for u in doc.units:
-        if not u.text and not u.tables and u.marker_source != "implied":
+        # a paragraph number printed on a line of its own ("4.") is empty, and its sub-paragraphs are its text
+        if not u.text and not u.tables and u.marker_source != "implied" and u.id not in children:
             out.append("%s is empty" % u.id)
     return out
 

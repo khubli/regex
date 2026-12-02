@@ -27,11 +27,25 @@ Directions: the letter's number and date are read, and its numbered paragraphs a
 An "I." paragraph straight under a chapter heading (a repeal printed that way) is a paragraph
 of its own, id I.
 
+An updated version prints its amendments in place, and the parser reads them:
+
+    5A.  219ZA.                       inserted paragraph   id 5A (a number alone, "4.", is a paragraph too)
+    (iva)  (ib)]                      inserted or renumbered item, id 4(1)(iva)
+    <sup>7</sup> [(xiva) ...]         the amendment's numbered marker, then "[" ... "]" round the new text;
+                                      the "[" is kept in the marker, and a line of only "[" or "]" is dropped,
+                                      its marker going to the next unit
+
+In such a version a numbered heading line ("10. Loan disbursal") is a paragraph, a "(1)" heading line
+is a sub-paragraph unless numbered paragraphs follow it (then it is a section heading), a heading run
+into the paragraph under it with a line break is split from it, numbered lines under an "Explanation"
+line of their own stay its text where their id is already taken, and bare romans under lettered "(a)"
+lines stay text.
+
 Two kinds of footnote: numbered ones are the regulator's text, printed directly
 under their paragraph (or, in a headed document, at the foot), and are kept with it.
-Roman endnotes after the rule at the foot record amendment history; they are kept
-apart and their numbers are never used as ids, because they are renumbered in every
-version.
+Roman endnotes after the rule at the foot record amendment history (numbered ones too, where the
+amendments are numbered); they are kept apart and their numbers are never used as ids, because they
+are renumbered in every version.
 """
 import datetime
 import re
@@ -42,13 +56,20 @@ from .checks import ROMAN
 from .model import Footnote, ParsedDocument, Unit
 from .normalise import key, squash
 
-RE_PARA = re.compile(r"^(\d{1,3})\.\s+")
-RE_SUB = re.compile(r"^\((\d{1,2})\)\s*")
-RE_ITEM = re.compile(r"^\(([ivx]+)\)\s*")
+# "5A." and "219ZA." are paragraphs inserted by amendment; "4." may stand alone on its line
+RE_PARA = re.compile(r"^(\d{1,3}(?:[A-Z]{1,2})?)\.(?:\s+|$)")
+RE_SUB = re.compile(r"^\((\d{1,2})\)\]?\s*")
+RE_ITEM = re.compile(r"^\(([ivx]+[a-z]?)\)\]?\s*")      # "(iva)" is an item inserted after (iv)
 RE_BARE_ITEM = re.compile(r"^([ivx]+)\.\s+")
 RE_UPPER_ITEM = re.compile(r"^([IVX]+)\.\s+")
 RE_LETTER = re.compile(r"^(?:\(([a-z])\)\s*|([a-z])\.\s+)")
 RE_FOOTNOTE = re.compile(r"^(\d{1,2})\s+")
+# "[" opens the text an amendment inserted or substituted, after the amendment's numbered marker; "]" closes it
+RE_OPEN = re.compile(r"^\[\s*")
+RE_BRACKETS = re.compile(r"^[\[\]\s]+$")
+# a line that is only "Explanation" (or "Explanation:"): the numbered lines under it explain the unit above
+RE_EXPLAIN_ALONE = re.compile(r"^Explanations?\s*[:.\-\u2013\u2014]?$")
+RE_LETTER_LINE = re.compile(r"^\([a-z]\)\s")
 # "Explanation: (i) ..." with its first item on the explanation's own line. The items of such an
 # explanation are kept as lines of the paragraph it explains, not as sub-paragraphs: RBI cites them as
 # the explanation to that paragraph, and taking (ii) as an item with no (i) before it would leave a gap.
@@ -108,6 +129,28 @@ def _plain_text(el):
     return copy.get_text(" ")
 
 
+def _split_heading(el):
+    """A section heading run into the paragraph under it, "F.3 Title<br/>303. Text", as two lines."""
+    if getattr(el, "name", None) != "p" or el.get("class"):
+        return [el]
+    br = el.find("br", recursive=False)
+    if br is None:
+        return [el]
+    at = el.contents.index(br)
+    head = squash(" ".join(_plain_text(c) if getattr(c, "name", None) else str(c) for c in el.contents[:at]))
+    rest = squash(" ".join(_plain_text(c) if getattr(c, "name", None) else str(c) for c in el.contents[at + 1:]))
+    if not head or len(head) > 150 or RE_PARA.match(head) or head.startswith("(") or not RE_PARA.match(rest):
+        return [el]
+    soup = bs4.BeautifulSoup("", "lxml")
+    first, second = soup.new_tag("p", attrs={"class": "head"}), soup.new_tag("p")
+    for c in list(el.contents[:at]):
+        first.append(c.extract())
+    br.extract()
+    for c in list(el.contents):
+        second.append(c.extract())
+    return [first, second]
+
+
 def _date(s):
     for fmt in ("%B %d, %Y", "%b %d, %Y", "%d %B %Y"):
         try:
@@ -132,10 +175,15 @@ def parse(html: bytes | str) -> ParsedDocument:
     toc_skipped = False
     left_out = 0                  # letters and digits of the source left out by rule (contents, covering letter)
     children = list(body.children)
+    source_chars = len(key(_plain_text(body)))
     annex = None                  # the annexure unit whose lines are running
     annexes = 0
     after_chapter = False         # a chapter heading, and no unit since
     letters = {}                  # unit id -> its last lettered child's letter (headed documents)
+    pending = []                  # markers on a line of only brackets or on a heading, for the next unit
+    lettered = None               # the unit whose last lines are lettered "(a)" lines: a bare "i." under them is text
+    explain_alone = None          # the unit under an "Explanation" line of its own
+    ids = set()
 
     cover = _cover_end(children)
     if cover:
@@ -157,14 +205,19 @@ def parse(html: bytes | str) -> ParsedDocument:
     # a headed document: its first numbered paragraph is a heading line ("1. Short Title")
     numbered = [el for el in children if getattr(el, "name", None) == "p" and RE_PARA.match(squash(_plain_text(el)))]
     headed = bool(numbered) and _is_head(numbered[0])
+    if not headed:
+        children = [part for el in children for part in _split_heading(el)]
 
     def add(uid, parent, level, text, marker, source="printed"):
         u = Unit(id=uid, parent=parent.id if parent else None, level=level, text=text,
                  heading=" / ".join(h for h in (chapter, section) if h) or None,
                  marker=marker, marker_source=source)
         doc.units.append(u)
-        nonlocal after_chapter
+        nonlocal after_chapter, pending, lettered, explain_alone
         after_chapter = False
+        u._pending, pending = pending, []
+        lettered = explain_alone = None
+        ids.add(uid)
         captured.append(marker)
         captured.append(text)
         return u
@@ -193,7 +246,18 @@ def parse(html: bytes | str) -> ParsedDocument:
             return True
         return False
 
-    for el in children:
+    def next_text(at):
+        """The sup-free text of the next element after children[at], or "" if it is not a paragraph."""
+        for el in children[at + 1:]:
+            name = getattr(el, "name", None)
+            if name is None:
+                if squash(str(el)):
+                    return ""
+                continue
+            return squash(_plain_text(el)) if name == "p" else ""
+        return ""
+
+    for at, el in enumerate(children):
         name = getattr(el, "name", None)
         if name is None:
             if squash(str(el)):
@@ -211,9 +275,28 @@ def parse(html: bytes | str) -> ParsedDocument:
             continue
 
         if name == "p" and "head" in cls:
-            text = squash(el.get_text(" "))
+            text, hmarks = _text_and_marks(el)
             if not text:
                 continue
+            if not headed and seen_title and schedule is None:
+                # a numbered paragraph printed as a heading line ("10. Loan disbursal"), or a sub-paragraph
+                # heading whose items follow ("(1) Exposures ...", then "(i)"); a "(1)" heading over numbered
+                # paragraphs is a section heading
+                m = RE_PARA.match(text)
+                if m:
+                    para = cur = add(m.group(1), None, 1, text[m.end():], text[:m.end()])
+                    cur._marks = hmarks
+                    sub = explaining = None
+                    last_plain = None
+                    continue
+                m = RE_SUB.match(text)
+                if m and para is not None and not RE_PARA.match(next_text(at)):
+                    sub = cur = add("%s(%s)" % (para.id, m.group(1)), para, 2, text[m.end():], text[:m.end()])
+                    cur._marks = hmarks
+                    explaining = None
+                    last_plain = None
+                    continue
+            pending += hmarks
             if headed and seen_title:
                 plain, marks = _text_and_marks(el)
                 m = RE_PARA.match(plain)
@@ -305,8 +388,13 @@ def parse(html: bytes | str) -> ParsedDocument:
         first_sup = el.find("sup")
         starts_with_mark = first_sup is not None and raw.startswith(squash(first_sup.get_text()))
 
-        # the regulator's own numbered footnote, printed right under its paragraph
-        if starts_with_mark and marks and marks[0].isdigit() and cur is not None:
+        if RE_BRACKETS.match(text):
+            pending += marks        # "[" or "]" alone: an amendment's bracket, its marker kept for the next unit
+            continue
+
+        # the regulator's own numbered footnote, printed right under its paragraph (an amendment's
+        # numbered marker is followed by "[" instead)
+        if starts_with_mark and marks and marks[0].isdigit() and cur is not None and not RE_OPEN.match(text):
             cur.footnotes.append(Footnote(mark=marks[0], text=text))
             cur._marks = getattr(cur, "_marks", []) + marks[1:]
             captured.append(text)
@@ -344,17 +432,20 @@ def parse(html: bytes | str) -> ParsedDocument:
                 captured.append(text)
             continue
 
-        m = RE_PARA.match(text)
+        lead = RE_OPEN.match(text)
+        off = lead.end() if lead else 0         # an amendment's "[" before the marker is kept in the marker
+        t = text[off:]
+        m = RE_PARA.match(t)
         if m:
-            para = cur = add(m.group(1), None, 1, text[m.end():], text[:m.end()])
+            para = cur = add(m.group(1), None, 1, t[m.end():], text[:off + m.end()])
             sub = None
             explaining = None
             cur._marks = marks
             last_plain = None
             continue
-        m = RE_SUB.match(text)
-        if m:
-            sub = cur = add("%s(%s)" % (para.id, m.group(1)), para, 2, text[m.end():], text[:m.end()])
+        m = RE_SUB.match(t)
+        if m and not (explain_alone is cur and "%s(%s)" % (para.id, m.group(1)) in ids):
+            sub = cur = add("%s(%s)" % (para.id, m.group(1)), para, 2, t[m.end():], text[:off + m.end()])
             explaining = None
             cur._marks = marks
             last_plain = None
@@ -372,16 +463,25 @@ def parse(html: bytes | str) -> ParsedDocument:
                 cur._marks = marks
                 last_plain = None
                 continue
-        m = None if headed else RE_ITEM.match(text) or RE_BARE_ITEM.match(text)
-        if m and explaining is not cur:
-            parent = sub or para
-            cur = add("%s(%s)" % (parent.id, m.group(1)), parent, parent.level + 1, text[m.end():], text[:m.end()])
+        m = bare = None
+        if not headed:
+            m = RE_ITEM.match(t)
+            if not m:
+                m = bare = RE_BARE_ITEM.match(t)
+        parent = sub or para
+        if (m and explaining is not cur and not (bare and lettered is cur)
+                and not (explain_alone is cur and "%s(%s)" % (parent.id, m.group(1)) in ids)):
+            cur = add("%s(%s)" % (parent.id, m.group(1)), parent, parent.level + 1, t[m.end():], text[:off + m.end()])
             cur._marks = marks
             last_plain = None
             continue
 
         if RE_EXPLAIN_INLINE.match(text):
             explaining = cur
+        if RE_EXPLAIN_ALONE.match(text):
+            explain_alone = cur
+        if RE_LETTER_LINE.match(text):
+            lettered = cur
         cur.add_line(text)
         cur._marks = getattr(cur, "_marks", []) + marks
         captured.append(text)
@@ -398,11 +498,11 @@ def parse(html: bytes | str) -> ParsedDocument:
     # Tie each endnote to the unit that carries its marker; the marker itself is not kept.
     by_mark = {}
     for u in doc.units:
-        for mk in getattr(u, "_marks", []):
-            if not mk.isdigit() or headed:     # a headed document prints its numbered footnotes at the foot too
-                by_mark.setdefault(mk, u.id)
+        for mk in u._pending + getattr(u, "_marks", []):
+            by_mark.setdefault(mk, u.id)
         if hasattr(u, "_marks"):
             del u._marks
+        del u._pending
     kept = []
     for note in doc.endnotes:
         mark = note[0]
@@ -417,7 +517,7 @@ def parse(html: bytes | str) -> ParsedDocument:
     doc.endnotes = kept
 
     doc.stats = {
-        "source_key_chars": len(key(_plain_text(body))) - left_out,
+        "source_key_chars": source_chars - left_out,
         "captured_key_chars": len(key(" ".join(captured))),
         "units": len(doc.units),
         "from_list_position": sum(u.marker_source == "position" for u in doc.units),
