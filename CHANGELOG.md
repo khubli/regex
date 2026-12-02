@@ -10,6 +10,7 @@
 - **RBI KYC Directions.** The parser reads a title printed in a heading span, takes "(i)" after "(h)" as a letter, and no longer mistakes a marker straight after a paragraph's number ("68. <sup>6</sup>") for a footnote.
 - **SEBI master circulars in chapters.** The SEBI parser reads the layout of the mutual funds and depositories master circulars: chapters or sections as the top level, paragraphs to five levels, part headings inside a chapter, annexures numbered 1A or "29 & 30" after the appendix, footnotes only a point smaller than the body, running footers that change between chapters and annexures, and SEBI's numbering from 2026. The stock brokers parse gains its few five-level paragraphs (19.4.2.2.1 and 69.2.2.7.1 to .3) and is otherwise unchanged.
 - **Fix: a deploy that renumbers paragraphs.** The deploy's export deletes the paragraphs of a self-referencing table deepest first and inserts them shallowest first, so a chunk of deletes never takes a parent paragraph while a child in a later chunk still points at it. Loading a second baseline before an old one renumbered every paragraph and stopped the deploy on a foreign key.
+- **Fix: a paragraph too long for one D1 statement.** D1 refuses a statement over 100 KB. The export now inserts such a row with its long text columns empty and appends their text in pieces of at most 60 KB (`UPDATE ... SET text = text || ...`). An annexure of SEBI's mutual funds master circular, a long table, is about 400 KB and stopped the deploy.
 
 ## 1.0.0
 

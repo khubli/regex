@@ -114,7 +114,7 @@ class ChangedRowsTest(unittest.TestCase):
 
     def dump(self, con):
         """What `wrangler d1 export --no-schema` gives: INSERTs only."""
-        return "PRAGMA defer_foreign_keys=TRUE;\n" + "\n".join(s for s in export.statements(con) if s.startswith("INSERT"))
+        return "PRAGMA defer_foreign_keys=TRUE;\n" + "\n".join(s for s in export.statements(con) if not s.startswith("DELETE"))
 
     def d1(self, text):
         """A D1 stand-in holding the rows in `text`, checking foreign keys as D1 does."""
@@ -231,6 +231,37 @@ class ChangedRowsTest(unittest.TestCase):
         for line in lines:
             d1.execute(line)
         self.same(d1, c)
+
+    def test_a_row_too_long_for_one_d1_statement_goes_in_pieces(self):
+        # D1 refuses a statement over 100 KB; a long annexure table can be four times that.
+        before = self.dump(self.con)
+        d1 = self.d1(before)
+        long = ("Lamp register: it's 'brass' \u2013 \u20b9 2,000 \u0915\u0902\u0926\u0940\u0932. " * 6000).strip()
+        self.assertGreater(len(long.encode("utf-8")), 3 * export.MAX_STATEMENT)
+        c = self.con
+        vid = c.execute("SELECT min(id) FROM paragraph_version").fetchone()[0]
+        c.execute("UPDATE paragraph_version SET text = ?, tables = ? WHERE id = ?", (long, '[[["' + long + '"]]]', vid))
+        c.commit()
+        lines, counts = export.changes(c, export.read_dump(before))
+        self.assertTrue(all(len(s.encode("utf-8")) <= export.MAX_STATEMENT for s in lines))
+        self.assertTrue(any(s.startswith("UPDATE paragraph_version SET text = text || ") for s in lines))
+        self.assertEqual(counts["paragraph_version"], {"deleted": 1, "inserted": 1})
+        d1.isolation_level = None
+        for line in lines:
+            d1.execute(line)
+        self.same(d1, c)
+        again, _ = export.changes(c, export.read_dump(self.dump(d1)))
+        self.assertEqual(again, [], "a second deploy writes nothing")
+        whole = self.d1("")
+        whole.executescript("\n".join(export.statements(c)))
+        self.same(whole, c)
+
+    def test_pieces_join_back_to_the_text(self):
+        text = "a'\u20b9" * 50000
+        parts = export.pieces(text, 1000)
+        self.assertEqual("".join(parts), text)
+        self.assertTrue(all(len(export.literal(p).encode("utf-8")) <= 1004 for p in parts))
+        self.assertEqual(export.pieces(""), [""])
 
     def test_rows_without_a_key_keep_their_copies(self):
         before = self.dump(self.con)
