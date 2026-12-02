@@ -11,7 +11,7 @@ with no heading line; a ruled box round running text; annexures with numbered li
 import unittest
 
 from regex_job import checks, load, sebi_pdf
-from tests.util import sebi_sample
+from tests.util import sebi_funds_sample, sebi_sample
 
 EXPECTED_IDS = ["PART I", "1", "1.1", "1.2", "2", "2.1", "2.1.1", "2.1.2", "2.1.3", "2.1.3.1", "2.1.3.2",
                 "PART II", "3", "3.1", "3.2", "3.3", "4", "4.1", "4.2", "Annexure-1", "Annexure-2", "Appendix"]
@@ -108,3 +108,58 @@ class SebiPdfTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+FUNDS_IDS = ["1", "1.1", "1.1.1", "1.1.1.1", "1.1.1.1.1", "1.1.1.1.2", "1.2", "1.2.1",
+             "2", "2.1", "2.2", "2.3", "2.4", "Appendix", "Annexure-1", "Annexure-1A", "Annexure-2-3"]
+
+
+class SebiChapterLayoutTest(unittest.TestCase):
+    """The layout of the mutual funds and depositories master circulars (2 Dec 2026)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = sebi_pdf.parse(sebi_funds_sample())
+
+    def u(self, uid):
+        unit = self.doc.unit(uid)
+        self.assertIsNotNone(unit, uid)
+        return unit
+
+    def test_ids_in_order_and_checks_pass(self):
+        self.assertEqual([u.id for u in self.doc.units], FUNDS_IDS)
+        checks.run(self.doc)
+
+    def test_metadata_and_the_newer_number(self):
+        self.assertEqual(self.doc.number, "HO/31/12/9(1)2031-WFD-POD-1/I/412/2031")
+        self.assertEqual(self.doc.title, "Master Circular for Harbour Funds")
+        self.assertEqual(self.doc.issued, "2031-03-20")
+
+    def test_chapters_are_the_top_level(self):
+        self.assertEqual((self.u("1").text, self.u("1").level, self.u("1").parent), ("SCHEME DOCUMENTS", 1, None))
+        self.assertEqual(self.u("1.1.1.1.1").parent, "1.1.1.1")
+        self.assertEqual(self.doc.stats["expected_sections"], 2)
+
+    def test_part_inside_a_chapter_is_a_heading(self):
+        self.assertEqual(self.u("2.1").heading, "Part I - PORTFOLIO DISCLOSURES")
+        self.assertEqual(self.u("2.4").heading, "Part II - REPORTS")
+
+    def test_paragraph_starting_with_a_mixed_case_word(self):
+        self.assertEqual(self.u("2.2").text, "e-KYC records of unit holders shall not be disclosed.")
+
+    def test_footnotes_a_point_smaller_than_the_body(self):
+        self.assertEqual([f.mark for f in self.u("1.1").footnotes], ["1"])
+        self.assertEqual([f.mark for f in self.u("1.2.1").footnotes], ["2"])
+
+    def test_running_footers_are_dropped(self):
+        text = "\n".join(u.text for u in self.doc.units)
+        self.assertNotIn("as on March 20, 2031", text)
+        self.assertNotIn("Annexures to the Master Circular", text)
+
+    def test_annexures_after_the_appendix_and_their_index(self):
+        self.assertEqual(self.u("Annexure-1A").text.split(" A fund")[0], "Category limits")
+        self.assertIn(["index of annexures", "ANNEXURE 1A - CATEGORY LIMITS ................................ 8"],
+                      self.doc.excluded)
+        # a wrapped index line, with no leaders on its first line, is still the index
+        self.assertNotIn("INDEX", self.u("Appendix").text)
+        self.assertNotIn("LETTERS THAT", self.u("Appendix").text)

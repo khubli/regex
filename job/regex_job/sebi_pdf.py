@@ -16,6 +16,14 @@ Ids: parts "PART I", sections "15", paragraphs "15.3", "15.3.2", "15.3.2.1",
 annexures "Annexure-1", the appendix "Appendix". Lettered and roman items below the
 last numbered level stay inside their paragraph, one per line.
 
+A second layout (the mutual funds and depositories master circulars, 2 Dec 2026) has
+no parts: the top level is "CHAPTER 3: TITLE" or "Section - 1: Title", id "3", with
+paragraphs to five levels below it (1.1.1.2.1); a "Part I - TITLE" line inside a chapter
+is a heading only. Its annexures are numbered 1, 1A, 1C(ii) or "29 & 30" (ids
+"Annexure-1A", "Annexure-29-30"), may follow the appendix (or "Schedule A") and an index
+of annexures with dot leaders, which is left out. Its footnotes can be only a point
+smaller than the body, and its running footers differ between chapters and annexures.
+
 As with the NPCI parser, a numbered line starts a paragraph only when its number is
 the next one expected, and a paragraph whose parent has no line of its own gets an
 empty parent marked "implied". A number written without its trailing dot and
@@ -36,14 +44,21 @@ ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII
          "XVI", "XVII", "XVIII", "XIX", "XX"]
 RE_PART = re.compile(r"^(?:PART\s+)?([IVX]{1,5})\s*[.:\-–]\s*([A-Z][A-Z0-9 &/,()'’\-–]{3,})$")
 RE_SECTION = re.compile(r"^(\d{1,3})\.\s*([A-Za-z“\"'(].*)$")
-RE_PARA = re.compile(r"^(\d{1,3}(?:\.\d{1,3}){1,3})(\s?\.)?(?:\s+(\S.*))?$")
-RE_ANNEX = re.compile(r"^Annexure\s*[-–]?\s*(\d{1,3})\s*(?:[-–:]\s*(\S.*))?$", re.I)
-RE_APPENDIX = re.compile(r"^(APPENDIX|Appendix)\b\s*[-–:]?\s*(.*)$")
+RE_PARA = re.compile(r"^(\d{1,3}(?:\.\d{1,3}){1,4})(\s?\.)?(?:\s+(\S.*))?$")
+# "Annexure-3", and in the chapter layout "ANNEXURE 1C(ii) – Title" and "Annexure 29 & 30"
+RE_ANNEX = re.compile(r"^Annexure\s*[-–]?\s*(\d{1,3})([A-Z]?(?:\([ivx]+\))?)(?:\s*&\s*(\d{1,3}))?\s*(?:[-–:.]\s*(\S.*))?$", re.I)
+RE_APPENDIX = re.compile(r"^(APPENDIX|Appendix|SCHEDULE\s*[-–]?\s*A|Schedule\s*[-–]?\s*A)\b\s*[-–:]?\s*(.*)$")
+# the chapter layout's top level: "CHAPTER 3: TITLE" (mutual funds) or "Section - 1: Title" (depositories)
+RE_CHAPTER = re.compile(r"^(?:CHAPTER|Chapter|SECTION|Section)\s*[-–]?\s*(\d{1,2})\s*[:.\-–]\s*(\S.*)$")
+RE_CHAPTER_PART = re.compile(r"^Part\s+([IVX]{1,5})\s*[-–:.]\s*([A-Z][A-Z0-9 &/,()'’\-–]{3,})$")
+RE_LEADERS = re.compile(r"\.{5,}|…{2,}")
 RE_TOC = re.compile(r"^(TABLE OF CONTENTS|CONTENTS|INDEX)$", re.I)
 RE_TOC_SECTION = re.compile(r"^(\d{1,3})\.\s+\S")
 RE_ITEM = re.compile(r"^(\([a-z]{1,3}\)|[a-z]{1,2}[.)]|\([ivx]+\)|[ivx]+[.)]|[•▪●➢-])\s")
 RE_TAIL_ITEM = re.compile(r"^\d{1,3}[.)]\s")
 RE_NUMBER = re.compile(r"\b([A-Z]{2,6}(?:/[A-Za-z0-9\-]+){3,})\b")
+# SEBI's numbering from 2026: "HO/24/13/11(1)2026-IMD-POD-1/I/7602/2026"
+RE_NUMBER_2026 = re.compile(r"(?<![\w/])(HO/(?:\d+/\d+/)?[A-Za-z0-9()\-]*\(\d+\)20\d\d-[A-Za-z0-9()\-]+(?:/[A-Za-z0-9()\-]+)*)")
 RE_SUBJECT = re.compile(r"^Subject\s*:\s*(.+)$", re.I)
 RE_DATE = re.compile(r"([A-Z][a-z]+ \d{1,2}, \d{4}|\d{1,2}(?:st|nd|rd|th)? [A-Z][a-z]+,? \d{4})")
 RE_NOTE_LEAD = re.compile(r"^(\d{1,3})\s+(\S.*)$")
@@ -123,13 +138,47 @@ def _read_pages(pdf):
     return pages, body_size
 
 
+def _note_limit(pages, body_size):
+    """The size below which a line is small print: under 1.5 points smaller than the body, or, where the
+    footnotes are printed only a point smaller (depositories), just above the usual size of a line that
+    opens with a raised footnote number."""
+    sizes = collections.Counter(round(i["size"], 1) for p in pages for i in p["items"]
+                                if i["kind"] == "line" and i.get("lead") and i["size"] < body_size)
+    if sizes:
+        note = sizes.most_common(1)[0][0]
+        if note > body_size - 1.5:
+            return note + 0.5
+    return body_size - 1.5
+
+
+def _strip_margins(pages):
+    """Running headers and footers that repeat on a good share of pages but not on most (the mutual funds
+    master circular prints one footer on its chapters and another on its annexures): a line in the top
+    or bottom margin whose text, digits aside, is on a fifth of the pages or more."""
+    def margin(i, p):
+        return i["kind"] == "line" and (i["top"] < p["height"] * 0.08 or i["bottom"] > p["height"] * 0.9)
+    seen = collections.Counter()
+    for p in pages:
+        for k in {re.sub(r"\d+", "#", i["text"]) for i in p["items"] if margin(i, p)}:
+            seen[k] += 1
+    need = max(3, int(len(pages) * 0.2))
+    furniture = {k for k, n in seen.items() if n >= need}
+    removed = 0
+    for p in pages:
+        before = len(p["items"])
+        p["items"] = [i for i in p["items"] if not (margin(i, p) and re.sub(r"\d+", "#", i["text"]) in furniture)]
+        removed += before - len(p["items"])
+    return removed
+
+
 def _split_footnotes(pages, body_size):
     """Small-print lines below the last body-size line or table of a page are footnotes."""
+    limit = _note_limit(pages, body_size)
     for p in pages:
-        body_bottom = max([i["bottom"] for i in p["items"] if i["kind"] == "table" or i["size"] >= body_size - 1.5] or [0])
+        body_bottom = max([i["bottom"] for i in p["items"] if i["kind"] == "table" or i["size"] >= limit] or [0])
         notes, cur = [], None
         for i in p["items"]:
-            if i["kind"] != "line" or i["size"] >= body_size - 1.5 or i["top"] < body_bottom:
+            if i["kind"] != "line" or i["size"] >= limit or i["top"] < body_bottom:
                 continue
             text = i["text"]
             mark = i["lead"][0] if i["lead"] else None
@@ -148,10 +197,13 @@ def _split_footnotes(pages, body_size):
 
 
 def _find_body_start(pages):
-    """The part I heading that the body starts with: the one followed by section 1 and then paragraph 1.1.
+    """Where the body starts, and its layout ("parts" or "chapters").
 
-    The contents pages repeat the part headings (as text or inside a table), and the covering
-    letter has roman paragraphs of its own, so the first match is not trusted.
+    The parts layout (stock brokers) starts at the part I heading followed by section 1 and then
+    paragraph 1.1. The contents pages repeat the part headings (as text or inside a table), and the
+    covering letter has roman paragraphs of its own, so the first match is not trusted. The chapters
+    layout (mutual funds, depositories) starts at "CHAPTER 1:" or "Section 1:" followed by
+    paragraph 1.1; its contents pages can repeat both lines, so the last such heading is the body's.
     """
     lines = [i for p in pages for i in p["items"] if i["kind"] == "line"]
     for n, i in enumerate(lines):
@@ -161,8 +213,14 @@ def _find_body_start(pages):
         nxt = [x["text"] for x in lines[n + 1:n + 12]]
         sec = next((k for k, t in enumerate(nxt[:6]) if RE_SECTION.match(t) and RE_SECTION.match(t).group(1) == "1"), None)
         if sec is not None and any(re.match(r"^1\.1\b", t) for t in nxt[sec + 1:sec + 5]):
-            return id(i)
-    return None
+            return id(i), "parts"
+    found = None
+    for n, i in enumerate(lines):
+        m = RE_CHAPTER.match(i["text"])
+        if m and m.group(1) == "1" and not RE_LEADERS.search(i["text"]) \
+                and any(re.match(r"^1\.1\b", x["text"]) for x in lines[n + 1:n + 4]):
+            found = id(i)
+    return (found, "chapters") if found else (None, None)
 
 
 def parse(path) -> ParsedDocument:
@@ -170,11 +228,20 @@ def parse(path) -> ParsedDocument:
         pages, body_size = _read_pages(pdf)
     doc = ParsedDocument(source="sebi")
     _, removed = _strip_furniture(pages)
+    removed += _strip_margins(pages)
     _split_footnotes(pages, body_size)
 
-    body_start = _find_body_start(pages)
+    body_start, layout = _find_body_start(pages)
     if body_start is None:
-        raise ValueError("no start of the body found: no part I heading followed by section 1 and paragraph 1.1")
+        raise ValueError("no start of the body found: no part I heading or chapter 1 followed by paragraph 1.1")
+    chapters = layout == "chapters"
+    annex_index = False
+
+    def _next_annex(text):
+        """Whether text heads the next annexure (not an index line that wrapped before its leaders)."""
+        m = RE_ANNEX.match(text)
+        n = int(m.group(1))
+        return n == annex_n + 1 or (n == annex_n and bool(m.group(2)))
     in_toc = False
     toc_sections = set()
     started = False
@@ -283,7 +350,7 @@ def parse(path) -> ParsedDocument:
                     started = True
                 if not started:
                     if in_toc:
-                        s = RE_TOC_SECTION.match(text)
+                        s = RE_CHAPTER.match(text) if chapters else RE_TOC_SECTION.match(text)
                         if s:
                             toc_sections.add(int(s.group(1)))
                         doc.excluded.append(["table of contents", text])
@@ -291,23 +358,59 @@ def parse(path) -> ParsedDocument:
                         doc.preamble.append(text)
                     continue
 
+            if chapters:
+                m = RE_CHAPTER.match(text)
+                if m and tail is None and int(m.group(1)) == section_n + 1 and not RE_LEADERS.search(text):
+                    section_n = int(m.group(1))
+                    part = None
+                    add(str(section_n), None, 1, m.group(2), text[:m.start(2)].strip(), p["number"])
+                    doc.headings.append(text)
+                    marks_by_unit[cur.id] += item["marks"]
+                    continue
+                m = RE_PART.match(text) or RE_CHAPTER_PART.match(text)
+                if m and tail is None and len(text) < 120 and cur is not None:
+                    part = text                 # a part inside a chapter: a heading, not a unit
+                    doc.headings.append(text)
+                    continue
+                if tail and re.fullmatch(r"(INDEX OF ANNEXURES|ANNEXURES|Index of Annexures)", text):
+                    annex_index = True          # its lines run until the first annexure, wrapped or not
+                if tail and (annex_index or RE_LEADERS.search(text)):
+                    if not (RE_ANNEX.match(text) and not RE_LEADERS.search(text) and _next_annex(text)):
+                        doc.excluded.append(["index of annexures", text])
+                        continue
             m = RE_PART.match(text)
-            if m and tail is None and m.group(1) == ROMAN[part_n] and len(text) < 120:
+            if not chapters and m and tail is None and m.group(1) == ROMAN[part_n] and len(text) < 120:
                 part_n += 1
                 part = text
                 add("PART " + m.group(1), None, 0, text, m.group(1) + ".", p["number"])
                 doc.headings.append(text)
                 continue
             m = RE_ANNEX.match(text)
-            if m and int(m.group(1)) == annex_n + 1 and (not toc_sections or section_n >= max(toc_sections)):
+            done = not toc_sections or section_n >= max(toc_sections)
+            if m and done and not chapters and not m.group(2) and not m.group(3) and int(m.group(1)) == annex_n + 1:
                 annex_n += 1
                 tail = "annexure"
                 part = "Annexure-%d" % annex_n
-                add(part, None, 1, m.group(2) or text, text.split(m.group(1))[0] + m.group(1), p["number"])
+                add(part, None, 1, m.group(4) or text, text.split(m.group(1))[0] + m.group(1), p["number"])
                 doc.headings.append(text)
                 continue
+            if m and done and chapters and len(text) < 160:
+                # numbered 1, 1A, 1C(ii), or two numbers on one heading ("29 & 30"); in order, each once
+                n = int(m.group(1))
+                suffix = (m.group(2)[:1].upper() + m.group(2)[1:].lower()) if m.group(2) else ""
+                aid = "Annexure-%d%s" % (n, suffix) + ("-%s" % m.group(3) if m.group(3) else "")
+                if aid not in units and (n == annex_n + 1 or (n == annex_n and suffix)):
+                    annex_n = int(m.group(3) or n)
+                    annex_index = False
+                    tail = "annexure"
+                    part = aid
+                    add(aid, None, 1, m.group(4) or text, text[:m.start(4)].strip() if m.group(4) else text, p["number"])
+                    doc.headings.append(text)
+                    marks_by_unit[cur.id] += item["marks"]
+                    continue
             m = RE_APPENDIX.match(text)
-            if m and "Appendix" not in units and (not toc_sections or section_n >= max(toc_sections)) and len(text) < 120:
+            if m and "Appendix" not in units and (not toc_sections or section_n >= max(toc_sections)) and len(text) < 120 \
+                    and not RE_LEADERS.search(text):
                 tail = "appendix"
                 part = "Appendix"
                 add("Appendix", None, 1, m.group(2) or text, m.group(1), p["number"])
@@ -324,13 +427,14 @@ def parse(path) -> ParsedDocument:
             m = RE_PARA.match(text)
             if m:
                 dotted, rest = m.group(2) is not None, m.group(3) or ""
-                if dotted or not rest[:1].islower():
+                first_word = rest.split(" ", 1)[0]
+                if dotted or not rest[:1].islower() or first_word.lower() != first_word:     # "2.10 e-KYC ..."
                     nums = [int(x) for x in m.group(1).split(".")]
                     if try_para(nums, rest, p["number"]):
                         marks_by_unit[cur.id] += item["marks"]
                         continue
                     doc.notes.append("page %d: a paragraph number out of sequence (%s)" % (p["number"], m.group(1)))
-            m = RE_SECTION.match(text)
+            m = None if chapters else RE_SECTION.match(text)
             if m and int(m.group(1)) == section_n + 1 and len(text) < 160 and not text.endswith((",", ";")):
                 section_n = int(m.group(1))
                 add(str(section_n), None, 1, m.group(2), m.group(1) + ".", p["number"])
@@ -366,7 +470,7 @@ def parse(path) -> ParsedDocument:
 
     for t in doc.preamble[:40]:
         if doc.number is None:
-            m = RE_NUMBER.search(t)
+            m = RE_NUMBER_2026.search(t) or RE_NUMBER.search(t)
             if m:
                 doc.number = m.group(1)
                 d = RE_DATE.search(t[m.end():])
