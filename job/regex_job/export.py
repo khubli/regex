@@ -33,6 +33,11 @@ TABLES = ("source", "document", "paragraph", "paragraph_version", "document_vers
 D1_ONLY = ("access_request",)
 SCHEMA = pathlib.Path(__file__).resolve().parents[2] / "schema"
 CHUNK = 200                      # ids per DELETE ... IN (...)
+# D1 refuses a statement over 100 KB (SQLITE_TOOBIG). A row longer than MAX_STATEMENT is inserted with
+# its long text columns empty, and their text appended by UPDATEs of at most PIECE bytes
+# each (2 Dec 2026: one annexure of a SEBI master circular, a long table, is about 400 KB).
+MAX_STATEMENT = 90_000
+PIECE = 60_000
 
 
 def literal(v) -> str:
@@ -62,8 +67,42 @@ def rows(con, t, cols):
     return con.execute("SELECT %s FROM %s ORDER BY %s" % (", ".join(cols), t, order)).fetchall()
 
 
-def insert(t, cols, row):
-    return "INSERT INTO %s (%s) VALUES (%s);" % (t, ", ".join(cols), ", ".join(literal(v) for v in row))
+def _size(statement):
+    return len(statement.encode("utf-8"))
+
+
+def pieces(text, limit=PIECE):
+    """`text` cut into consecutive pieces whose SQL literals are at most about `limit` bytes each."""
+    out, start, size = [], 0, 0
+    for i, ch in enumerate(text):
+        n = len(ch.encode("utf-8")) * (2 if ch == "'" else 1)
+        if size + n > limit and i > start:
+            out.append(text[start:i])
+            start, size = i, 0
+        size += n
+    out.append(text[start:])
+    return out
+
+
+def insert(t, cols, row, key=()):
+    """The statements that insert one row: one INSERT, or for a row too long for D1 an INSERT with its
+    long text columns empty followed by UPDATEs that append them piece by piece, found by the table's key."""
+    whole = "INSERT INTO %s (%s) VALUES (%s);" % (t, ", ".join(cols), ", ".join(literal(v) for v in row))
+    if _size(whole) <= MAX_STATEMENT:
+        return [whole]
+    if not key:
+        raise ValueError("a row of %s is too long for one D1 statement and the table has no key" % t)
+    head, rest = list(row), []
+    for i, v in enumerate(row):
+        if isinstance(v, str) and _size(literal(v)) > PIECE:
+            head[i] = ""
+            rest += [(cols[i], p) for p in pieces(v)]
+    where = " AND ".join("%s = %s" % (c, literal(row[cols.index(c)])) for c in key)
+    out = ["INSERT INTO %s (%s) VALUES (%s);" % (t, ", ".join(cols), ", ".join(literal(v) for v in head))]
+    out += ["UPDATE %s SET %s = %s || %s WHERE %s;" % (t, c, c, literal(p), where) for c, p in rest]
+    if max(_size(s) for s in out) > MAX_STATEMENT:
+        raise ValueError("a row of %s is too long for D1 even in pieces" % t)
+    return out
 
 
 def statements(con):
@@ -72,9 +111,9 @@ def statements(con):
     for t in reversed(ts):
         yield "DELETE FROM %s;" % t
     for t in ts:
-        cols, _ = columns(con, t)
+        cols, key = columns(con, t)
         for row in rows(con, t, cols):
-            yield insert(t, cols, row)
+            yield from insert(t, cols, row, key)
 
 
 def schema_sql():
@@ -189,7 +228,7 @@ def changes(con, now):
         if own:
             ins.sort(key=lambda r: new_depth.get(r[cols.index("id")], 0))         # stable: build order within a depth
         deletes[t] = dels
-        inserts[t] = [insert(t, cols, r) for r in ins]
+        inserts[t] = [s for r in ins for s in insert(t, cols, r, key)]
         gone_n = sum(len(p["old_by"][i]) for i in gone)
         if gone_n or ins:
             counts[t] = {"deleted": gone_n, "inserted": len(ins)}
