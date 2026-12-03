@@ -70,7 +70,7 @@ Your repository's nightly workflow is a few lines:
 - [Set up Regex](docs/setup.md): your private repository, Cloudflare (D1, R2, Access), the AI model, the first run, the MCP server
 - [Configuration](docs/configuration.md): every setting, the action's inputs, secrets, the files Regex writes
 - [How it works](docs/how-it-works.md): baselines, the nightly reader, drafting and checking, applying published versions, the site, privacy
-- Design: [concept](docs/concept.md), [product requirements](docs/prd.md), [technical design](docs/technical-design.md), [spike findings](docs/spike-findings.md)
+- Design: [concept](docs/concept.md), [product requirements](docs/prd.md), [technical design](docs/technical-design.md), [spike findings](docs/spike-findings.md), [roadmap](docs/roadmap.md)
 
 ## Commands
 
