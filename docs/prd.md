@@ -1,6 +1,6 @@
 # Regex - MVP PRD
 
-Last updated 28 Nov 2026.
+Last updated 3 Dec 2026.
 
 The MVP shows a developer or architect what changed in RBI deposit rules, NPCI UPI rules and SEBI rules for stock brokers, by when it must be live, and what it means for their system.
 
@@ -17,7 +17,7 @@ Regex turns regulatory circulars into change entries a developer can act on. The
 | | In the MVP | Later |
 | --- | --- | --- |
 | Regulators | RBI, NPCI, SEBI (its own circulars) | Exchanges, depositories, CERT-In; insurance in phase two |
-| Products | CASA, term deposits, UPI, stock broking (see "Sectors, suites and products") | The rest of the map: loans, cards, payments beyond UPI, trade finance, FX, other SEBI intermediaries (mutual funds, portfolio managers, advisers) |
+| Products | CASA, term deposits, UPI, stock broking (see "Sectors, suites and products"); since 29 Nov 2026 also loans, trade finance, cards, money transfer, BBPS, e-mandates, KYC and AML, mutual funds and depository participants ([roadmap](roadmap.md)) | The rest of the map: NEFT, RTGS, IMPS, NACH, FX, the Across all sectors suites, other SEBI intermediaries (portfolio managers, advisers, AIFs) |
 | Baseline | RBI Commercial Banks - Interest Rate on Deposits Directions, 2025; NPCI UPI Consolidated Circular v1.0; SEBI Master Circular for Stock Brokers (17 June 2025) | Other bank types, other Master Directions, other SEBI master circulars |
 | History | Baselines plus every amendment since | Older superseded circulars |
 | Outputs | Landing page, product page, change detail, deadline view; MCP server (added 27 Nov 2026) | Ask bar, weekly digest |
@@ -56,7 +56,7 @@ A suite that holds one product shows on the Products screen as a single card und
 
 Investment advisers and portfolio managers (SEBI) follow. NPCI's own circulars beyond UPI wait: NPCI has no consolidated circular for IMPS or NACH. A regulator can now have several baselines (technical design, "The nightly reader"), so each new product is a baseline, its topic map and its title words in an instance's settings, with no engine change.
 
-Products are peers: no product is the parent of another. One regulator document can feed several products, and a product can draw on several documents and regulators. The RBI deposit-rate directions feed both CASA and term deposits; paragraphs that apply to both (the interest rate framework, definitions) show on both pages. Covered today: CASA (Banking, CASA), Term deposits (Banking, Deposits), UPI (Banking, Payments), Stock broking (Broking, Stock broking). The rest of the map is shown greyed out as not covered yet, so the Products screen also reads as the roadmap.
+Products are peers: no product is the parent of another. One regulator document can feed several products, and a product can draw on several documents and regulators. The RBI deposit-rate directions feed both CASA and term deposits; paragraphs that apply to both (the interest rate framework, definitions) show on both pages. Covered as of 3 Dec 2026: thirteen products, listed in the [roadmap](roadmap.md). The rest of the map is shown greyed out as not covered yet, so the Products screen also reads as the roadmap.
 
 ## Change entry
 
