@@ -1,6 +1,6 @@
 # Regex - roadmap
 
-Last updated 3 Dec 2026.
+Last updated 4 Dec 2026.
 
 What is built, where things stand, and what comes next. The decisions behind each item are in the [PRD](prd.md) and the [technical design](technical-design.md); this page is the order. Dates are when the work was merged.
 
@@ -57,13 +57,15 @@ In order. The first two are the owner's own steps on their instance.
 2. **Set the request-alert token**, so each access request opens an issue and GitHub emails the owner ([setup](setup.md), step 11).
 3. **Read NPCI again.** Find out whether NPCI is blocking GitHub's address ranges or is down, from another network, then decide where the NPCI read runs (for example a runner on the owner's computer). Within hard rule 7: an honest user agent and no evasion of a block.
 4. **Extract provisional text at issue** (technical design, "Diff and drafting", steps 1 and 2): the model reads an RBI amendment into operations, code applies and verifies them, and the regulator's updated version replaces the text when it comes. This is the last unbuilt part of the pipeline, and it lets an RBI change show its old and new text on the day it is issued.
-5. **Expand coverage**: see the open question below.
+5. **Cover RBI's Cyber and IT and Outsourcing rules** (decided 4 Dec 2026; see below). First a look on a runner picks RBI's current documents for each, then each is a baseline, its topic map and its title words in `regex.toml`.
 
 Later, unchanged: the ask bar, then the weekly digest.
 
-## Open question: what to cover next
+## What to cover next
 
-Not decided. The aim is every regulator a bank, a broker or a wealth manager answers to (PRD, "Sectors, suites and products"). Each option is a baseline, its topic map and its title words in an instance's settings, unless it says otherwise.
+**Decided 4 Dec 2026: option A.** Cyber and IT and Outsourcing, under Across all sectors, come next, from RBI. Customer service and grievances and Regulatory reporting follow within option A. Option B stays the recommended follow-on; it is not decided. The options as weighed are below.
+
+The aim is every regulator a bank, a broker or a wealth manager answers to (PRD, "Sectors, suites and products"). Each option is a baseline, its topic map and its title words in an instance's settings, unless it says otherwise.
 
 | Option | What it adds | Cost | Value |
 | --- | --- | --- | --- |
@@ -73,4 +75,4 @@ Not decided. The aim is every regulator a bank, a broker or a wealth manager ans
 | D. A new regulator: IRDAI or PFRDA | Insurance, or NPS, in Wealth and asset management | High: a new site to read politely, a source adapter, a parser spike, its terms read; the PRD puts insurance in phase two | Medium now: a new audience before the current one is served in depth |
 | E. Exchanges and depositories | NSE, BSE, NSDL and CDSL circulars that pass SEBI's rules on to members | High: several sites, a large volume of circulars, new terms | High for broking developers, since this is where SEBI's rules reach their systems; the PRD keeps it for later |
 
-**Recommendation: A, then B.** Cyber and IT and Outsourcing first: they serve the primary user (developers and architects in bank IT) most directly, apply across every bank product already live, and need no engine change. SEBI's investment advisers and portfolio managers next, for the same low cost. Hold D and E until the NPCI gap is closed and the terms question is settled, since each adds sites to read and terms to honour.
+**Recommendation, as put on 3 Dec: A, then B.** Cyber and IT and Outsourcing first: they serve the primary user (developers and architects in bank IT) most directly, apply across every bank product already live, and need no engine change. SEBI's investment advisers and portfolio managers next, for the same low cost. Hold D and E until the NPCI gap is closed and the terms question is settled, since each adds sites to read and terms to honour.

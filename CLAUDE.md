@@ -73,4 +73,4 @@ A baseline document is split into numbered paragraphs (RBI: 7(3), 27(3)(iv); NPC
 - `docs/prd.md` - MVP scope, screens, pipeline, decisions, source terms
 - `docs/technical-design.md` - stack, data model, ingestion, diff and drafting, LLM provider, repo split, spikes
 - `docs/spike-findings.md` - results of the spikes (1-4 run 14-15 Nov 2026; 5 and 6 on 20 Nov)
-- `docs/roadmap.md` - what is built, where things stand, what comes next, and the open question of what to cover next
+- `docs/roadmap.md` - what is built, where things stand, what comes next, and what to cover next (decided 4 Dec 2026: RBI Cyber and IT, Outsourcing)
