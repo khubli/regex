@@ -1,6 +1,6 @@
 # Regex - MVP PRD
 
-Last updated 3 Dec 2026.
+Last updated 4 Dec 2026.
 
 The MVP shows a developer or architect what changed in RBI deposit rules, NPCI UPI rules and SEBI rules for stock brokers, by when it must be live, and what it means for their system.
 
@@ -54,7 +54,7 @@ A suite that holds one product shows on the Products screen as a single card und
 5. Mutual funds: SEBI's Master Circular for Mutual Funds (reissued March 2026).
 6. Depository participants: SEBI's Master Circular for Depositories.
 
-Investment advisers and portfolio managers (SEBI) follow. NPCI's own circulars beyond UPI wait: NPCI has no consolidated circular for IMPS or NACH. A regulator can now have several baselines (technical design, "The nightly reader"), so each new product is a baseline, its topic map and its title words in an instance's settings, with no engine change.
+**Next after these (decided 4 Dec 2026):** Cyber and IT, then Outsourcing, under Across all sectors, from RBI's own Directions; they apply to every bank product. The options weighed are in the [roadmap](roadmap.md). Investment advisers and portfolio managers (SEBI) follow. NPCI's own circulars beyond UPI wait: NPCI has no consolidated circular for IMPS or NACH. A regulator can now have several baselines (technical design, "The nightly reader"), so each new product is a baseline, its topic map and its title words in an instance's settings, with no engine change.
 
 Products are peers: no product is the parent of another. One regulator document can feed several products, and a product can draw on several documents and regulators. The RBI deposit-rate directions feed both CASA and term deposits; paragraphs that apply to both (the interest rate framework, definitions) show on both pages. Covered as of 3 Dec 2026: thirteen products, listed in the [roadmap](roadmap.md). The rest of the map is shown greyed out as not covered yet, so the Products screen also reads as the roadmap.
 
