@@ -1,15 +1,18 @@
 // Requests to read a private deployment. The site sits behind Cloudflare Access; a visitor whose
 // email is not on its allow list lands on /request-access (a path the deployment leaves outside
-// Access), says who they are, and the owner adds approved emails to Access by hand.
+// Access), says who they are, and the owner approves or declines at /access-requests. With a Cloudflare
+// token set (grant.ts), approving adds the email to the Access policy; without one the owner adds it by hand.
 // The request page is the only thing the Worker serves without a sign-in. It shows no Regex content.
 import { type Db } from "./db.ts";
 import { Html, html, raw } from "./html.ts";
 import { layout, type Ctx } from "./views.ts";
+import { canGrant, setAccess, type GrantEnv } from "./grant.ts";
 
 // REQUESTS_REPO ("owner/name") and REQUESTS_GITHUB_TOKEN (a secret with Issues write on that repo):
 // each new request opens an issue there, so the owner hears of it. Unset, requests are only stored.
 // ACCESS_ADMINS: comma-separated emails that may read the requests at /access-requests.
-export type RequestEnv = { DB: Db; ASSETS?: { fetch(r: Request): Promise<Response> };
+// ACCESS_ACCOUNT_ID, ACCESS_API_TOKEN: see grant.ts.
+export type RequestEnv = GrantEnv & { DB: Db; ASSETS?: { fetch(r: Request): Promise<Response> };
   REQUESTS_REPO?: string; REQUESTS_GITHUB_TOKEN?: string; ACCESS_ADMINS?: string };
 type Wait = { waitUntil(p: Promise<unknown>): void };
 
@@ -123,8 +126,10 @@ export async function notify(env: RequestEnv, id: number, f: Form, origin: strin
     `Someone asked to read ${origin}.`, "",
     "**Name**", fence(f.name), "**Email**", fence(f.email), "**Organisation**", fence(f.organisation),
     ...(f.role ? ["**Role**", fence(f.role)] : []), "**What they would use it for**", fence(f.reason), "",
-    "To let them in: Cloudflare Zero Trust, Access, Applications, the site's application, its Allow policy, add the email above.",
-    `Then mark it approved at ${origin}/access-requests and close this issue.`,
+    ...(canGrant(env)
+      ? [`To let them in, approve it at ${origin}/access-requests (that adds the email to Access), then close this issue.`]
+      : ["To let them in: Cloudflare Zero Trust, Access, Applications, the site's application, its Allow policy, add the email above.",
+        `Then mark it approved at ${origin}/access-requests and close this issue.`]),
     "", `Request ${id}.`,
   ].join("\n");
   try {
@@ -156,31 +161,67 @@ export async function adminRequests(request: Request, env: RequestEnv, ctx: Ctx,
     if (!sameOrigin(request, url)) return new Response("Forbidden", { status: 403 });
     const state = clean((await request.formData()).get("state"));
     if (!["approved", "declined", "new"].includes(state)) return new Response("Bad request", { status: 400 });
+    const id = Number(m[1]);
+    const row = await env.DB.prepare("SELECT email, state FROM access_request WHERE id = ?1").bind(id).first<{ email: string; state: string }>();
+    if (!row) return new Response("Not found", { status: 404 });
+    // Approving adds the email to Access; moving an approved request away removes it. If Cloudflare refuses,
+    // the request keeps its state, so the list never says someone is in (or out) when they are not.
+    let note = "";
+    const grant = state === "approved" && row.state !== "approved";
+    const revoke = state !== "approved" && row.state === "approved";
+    if (canGrant(env) && (grant || revoke)) {
+      const r = await setAccess(env, row.email, grant);
+      if (!r.ok) {
+        console.error("access policy not changed", id, r.why);
+        return back(id, grant ? "grant-failed" : "revoke-failed");
+      }
+      console.log("access policy", grant ? "granted" : "revoked", id, r.changed ? "changed" : "already so");
+      note = grant ? "granted" : r.kept ? "kept" : "revoked";
+    }
     await env.DB.prepare("UPDATE access_request SET state = ?1, decided_at = ?2 WHERE id = ?3")
-      .bind(state, state === "new" ? null : now.toISOString(), Number(m[1])).run();
-    return new Response(null, { status: 303, headers: { location: "/access-requests", "cache-control": "no-store" } });
+      .bind(state, state === "new" ? null : now.toISOString(), id).run();
+    return back(id, note);
   }
   if (url.pathname !== "/access-requests") return page(layout(ctx, "Not found", html`<div class="page-head"><h1>Not found</h1></div>`), 404);
   if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
   const rows = (await env.DB.prepare("SELECT * FROM access_request ORDER BY state = 'new' DESC, created_at DESC LIMIT 500").all<Row>()).results;
-  return page(adminPage(ctx, rows));
+  const done = url.searchParams.get("done") ?? "";
+  const which = Number(url.searchParams.get("id"));
+  const subject = rows.find((r) => r.id === which)?.email ?? "the email";
+  const notice = Object.hasOwn(DONE, done) ? { ok: !done.endsWith("-failed"), text: DONE[done](subject) } : undefined;
+  return page(adminPage(ctx, rows, canGrant(env), notice));
 }
+
+const back = (id: number, done: string) => new Response(null, { status: 303,
+  headers: { location: done ? `/access-requests?done=${done}&id=${id}` : "/access-requests", "cache-control": "no-store" } });
+
+// What the owner is told after a decision. Fixed sentences: nothing from the query string is shown.
+const DONE: Record<string, (email: string) => string> = {
+  granted: (e) => `Approved. ${e} is on the Access allow list and can sign in now.`,
+  kept: (e) => `${e} is an admin, so it stays on the Access allow list.`,
+  revoked: (e) => `${e} is off the Access allow list. A session already open lasts until it expires.`,
+  "grant-failed": (e) => `Cloudflare did not add ${e}, so the request is unchanged. Try again, or add it in Zero Trust by hand; the Worker's log says why.`,
+  "revoke-failed": (e) => `Cloudflare did not remove ${e}, so the request is still approved. Try again, or remove it in Zero Trust by hand; the Worker's log says why.`,
+};
 
 const STATE: Record<string, string> = { new: "Waiting", approved: "Approved", declined: "Declined" };
 
-function adminPage(ctx: Ctx, rows: Row[]): string {
+function adminPage(ctx: Ctx, rows: Row[], auto: boolean, notice?: { ok: boolean; text: string }): string {
   const waiting = rows.filter((r) => r.state === "new").length;
   const button = (r: Row, state: string, label: string, cls: string) => html`<form method="post" action="${`/access-requests/${r.id}`}">
 <input type="hidden" name="state" value="${state}"><button class="btn ${cls} btn--small" type="submit">${label}</button></form>`;
   const body = html`<div class="page-head"><p class="crumbs">Owner only</p><h1>Access requests</h1>
-<p class="meta">${waiting} waiting. Marking a request approved does not change Access: add the email to the Allow policy of the Access application first.</p></div>
+<p class="meta">${waiting} waiting. ${auto
+    ? "Approving adds the email to the Access allow list; declining or reopening an approved request takes it off."
+    : "Marking a request approved does not change Access: add the email to the Allow policy of the Access application first."}</p>
+${notice ? html`<p class="${notice.ok ? "ask__banner ask__banner--ok" : "ask__banner"}" role="status">${notice.text}</p>` : ""}</div>
 ${rows.length ? html`<ul class="rows requests">${rows.map((r) => html`<li class="row request request-${r.state}">
 <div class="row-top"><span class="status status-${r.state === "new" ? "upcoming" : r.state === "approved" ? "in-force" : "expired"}">${STATE[r.state] ?? r.state}</span>
 <span class="meta">${r.created_at.slice(0, 16).replace("T", " ")} UTC${r.notified ? "" : " · no issue opened"}</span></div>
 <h3>${r.name} <span class="meta">${r.organisation}${r.role ? html` · ${r.role}` : ""}</span></h3>
 <p class="mono request-email">${r.email}</p>
 <p class="text">${r.reason}</p>
-<div class="btn-row">${r.state !== "approved" ? button(r, "approved", "Mark approved", "btn--primary") : ""}${r.state !== "declined" ? button(r, "declined", "Decline", "btn--secondary") : ""}${r.state !== "new" ? button(r, "new", "Back to waiting", "btn--secondary") : ""}</div>
+<div class="btn-row">${r.state !== "approved" ? button(r, "approved", auto ? "Approve and let in" : "Mark approved", "btn--primary") : ""}${r.state !== "declined" ? button(r, "declined", "Decline", "btn--secondary") : ""}${r.state !== "new" ? button(r, "new", "Back to waiting", "btn--secondary") : ""}</div>
 </li>`)}</ul>` : html`<p class="empty">No requests yet. The request page is at <a href="${PUBLIC_PATH}">${PUBLIC_PATH}</a>.</p>`}`;
   return layout(ctx, "Access requests", body);
 }
