@@ -1,6 +1,6 @@
 # Regex - roadmap
 
-Last updated 4 Dec 2026.
+Last updated 5 Dec 2026.
 
 What is built, where things stand, and what comes next. The decisions behind each item are in the [PRD](prd.md) and the [technical design](technical-design.md); this page is the order. Dates are when the work was merged.
 
@@ -18,23 +18,26 @@ What is built, where things stand, and what comes next. The decisions behind eac
 | Request access | A public page where a visitor not on the allow list asks to be let in, and an owner's list of requests | 28 Nov |
 | Readability rework (build step 6) | Sector, suite and product taxonomy; Circulars and Products as the only two sections; topic pages with the regulator's text; product pages that open with a rule summary in Regex's words, each line citing its paragraphs and marked out of date when one changes; a suite with one product shows as one card | 29 Nov |
 | Product rollout | A regulator can have several baselines. Ten baselines added to the four original products' three | 29 Nov to 2 Dec |
+| Cyber and IT, Outsourcing | Three RBI Directions as baselines under Across all sectors: Cybersecurity and Technology Risk, Digital Payment Security Controls (also on Cards) and Managing Risks in Outsourcing (its IT chapter also on Cyber and IT) | 5 Dec |
 
 ### Products covered
 
-Thirteen products from thirteen baselines (nine RBI, one NPCI, three SEBI):
+Fifteen products from sixteen baselines (twelve RBI, one NPCI, three SEBI):
 
 | Sector | Product | Baselines |
 | --- | --- | --- |
 | Banking | CASA, Term deposits | RBI Interest Rate on Deposits Directions, 2025 |
 | Banking | Loans | RBI Interest Rates on Advances Directions, 2025 (29 Nov); RBI Credit Facilities Directions, 2025 (2 Dec) |
 | Banking | Trade finance | RBI Credit Facilities Directions, 2025: bills, export credit, guarantees (2 Dec) |
-| Banking | Cards | RBI Credit Cards and Debit Cards Directions, 2025; RBI Authentication mechanisms Directions, 2025 (29 Nov) |
+| Banking | Cards | RBI Credit Cards and Debit Cards Directions, 2025; RBI Authentication mechanisms Directions, 2025 (29 Nov); RBI Digital Payment Security Controls Directions, 2026: card payment controls (5 Dec) |
 | Banking | UPI | NPCI UPI Consolidated Circular v1.0; RBI Authentication mechanisms Directions, 2025 |
 | Banking | Money transfer, BBPS, E-mandates | RBI Domestic Money Transfer Directions, 2026; BBPS Directions, 2024; E-mandate Framework, 2026 (29 Nov) |
 | Broking | Stock broking | SEBI Master Circular for Stock Brokers, 2025 |
 | Broking | Depository participants | SEBI Master Circular for Depositories, 2024 (2 Dec) |
 | Wealth and asset management | Mutual funds | SEBI Master Circular for Mutual Funds, 2026 (2 Dec) |
 | Across all sectors | KYC and AML | RBI Know Your Customer Directions, 2025 (2 Dec) |
+| Across all sectors | Cyber and IT | RBI Cybersecurity, Technology: Risk, Resilience and Assurance Framework Directions, 2026; RBI Digital Payment Security Controls Directions, 2026; RBI Managing Risks in Outsourcing Directions, 2025: outsourcing of IT services (5 Dec) |
+| Across all sectors | Outsourcing | RBI Managing Risks in Outsourcing Directions, 2025 (5 Dec) |
 
 The rest of the map shows greyed out on the Products screen.
 
@@ -57,7 +60,7 @@ In order. The first two are the owner's own steps on their instance.
 2. **Set the request-alert token**, so each access request opens an issue and GitHub emails the owner ([setup](setup.md), step 11).
 3. **Read NPCI again.** Find out whether NPCI is blocking GitHub's address ranges or is down, from another network, then decide where the NPCI read runs (for example a runner on the owner's computer). Within hard rule 7: an honest user agent and no evasion of a block.
 4. **Extract provisional text at issue** (technical design, "Diff and drafting", steps 1 and 2): the model reads an RBI amendment into operations, code applies and verifies them, and the regulator's updated version replaces the text when it comes. This is the last unbuilt part of the pipeline, and it lets an RBI change show its old and new text on the day it is issued.
-5. **Cover RBI's Cyber and IT and Outsourcing rules** (decided 4 Dec 2026; see below). First a look on a runner picks RBI's current documents for each, then each is a baseline, its topic map and its title words in `regex.toml`.
+5. ~~**Cover RBI's Cyber and IT and Outsourcing rules**~~ Done 5 Dec 2026: RBI's Department of Supervision issued its own Directions for commercial banks on 31 Jul 2026, among them Cybersecurity, Technology: Risk, Resilience and Assurance Framework and Digital Payment Security Controls; the Department of Regulation's Managing Risks in Outsourcing Directions (28 Nov 2025) cover both financial and IT services. Next within option A: Customer service and grievances, then Regulatory reporting.
 
 Later, unchanged: the ask bar, then the weekly digest.
 
