@@ -89,6 +89,7 @@ Each source table present is read every night; leave one out to skip that regula
 | `llm-provider` | `claude_cli` | `claude_cli` (a Claude subscription), `anthropic` (the Claude API) or `openrouter` |
 | `llm-model` | the provider's default | `sonnet` for `claude_cli`; a Claude model id for `anthropic`; required for `openrouter` |
 | `requests-github-token` | | For `deploy`, optional: set as the Worker's secret so each access request opens an issue in `requests_repo` |
+| `cloudflare-access-token` | | For `deploy`, optional: set as the Worker's secret `ACCESS_API_TOKEN` (with the account id as `ACCESS_ACCOUNT_ID`), so approving an access request adds the email to the Access policy |
 | `claude-code-oauth-token`, `anthropic-api-key`, `openrouter-api-key` | | The key for the provider you chose. An Anthropic key is passed only to the `anthropic` provider, since the claude command line would bill it in preference to your subscription |
 
 Output: `changed` is `true` when a nightly run committed something the site shows, so the starter's nightly workflow deploys only then.
@@ -107,6 +108,7 @@ In your repository: Settings → Secrets and variables → Actions.
 | `ANTHROPIC_API_KEY` | secret | `anthropic` |
 | `OPENROUTER_API_KEY` | secret | `openrouter` |
 | `REQUESTS_GITHUB_TOKEN` | secret | Optional: fine-grained, Issues read and write on `requests_repo` only |
+| `CLOUDFLARE_ACCESS_TOKEN` | secret | Optional: a Cloudflare API token with Account, Access: Apps and Policies, Edit. Approving an access request then adds the email to the Access policy |
 | `REGEX_LLM_PROVIDER` | variable | The provider, if not `claude_cli` |
 | `REGEX_LLM_MODEL` | variable | The model, if not the provider's default |
 
@@ -131,4 +133,5 @@ Set by the deploy from `[site]`; for reference when running the app yourself.
 | `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` | With both set, every request must carry a valid Access token for that application. With only one set, the Worker refuses everything. With neither (local runs), it is open |
 | `CORRECTIONS_URL` | "Report a correction" link, with `{slug}` and `{title}` |
 | `REQUESTS_REPO`, `REQUESTS_GITHUB_TOKEN`, `ACCESS_ADMINS` | Access requests: where an issue is opened for each, and who may read them (`app/src/requests.ts`) |
+| `ACCESS_API_TOKEN`, `ACCESS_ACCOUNT_ID` | With both set (and `ACCESS_AUD`), approving a request adds its email to the Access application's Allow policy and declining takes it off (`app/src/grant.ts`) |
 | `DEMO_TODAY` | Fixes "today" for local runs of the invented samples, which are dated 2031 |
