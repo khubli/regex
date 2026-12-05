@@ -40,9 +40,11 @@ SCHEMA = ENGINE / "schema"
 SOURCES = ("rbi", "npci", "sebi")
 # valid_from: the date its paragraphs are in force from; scope: a line for the drafting prompt on what else
 # is in scope; page (RBI): where RBI publishes its updated versions; reissue_title and listed (SEBI): the
-# title a reissue of it is listed under, and its own listing date.
-BASELINE_KEYS = {"source", "file", "url", "valid_from", "scope", "page", "reissue_title", "listed"}
-BASELINE_KINDS = {"rbi": (b"<html", "text/html"), "npci": (b"%PDF-", "application/pdf"), "sebi": (b"%PDF-", "application/pdf")}
+# title a reissue of it is listed under, and its own listing date; by_hand: the site serves the file to a
+# person only (RBI's PDF host answers a program with a captcha page), so the owner downloads it once in a
+# browser and puts it at raw/FILE; it is then kept in R2 like any other original and never fetched.
+BASELINE_KEYS = {"source", "file", "url", "valid_from", "scope", "page", "reissue_title", "listed", "by_hand"}
+KINDS = {".html": (b"<html", "text/html"), ".pdf": (b"%PDF-", "application/pdf")}
 
 
 class InstanceError(ValueError):
@@ -79,6 +81,8 @@ class Instance:
             unknown = set(b) - BASELINE_KEYS
             if unknown:
                 raise InstanceError("[[baseline]] %s: unknown key %s" % (b["file"], ", ".join(sorted(unknown))))
+            if pathlib.PurePath(b["file"]).suffix.lower() not in KINDS:
+                raise InstanceError("[[baseline]] %s: file must end in .html or .pdf" % b["file"])
             if b.get("page") and b["source"] != "rbi":
                 raise InstanceError("[[baseline]] %s: page is for RBI baselines (SEBI's are watched by reissue_title)" % b["file"])
         urls = [b["url"] for b in self.baselines()]
@@ -192,8 +196,8 @@ def build(inst):
 
 # ---- baselines
 
-def _fetch(url, source, ua):
-    magic, ctype = BASELINE_KINDS[source]
+def _fetch(url, name, ua):
+    magic, ctype = KINDS[pathlib.PurePath(name).suffix.lower()]
     req = urllib.request.Request(url, headers={"User-Agent": ua})
     with urllib.request.urlopen(req, timeout=60) as r:          # raises on a 4xx or 5xx
         body, got_type = r.read(), r.headers.get("Content-Type", "")
@@ -214,15 +218,34 @@ def fetch_baselines(inst, *, user_agent=None, delay=5):
     """One request per baseline, a fixed delay apart, nothing written on a failure. Adds each to originals.sha256."""
     from . import sources
     ua = user_agent or sources.USER_AGENT
-    got = []
-    for i, b in enumerate(inst.baselines()):
-        if i:
-            time.sleep(delay)
-        body = _fetch(b["url"], b["source"], ua)
-        _write(inst, b["file"], body)
+    by_hand = {b["file"]: _by_hand(inst, b) for b in inst.baselines() if b.get("by_hand")}     # before any request
+    got, fetched = [], 0
+    for b in inst.baselines():
+        if b["file"] in by_hand:
+            body = by_hand[b["file"]]
+        else:
+            if fetched:
+                time.sleep(delay)
+            body = _fetch(b["url"], b["file"], ua)
+            fetched += 1
+            _write(inst, b["file"], body)
         add_original(inst, b["file"], body)
         got.append({"file": b["file"], "bytes": len(body)})
     return got
+
+
+def _by_hand(inst, b):
+    """A baseline downloaded by hand: raw/FILE, which is never fetched."""
+    path = inst.raw / b["file"]
+    if not path.exists():
+        raise InstanceError("raw/%s is downloaded by hand (by_hand): open %s in a browser, save the file as raw/%s, "
+                            "then keep it in R2 (fetch-originals --list LIST, then originals put-new LIST)"
+                            % (b["file"], b["url"], b["file"]))
+    body = path.read_bytes()
+    magic, _ = KINDS[path.suffix.lower()]
+    if magic not in body[:2000].lower() + body[:2000]:
+        raise InstanceError("raw/%s is not the kind of file its name says (%d bytes)" % (b["file"], len(body)))
+    return body
 
 
 def fetch_missing(inst, *, record=True, listing=None, user_agent=None, delay=5):
@@ -235,22 +258,25 @@ def fetch_missing(inst, *, record=True, listing=None, user_agent=None, delay=5):
     from . import sources
     ua = user_agent or sources.USER_AGENT
     listed = {n for _, n in originals(inst)}
-    todo = [(b["file"], b["url"], b["source"]) for b in inst.baselines() if b["file"] not in listed]
+    todo = [(b["file"], b["url"], b) for b in inst.baselines() if b["file"] not in listed]
     for v in inst.version_chain():
         if v["file"] not in listed:
             if not v.get("url"):
                 raise InstanceError("versions.toml: %s is not in originals.sha256 and has no url to fetch it from" % v["file"])
-            todo.append((v["file"], v["url"], "rbi"))
+            todo.append((v["file"], v["url"], None))
+    by_hand = {name: _by_hand(inst, b) for name, _, b in todo if b and b.get("by_hand")}     # before any request
     got, fetched = [], 0
-    for name, url, source in todo:
+    for name, url, b in todo:
         path = inst.raw / name
         there = path.exists()
-        if there:
+        if name in by_hand:
+            body = by_hand[name]
+        elif there:
             body = path.read_bytes()
         else:
             if fetched:
                 time.sleep(delay)
-            body = _fetch(url, source, ua)
+            body = _fetch(url, name, ua)
             fetched += 1
             _write(inst, name, body)
         if record:

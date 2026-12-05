@@ -179,6 +179,24 @@ SEBI follows the same three jobs. Spike 6 (20 Nov 2026, from a GitHub runner) se
 
 **Decided 20 Nov 2026:** an AI-drafted SEBI circular that names paragraphs of the master circular is entered with them awaiting, as RBI's are. Most SEBI circulars name none and are standalone. When SEBI reissues the master circular, the reader raises an alert and applies nothing: a reissue renumbers sections as it folds in the year's circulars, so a diff by paragraph id would not line up. Loading a reissue as the next baseline, with its own map, is a person's job for now.
 
+### RBI's PDF rulebooks: NEFT and RTGS (5 Dec 2026)
+
+RBI has no Master Direction for the two payment systems it runs itself. Their rules are the NEFT Procedural Guidelines and the RTGS System Regulations, rulebooks RBI's payments department revises in place and publishes only as PDFs (with a Word copy of the RTGS one), each with a version table. Changes to them arrive first as ordinary RBI circulars, which the reader already lists.
+
+| | RBI rulebooks |
+| --- | --- |
+| Fetch | RBI's PDF host answers GitHub's runners and other programs with a captcha page (200, HTML), so these are never fetched: `by_hand = true` on the `[[baseline]]`, and the owner downloads each version once in a browser and keeps it in R2 |
+| Format | Text PDFs, parsed with pdfplumber (`regex_job.rbi_pdf`), reusing the NPCI parser's layout helpers for tables, footnotes and running headers |
+| Identifier | None printed. The running header without its version ("RTGS System Regulations") is the document's number; the version is on the cover and its date in the version table |
+| Paragraph numbering | Two layouts. Chapters: "Chapter - 4" on its own line, its title on the next, clauses 4.1 and sub-clauses 4.1.1; items below stay inside (RTGS: 17 chapters, 11 annexes, 183 units). Sections: "6. Membership", roman items 6(ii), lettered items 6(ii)(a), in the form RBI's Directions use; double letters (aa) stay inside, and a roman list nested in a lettered definition stays inside it (NEFT: 14 sections, 10 annexures, 207 units). As elsewhere, a number starts a unit only when it is the next one expected; a clause number RBI's layout ran into the previous sentence is split off when it is |
+| Published versions | Each version is a new file at a new address, listed on RBI's RTGS page (older RTGS versions back to 2013 are kept there). A new version is loaded by hand as the next version of the baseline; the reader does not watch for one |
+
+### NPCI from an inbox (decided 5 Dec 2026)
+
+NPCI refused GitHub's runners from 29 Nov 2026 (403, even for `robots.txt`), and tells automated clients not to crawl it. Decided 5 Dec 2026 (the owner): NPCI's circulars are downloaded by a person, not read by the reader. With `[reader.npci] inbox` set, the owner uploads each new UPI or IMPS circular PDF to that prefix of the instance's R2 bucket; the nightly run lists the prefix through Cloudflare's API (`regex_job.inbox`, with the token the action already holds), drafts each file it has not seen and keeps it under `circulars/npci/` like any original. NPCI's site is never asked, so its outage record is dropped. The circular's number comes from NPCI's own file name (`IMPS_OC_14_...`), in the financial year of the upload, and the drafter flags a number the document prints differently.
+
+IMPS has no consolidated NPCI circular to use as a baseline, so `[reader] products_without_rules = ["imps"]` lets the drafter enter an IMPS circular as a standalone change, and the product shows as covered once it has one.
+
 ### The nightly reader (built 20 Nov 2026)
 
 Decided 20 Nov 2026: the reader runs as a scheduled GitHub Actions workflow in the instance's private repository (02:00 India time), because project cloud sessions cannot reach the regulators' sites and hosted runners can. The engine holds the parts, each tested against invented samples, and `regex_job.nightly` wires them together (moved from `regex-data` into the engine on 28 Nov 2026 for the public release, with the sources read, the example entries and the limits as `[reader]` settings in `regex.toml`).
