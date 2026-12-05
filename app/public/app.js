@@ -55,5 +55,25 @@ if (find) {
   });
 }
 
+// The light/dark button: flips whichever theme shows now and saves the choice in this browser (theme.js reads it back).
+const toggle = document.querySelector("[data-theme-toggle]");
+if (toggle) {
+  const root = document.documentElement, device = matchMedia("(prefers-color-scheme: dark)");
+  const dark = () => root.dataset.theme ? root.dataset.theme === "dark" : device.matches;
+  const label = () => {
+    const text = dark() ? "Switch to light mode" : "Switch to dark mode";
+    toggle.setAttribute("aria-label", text);
+    toggle.title = text;
+  };
+  toggle.hidden = false;
+  label();
+  device.addEventListener("change", label);
+  toggle.addEventListener("click", () => {
+    root.dataset.theme = dark() ? "light" : "dark";
+    try { localStorage.setItem("theme", root.dataset.theme); } catch { /* not saved: this page only */ }
+    label();
+  });
+}
+
 // Registers the service worker, so the app installs and the last pages read open offline.
 if ("serviceWorker" in navigator && !document.documentElement.dataset.demo) navigator.serviceWorker.register("/sw.js");

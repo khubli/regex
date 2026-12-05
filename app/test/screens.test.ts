@@ -21,6 +21,10 @@ test("circulars: the header's two sections, dates due in the next 90 days, one l
   const nav = body.split('<nav class="nav__links"')[1].split("</nav>")[0];
   assert.deepEqual([...nav.matchAll(/class="nav__link"[^>]*>([^<]+)/g)].map((m) => m[1]), ["Circulars", "Products"]);
   assert.match(nav, /href="\/" aria-current="page">Circulars/);
+  const head = body.split("</head>")[0];
+  assert.ok(head.indexOf('<script src="/theme.js"></script>') >= 0 && head.indexOf("/theme.js") < head.indexOf("/styles.css"),
+    "the saved theme is set before the stylesheet paints");
+  assert.match(body, /<button class="theme-toggle" type="button" data-theme-toggle hidden aria-label="Switch to dark mode"/);
   assert.doesNotMatch(body, /class="hero|Products covered|id="asof"/);       // no pitch, no counts, no date picker
   const due = section(body, "Due by 30 Oct 2031");
   assert.match(due, /datetime="2031-08-15"[^]*?>Expires</);        // the moved expiry, not the original 30 Sep

@@ -23,6 +23,8 @@ const ICON: Record<string, string> = {
   spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
   external: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
 };
 export const icon = (name: string) =>
   raw(`<svg class="i" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`);
@@ -49,12 +51,13 @@ export function layout(ctx: Ctx, title: string, body: Html, active: Section = nu
 <meta name="description" content="RBI, NPCI and SEBI rule changes for bank and broker tech teams: what each circular amends, who must act and by when.">
 <link rel="preload" href="/fonts/funnel-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/funnel-display.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/styles.css"><link rel="manifest" href="/manifest.webmanifest">
+<script src="/theme.js"></script><link rel="stylesheet" href="/styles.css"><link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml"><meta name="theme-color" content="#eef0f3">
 <script src="/app.js" defer></script></head>
 <body><header class="nav"><div class="wrap nav__bar"><a class="skip-link" href="#top">Skip to content</a>
 <a class="nav__logo" href="/"><span class="mark" aria-hidden="true"></span>Regex</a>
 <nav class="nav__links" aria-label="Sections">${nav("circulars", "/", "Circulars")}${nav("products", "/products", "Products")}</nav>
+<button class="theme-toggle" type="button" data-theme-toggle hidden aria-label="Switch to dark mode" title="Switch to dark mode"><span class="theme-toggle__dark">${icon("moon")}</span><span class="theme-toggle__light">${icon("sun")}</span></button>
 </div></header>
 <main id="top">${bare ? body : html`<div class="wrap page">${body}</div>`}</main>
 <footer class="footer closing"><div class="wrap footer__in">
