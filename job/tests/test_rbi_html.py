@@ -247,6 +247,7 @@ LENDING_IDS = [
     "4", "4(1)", "4(2)", "4A", "4B", "5", "6", "7", "7(1)", "7(2)",
     "8", "8(1)", "8(1)(i)", "8(1)(ii)", "8(2)", "9", "9(1)", "9(1)(i)", "9(1)(ii)", "9(2)", "9(2)(i)",
     "10", "10(1)", "10(2)", "10(2)(i)", "10(2)(ii)", "10(2)(iii)", "11", "12",
+    "13", "13(1)", "13(2)", "14", "14(1)", "14(1)(i)", "14(1)(ii)", "14(2)",
 ]
 
 
@@ -315,6 +316,20 @@ class AmendedDirectionsTest(unittest.TestCase):
     def test_heading_run_into_its_paragraph(self):
         self.assertEqual(self.u("12").heading, "Chapter III - Household Loans / Repayment of household loans")
         self.assertEqual(self.u("12").text, "A household loan shall be repaid within three years.")
+
+    def test_first_sub_paragraph_on_the_number_line(self):
+        # "13. (1) A bank may ...": the paragraph is empty and (1) is its first sub-paragraph
+        self.assertEqual((self.u("13").text, self.u("13(1)").marker), ("", "(1) "))
+        self.assertEqual(self.u("13(1)").text, "A bank may share a household loan with a sister bank of its group.")
+
+    def test_lead_in_then_first_item_on_one_line(self):
+        # "(1) Example - 1: (i) Common grades are:" then lettered lines and "(ii)"
+        self.assertEqual(self.u("14(1)").text, "Example - 1:")
+        self.assertEqual((self.u("14(1)(i)").marker, self.u("14(1)(i)").parent), ("(i) ", "14(1)"))
+        self.assertEqual(self.u("14(1)(i)").text.split("\n"), ["Common grades are:", "(a) Tallow: for the hearth.",
+                                                             "(b) Whale: for the street."])
+        # a lead-in with no item after it stays the sub-paragraph's text
+        self.assertEqual(self.u("14(2)").text, "Example - 2: Grades may be mixed for a household.")
 
     def test_nothing_is_dropped(self):
         self.assertEqual(checks.conservation_failures(self.doc), [])

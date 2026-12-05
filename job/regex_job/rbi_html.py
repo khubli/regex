@@ -35,6 +35,10 @@ An updated version prints its amendments in place, and the parser reads them:
                                       the "[" is kept in the marker, and a line of only "[" or "]" is dropped,
                                       its marker going to the next unit
 
+A paragraph's first sub-paragraph may share the number's line ("45. (1) In a group ..."), and a
+sub-paragraph may open with a short lead-in and its first item ("(1) Example - 1: (i) Some ...");
+both are split, the paragraph left empty and the lead-in kept as the sub-paragraph's text.
+
 In such a version a numbered heading line ("10. Loan disbursal") is a paragraph, a "(1)" heading line
 is a sub-paragraph unless numbered paragraphs follow it (then it is a section heading), a heading run
 into the paragraph under it with a line break is split from it, numbered lines under an "Explanation"
@@ -74,6 +78,8 @@ RE_LETTER_LINE = re.compile(r"^\([a-z]\)\s")
 # explanation are kept as lines of the paragraph it explains, not as sub-paragraphs: RBI cites them as
 # the explanation to that paragraph, and taking (ii) as an item with no (i) before it would leave a gap.
 RE_EXPLAIN_INLINE = re.compile(r"^Explanations?\s*[:.\-\u2013\u2014]?\s*\(i\)\s")
+# "(1) Example - 1: (i) Some ...": a sub-paragraph's short lead-in, then its first item on the same line
+RE_LEAD_ITEM = re.compile(r"^([^()\n]{1,40}?:)\s*\((i)\)\s+")
 RE_SIGNATURE = re.compile(r"^\([^()\d]{3,}\)\s*\S")
 RE_NUMBER = re.compile(r"\b[A-Z]{2,5}/[A-Za-z()./-]*\d{4}-\d{2}/\d+")
 RE_UPDATED = re.compile(r"\(\s*Updated as on ([^)]+)\)", re.I)
@@ -455,17 +461,31 @@ def parse(html: bytes | str) -> ParsedDocument:
         t = text[off:]
         m = RE_PARA.match(t)
         if m:
-            para = cur = add(m.group(1), None, 1, t[m.end():], text[:off + m.end()])
-            sub = None
+            rest = t[m.end():]
+            first = RE_SUB.match(rest)
+            if first and first.group(1) == "1" and not headed:
+                # "45. (1) In a group ...": the paragraph's first sub-paragraph on the number's own line
+                para = add(m.group(1), None, 1, "", text[:off + m.end()])
+                para._marks = marks
+                sub = cur = add("%s(1)" % para.id, para, 2, rest[first.end():], rest[:first.end()])
+            else:
+                para = cur = add(m.group(1), None, 1, rest, text[:off + m.end()])
+                cur._marks = marks
+                sub = None
             explaining = None
-            cur._marks = marks
             last_plain = None
             continue
         m = RE_SUB.match(t)
         if m and not (explain_alone is cur and "%s(%s)" % (para.id, m.group(1)) in ids):
-            sub = cur = add("%s(%s)" % (para.id, m.group(1)), para, 2, t[m.end():], text[:off + m.end()])
-            explaining = None
+            rest = t[m.end():]
+            lead = RE_LEAD_ITEM.match(rest) if not headed else None
+            sub = cur = add("%s(%s)" % (para.id, m.group(1)), para, 2, lead.group(1) if lead else rest,
+                            text[:off + m.end()])
             cur._marks = marks
+            if lead:
+                # "(1) Example - 1: (i) Some ...": the lead-in is the sub-paragraph, (i) its first item
+                cur = add("%s(i)" % sub.id, sub, 3, rest[lead.end():], rest[len(lead.group(1)):lead.end()].lstrip())
+            explaining = None
             last_plain = None
             continue
         if headed:
