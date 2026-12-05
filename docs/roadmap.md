@@ -58,13 +58,17 @@ In order. The first two are the owner's own steps on their instance.
 
 1. **Review the rule summaries.** Start with CASA, term deposits and UPI, since "Done means" in the PRD rests on CASA's. Correct a topic in `summaries/<product>.toml` and set it to `corrected`; the reader then reports it when it goes out of date instead of redrafting it.
 2. **Set the request-alert token**, so each access request opens an issue and GitHub emails the owner ([setup](setup.md), step 11).
-3. **Read NPCI again.** Find out whether NPCI is blocking GitHub's address ranges or is down, from another network, then decide where the NPCI read runs (for example a runner on the owner's computer). Within hard rule 7: an honest user agent and no evasion of a block.
+3. **Read NPCI again.** Decided 5 Dec 2026: NPCI refuses GitHub's runners outright (403 even for `robots.txt`) and tells automated clients not to crawl it, so the owner downloads each new NPCI circular and drops it into an R2 inbox the reader drafts from (technical design, "NPCI from an inbox"). Built with item 6; the owner's step is uploading the circulars issued since 11 Nov.
 4. **Extract provisional text at issue** (technical design, "Diff and drafting", steps 1 and 2): the model reads an RBI amendment into operations, code applies and verifies them, and the regulator's updated version replaces the text when it comes. This is the last unbuilt part of the pipeline, and it lets an RBI change show its old and new text on the day it is issued.
 5. ~~**Cover RBI's Cyber and IT and Outsourcing rules**~~ Done 5 Dec 2026: RBI's Department of Supervision issued its own Directions for commercial banks on 31 Jul 2026, among them Cybersecurity, Technology: Risk, Resilience and Assurance Framework and Digital Payment Security Controls; the Department of Regulation's Managing Risks in Outsourcing Directions (28 Nov 2025) cover both financial and IT services. Next within option A: Customer service and grievances, then Regulatory reporting.
+
+6. **Cover the payment rails: NEFT and RTGS, then IMPS and UPI** (decided 5 Dec 2026, option C). RBI has no Master Direction for either: the consolidated rules are the NEFT Procedural Guidelines (updated 27 Oct 2026) and the RTGS System Regulations (v1.1, May 2026), published as PDFs only, on a host that answers automated requests with a captcha page. So the engine reads RBI PDF rulebooks (`regex_job.rbi_pdf`), and the owner downloads each original once by hand (`by_hand`). Changes to them arrive as RBI circulars, which the reader already lists. IMPS and UPI follow, from NPCI circulars the owner adds by hand (item 3); NPCI publishes no consolidated IMPS circular, so IMPS circulars are entered as standalone changes (`products_without_rules`).
 
 Later, unchanged: the ask bar, then the weekly digest.
 
 ## What to cover next
+
+**Decided 5 Dec 2026: option C next.** NEFT and RTGS, then IMPS and UPI (Next, item 6).
 
 **Decided 4 Dec 2026: option A.** Cyber and IT and Outsourcing, under Across all sectors, come next, from RBI. Customer service and grievances and Regulatory reporting follow within option A. Option B stays the recommended follow-on; it is not decided. The options as weighed are below.
 
@@ -74,7 +78,7 @@ The aim is every regulator a bank, a broker or a wealth manager answers to (PRD,
 | --- | --- | --- | --- |
 | A. Across all sectors, from RBI | Cyber and IT, Outsourcing, then Customer service and grievances, Regulatory reporting | Low: RBI's own Directions, which the reader and parser already handle. A look on a runner picks the current documents | High for the primary user: IT governance, cyber security and IT outsourcing are the rules a bank's systems carry most directly, and they apply to every bank product already covered |
 | B. The rest of SEBI's wealth side | Investment advisers (master circular, 6 Feb 2026), Portfolio management (16 Jul 2025), then Alternative investment funds | Low: SEBI master circulars, which the parser reads since 2 Dec (chapter layout) | Medium: fills the Wealth and asset management sector, which has one product |
-| C. Payment rails | NEFT and RTGS from RBI's directions; IMPS and NACH | Low for NEFT and RTGS. IMPS and NACH wait: NPCI has no consolidated circular for them, and NPCI is not being read | Medium: payments developers; UPI and the RBI payments products already cover much of it |
+| C. Payment rails | NEFT and RTGS from RBI's procedural guidelines and regulations; IMPS and NACH | Medium for NEFT and RTGS: PDF only, fetched by hand (found 5 Dec). IMPS and NACH wait: NPCI has no consolidated circular for them, and NPCI is not being read | Medium: payments developers; UPI and the RBI payments products already cover much of it |
 | D. A new regulator: IRDAI or PFRDA | Insurance, or NPS, in Wealth and asset management | High: a new site to read politely, a source adapter, a parser spike, its terms read; the PRD puts insurance in phase two | Medium now: a new audience before the current one is served in depth |
 | E. Exchanges and depositories | NSE, BSE, NSDL and CDSL circulars that pass SEBI's rules on to members | High: several sites, a large volume of circulars, new terms | High for broking developers, since this is where SEBI's rules reach their systems; the PRD keeps it for later |
 

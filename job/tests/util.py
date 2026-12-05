@@ -54,3 +54,19 @@ def rbi_versions() -> dict:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module.versions()
+
+_beacon_tmp = None
+
+
+def rbi_pdf_samples() -> tuple:
+    """The invented Beacon settlement regulations and Lamp transfer guidelines PDFs (chapters, sections)."""
+    global _beacon_tmp
+    if _beacon_tmp is None:
+        _beacon_tmp = tempfile.TemporaryDirectory()
+        atexit.register(_beacon_tmp.cleanup)
+        spec = importlib.util.spec_from_file_location("make_beacon_pdfs", SAMPLES / "make_beacon_pdfs.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.make(_beacon_tmp.name)
+    folder = pathlib.Path(_beacon_tmp.name)
+    return folder / "beacon-settlement-regulations.pdf", folder / "lamp-transfer-guidelines.pdf"

@@ -86,7 +86,8 @@ def baselines_of(ctx: dict, source: str) -> list:
 def products_of(ctx: dict) -> list:
     """The covered products: every product a loaded baseline's topic map names."""
     out = sorted({p for b in ctx.get("baselines") or [] for p in b.get("products") or []})
-    return out or list(PRODUCTS)
+    out = out or list(PRODUCTS)
+    return out + sorted(set(ctx.get("products_without_rules") or []) - set(out))
 
 
 def schema_for(ctx: dict) -> dict:
@@ -103,6 +104,10 @@ def coverage(ctx: dict) -> str:
         products = " and ".join(b.get("products") or []) or "no product yet"
         line = '- %s: the rules in "%s" (%s, from %s)' % (products, b["title"], b["number"], REGULATOR.get(b["source"], b["source"]))
         lines.append(line + (", and %s" % b["scope"].rstrip(".") if b.get("scope") else ""))
+    covered = {p for b in ctx.get("baselines") or [] for p in b.get("products") or []}
+    for p in sorted(set(ctx.get("products_without_rules") or []) - covered):
+        lines.append("- %s: no rulebook is loaded for it, so a circular that changes what participants must do for %s "
+                     "is entered as relevant, with no baseline and no paragraphs" % (p, p))
     return "\n".join(lines) or "- nothing yet"
 
 
@@ -119,8 +124,10 @@ def parent_id(pid: str) -> str | None:
 def slug_for(source: str, number: str | None, key: str) -> str:
     if number:
         m = re.search(r"OC-(\w+)/(\d{4})", number)
-        if source == "npci" and m:
-            return "npci-oc-%s-%s" % (m.group(1).lower(), m.group(2))
+        system = re.match(r"NPCI/([A-Z]+)/OC-", number)
+        if source == "npci" and m:            # UPI's keep their first form; another system's carry its name
+            other = system.group(1).lower() + "-" if system and system.group(1) != "UPI" else ""
+            return "npci-%soc-%s-%s" % (other, m.group(1).lower(), m.group(2))
         return re.sub(r"[^a-z0-9]+", "-", number.lower()).strip("-")
     return re.sub(r"[^a-z0-9]+", "-", key.lower()).strip("-")
 

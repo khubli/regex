@@ -55,7 +55,7 @@ import tempfile
 import tomllib
 import traceback
 
-from . import amend, checks, draft, entry, llm, normalise, rbi_html, reader, sources, summary
+from . import amend, checks, draft, entry, inbox, instance, llm, normalise, rbi_html, reader, sources, summary
 from .instance import add_original
 
 LIMITS = {"drafts_per_night": 6, "attempts": 3, "delay_seconds": 6, "summaries_per_night": 8, "summaries_at_once": 30}
@@ -131,8 +131,16 @@ class Run:
                                   "products": products, **self.settings(src, url)})
             topics = {r[0] for r in con.execute("SELECT name FROM topic")}
             roles = sorted({r[0] for r in con.execute("SELECT role FROM applicability")})
+            known = {r[0] for r in con.execute("SELECT name FROM product")}
         finally:
             con.close()
+        # products with no rulebook loaded (IMPS has no consolidated circular): their circulars are entered
+        # as standalone changes, and a product with changes shows as covered
+        loose = [str(p).strip().lower() for p in self.cfg.get("products_without_rules") or []]
+        unknown = [p for p in loose if p not in known]
+        if unknown:
+            raise instance.InstanceError("[reader] products_without_rules: %s not in the product map (schema/0008_taxonomy.sql)"
+                                         % ", ".join(unknown))
         for src in ("rbi", "sebi"):          # the one-baseline settings under [reader.<source>], from before several were allowed
             mine = [b for b in baselines if b["source"] == src]
             old = self.cfg.get(src) or {}
@@ -140,7 +148,7 @@ class Run:
                 mine[0].setdefault("page", old.get("baseline_page"))
                 mine[0].setdefault("reissue_title", old.get("baseline_title"))
                 mine[0].setdefault("listed", old.get("baseline_listed"))
-        return {"baselines": baselines, "topics": sorted(topics), "roles": roles}
+        return {"baselines": baselines, "topics": sorted(topics), "roles": roles, "products_without_rules": loose}
 
     def settings(self, src, url):
         """A loaded baseline's own keys in its [[baseline]] table, found by its url."""
@@ -173,7 +181,19 @@ class Run:
             lists.append(("rbi", lambda: sources.list_rbi(self.fetch)))
         if "sebi" in self.cfg:
             lists.append(("sebi", lambda: sources.list_sebi(self.fetch)))
-        if "npci" in self.cfg:
+        inbox_prefix = (self.cfg.get("npci") or {}).get("inbox")
+        if inbox_prefix:
+            # NPCI's circulars come from the R2 inbox a person fills; NPCI's site is not asked
+            self.sources.pop("npci", None)      # an outage recorded before the inbox no longer applies
+            try:
+                objs = inbox.list_objects(instance.bucket(self.inst), inbox_prefix)
+            except inbox.InboxError as e:
+                self.alert("NPCI inbox (%s): %s" % (inbox_prefix, e))
+                objs = []
+            got = [sources.npci_inbox_item(o, inbox_prefix) for o in objs if o["key"].lower().endswith(".pdf")]
+            self.report["listed"]["npci inbox"] = len(got)
+            found += got
+        elif "npci" in self.cfg:
             lists.append(("npci", lambda: sources.list_npci(self.fetch, year)))
             if today[5:7] == "01" and int(today[8:10]) <= 7:      # the first week of January: last year's list too
                 lists.append(("npci", lambda: sources.list_npci(self.fetch, year - 1)))
@@ -338,7 +358,13 @@ class Run:
             text = reader.pdf_text(path)
             n = reader.sebi_circular(text)
             return {"number": n["number"], "issued": n["issued"] or it.listed, "text": text, "files": [] if text else [path]}
-        body = self.fetch.get(it.doc_url, timeout=60, accept="application/pdf", retry_once_after=65)
+        if it.extra.get("r2_key"):              # put in the inbox by a person: read from R2, not from NPCI
+            try:
+                body = inbox.get_object(instance.bucket(self.inst), it.extra["r2_key"])
+            except inbox.InboxError as e:
+                raise ValueError("inbox: %s" % e)
+        else:
+            body = self.fetch.get(it.doc_url, timeout=60, accept="application/pdf", retry_once_after=65)
         if not body.startswith(b"%PDF"):
             raise ValueError("NPCI file is not a PDF")
         name = pathlib.PurePosixPath(it.doc_url).name

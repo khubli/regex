@@ -16,6 +16,9 @@ from . import checks, normalise
 
 
 def parse_file(source: str, path: str):
+    if source == "rbi" and str(path).lower().endswith(".pdf"):
+        from . import rbi_pdf                      # a rulebook RBI publishes only as a PDF
+        return rbi_pdf.parse(path)
     if source == "rbi":
         from . import rbi_html
         return rbi_html.parse(pathlib.Path(path).read_bytes())
