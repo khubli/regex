@@ -20,7 +20,7 @@ import urllib.error
 from unittest import mock
 
 from regex_job import instance, llm, nightly, reader, sources, summary
-from tests.util import ENTRIES, SAMPLES, npci_sample, rbi_versions
+from tests.util import ENTRIES, SAMPLES, npci_sample, rbi_pdf_samples, rbi_versions
 
 LISTINGS = SAMPLES / "listings"
 CHAIN = (("meridia-jars-amendment-2031", "June 01, 2031"),
@@ -225,6 +225,65 @@ class NightlyTest(unittest.TestCase):
         kept = (self.inst.raw / "nightly-new-files.txt").read_text().split()
         self.assertEqual(kept[0], "circulars/rbi/rbi-9102.html")
         self.assertTrue(all((self.inst.raw / k).exists() for k in kept))
+
+
+class InboxTest(unittest.TestCase):
+    """[reader.npci] inbox: NPCI's circulars come from files a person put in the R2 bucket, not from NPCI's site,
+    which is never asked. An NPCI outage recorded before is dropped."""
+    run_reader = NightlyTest.run_reader
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.inst = make_instance(self.tmp.name)
+        cfg = self.inst.config_path.read_text().replace("[reader.npci]\n", '[reader.npci]\ninbox = "inbox/npci/"\n')
+        self.inst.config_path.write_text(cfg)
+        self.inst = instance.Instance(self.inst.root)
+        instance.build(self.inst)
+        self.inst.seen.write_text(json.dumps({"items": {}, "sources": {"npci": {"down_since": "2031-07-01", "alerted": "2031-07-02"}}}))
+        self.requests, self.calls = [], []
+
+        def sites(req, timeout):
+            self.requests.append(req.full_url)
+            return fake_sites(req, timeout)
+        real = sources.Fetcher
+        for p in (mock.patch.object(sources, "Fetcher", lambda **kw: real(**dict(kw, opener=sites, sleep=lambda s: None))),
+                  mock.patch.dict("os.environ", {"CLOUDFLARE_API_TOKEN": "t", "CLOUDFLARE_ACCOUNT_ID": "acc"})):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def r2(self, req, timeout):
+        """Cloudflare's R2 API: one listing page with a PDF and a stray file, and the PDF itself."""
+        self.calls.append(req.full_url)
+        self.assertEqual(req.headers["Authorization"], "Bearer t")
+        if "/objects?" in req.full_url:
+            return FakeResponse(json.dumps({"success": True, "result_info": {"is_truncated": False}, "result": [
+                {"key": "inbox/npci/IMPS_OC_14_Refund_timelines_a1b2c3d4e5.pdf", "size": 10, "last_modified": "2031-08-02T04:00:00Z"},
+                {"key": "inbox/npci/notes.txt", "size": 1, "last_modified": "2031-08-02T04:00:00Z"}]}).encode())
+        return FakeResponse(npci_sample().read_bytes())
+
+    def test_drafts_from_the_inbox_and_never_asks_npci(self):
+        with mock.patch("urllib.request.urlopen", self.r2):
+            code, items, report = self.run_reader()
+        self.assertFalse([u for u in self.requests if "npci.org.in" in u])
+        self.assertTrue(self.calls[0].startswith("https://api.cloudflare.com/client/v4/accounts/acc/r2/buckets/regex-raw/objects?"))
+        self.assertIn("prefix=inbox%2Fnpci%2F", self.calls[0])
+        self.assertTrue(self.calls[1].endswith("/objects/inbox%2Fnpci%2FIMPS_OC_14_Refund_timelines_a1b2c3d4e5.pdf"))
+        self.assertEqual(report["listed"]["npci inbox"], 1)
+        it = items["npci:inbox/IMPS_OC_14_Refund_timelines_a1b2c3d4e5.pdf"]
+        self.assertEqual((it["status"], it["number"], it["title"]), ("waiting", "NPCI/IMPS/OC-14/2031-32", "Refund timelines"))
+        self.assertEqual(it["url"], "https://www.npci.org.in/uploads/IMPS_OC_14_Refund_timelines_a1b2c3d4e5.pdf")
+        kept = (self.inst.raw / "nightly-new-files.txt").read_text().split()
+        self.assertIn("circulars/npci/IMPS_OC_14_Refund_timelines_a1b2c3d4e5.pdf", kept)
+        self.assertNotIn("npci", json.loads(self.inst.seen.read_text()).get("sources", {}))
+        self.assertEqual(code, 0, report["alerts"])
+
+    def test_no_credentials_is_an_alert(self):
+        with mock.patch.dict("os.environ", {"CLOUDFLARE_API_TOKEN": ""}), mock.patch("urllib.request.urlopen", self.r2):
+            code, _, report = self.run_reader()
+        self.assertEqual(code, 1)
+        self.assertIn("needs CLOUDFLARE_API_TOKEN", " ".join(report["alerts"]))
+        self.assertEqual(self.calls, [])
 
 
 class UnreachableTest(unittest.TestCase):
@@ -513,6 +572,57 @@ class FetchMissingTest(unittest.TestCase):
         self.assertEqual(listing.read_text(), "rbi/version-2.html\n")
         self.assertEqual(instance.fetch_missing(self.inst, listing=listing, delay=0), [])     # nothing left to fetch
         self.assertEqual(len(self.urls), 1)
+
+
+class ByHandTest(unittest.TestCase):
+    """A baseline the site serves to a person only (RBI's PDF host answers a program with a captcha page):
+    never fetched; the owner puts it at raw/FILE and it is kept in R2 like any other original."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.inst = make_instance(self.tmp.name)
+        for name in ("baselines/meridia.html", "baselines/tidepay.pdf", "rbi/version-0.html", "rbi/version-1.html",
+                     "rbi/version-2.html"):
+            instance.add_original(self.inst, name, (self.inst.raw / name).read_bytes())
+        cfg = self.inst.config_path.read_text().replace("[reader]\n", (
+            '[[baseline]]\nsource = "rbi"\nfile = "baselines/lamp.pdf"\nurl = "https://example.invalid/lamp.pdf"\n'
+            'by_hand = true\n\n[reader]\n'), 1)
+        self.inst.config_path.write_text(cfg)
+        self.inst = instance.Instance(self.inst.root)
+        self.urls = []
+        patch = mock.patch("urllib.request.urlopen", lambda req, timeout: self.urls.append(req.full_url))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_missing_it_says_how_to_get_it_and_fetches_nothing(self):
+        with self.assertRaisesRegex(instance.InstanceError, "by hand.*open https://example.invalid/lamp.pdf in a browser"):
+            instance.fetch_missing(self.inst, record=False, delay=0)
+        with self.assertRaisesRegex(instance.InstanceError, "by hand"):
+            instance.fetch_baselines(self.inst, delay=0)
+        self.assertEqual(self.urls, [])
+
+    def test_put_in_raw_it_is_recorded_and_loaded(self):
+        shutil.copyfile(rbi_pdf_samples()[1], self.inst.raw / "baselines" / "lamp.pdf")
+        listing = self.inst.raw / "new.txt"
+        got = instance.fetch_missing(self.inst, listing=listing, delay=0)
+        self.assertEqual([g["file"] for g in got], ["baselines/lamp.pdf"])
+        self.assertEqual(listing.read_text(), "baselines/lamp.pdf\n")
+        self.assertEqual(self.urls, [])
+        out = instance.build(self.inst)
+        lamp = [b for b in out["baselines"] if b["number"] == "Lamp Transfer System - Procedural Guidelines"]
+        self.assertEqual(lamp[0]["paragraphs"], 24)
+
+    def test_a_page_in_place_of_the_file_is_refused(self):
+        (self.inst.raw / "baselines" / "lamp.pdf").write_bytes(b"<!DOCTYPE html><html>captcha</html>")
+        with self.assertRaisesRegex(instance.InstanceError, "not the kind of file its name says"):
+            instance.fetch_missing(self.inst, delay=0)
+
+    def test_a_file_must_be_html_or_pdf(self):
+        cfg = self.inst.config_path.read_text().replace("baselines/lamp.pdf", "baselines/lamp.docx")
+        self.inst.config_path.write_text(cfg)
+        with self.assertRaisesRegex(instance.InstanceError, "must end in .html or .pdf"):
+            instance.Instance(self.inst.root)
 
 
 class ExampleTest(unittest.TestCase):

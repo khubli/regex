@@ -212,6 +212,36 @@ def parse_npci_list(body: bytes | str) -> tuple[list[Item], int]:
     return items, data["totalCount"]
 
 
+RE_INBOX_NAME = re.compile(r"^(UPI|IMPS|NACH|NETC|AEPS|RUPAY|BHIM|CTS|NFS)[_ -](?:[A-Z]+[_ -])*?OC[_ -]?(?:No[_ .-]*)?(\d{1,4})([A-Z])?(?=[_ .-])", re.I)
+
+
+def financial_year(iso_date: str) -> str:
+    """2026-27 for any day from 1 April 2026 to 31 March 2027."""
+    y, m = int(iso_date[:4]), int(iso_date[5:7])
+    start = y if m >= 4 else y - 1
+    return "%d-%02d" % (start, (start + 1) % 100)
+
+
+def npci_inbox_item(obj: dict, prefix: str) -> Item:
+    """An NPCI circular a person put in the R2 inbox, under the name NPCI gave the file.
+
+    NPCI keeps its circulars at /uploads/<file name>, so that is the link the entry carries. A name
+    like UPI_OC_242_..._1842428cd7.pdf gives the system and circular number; the financial year is
+    the one the file was uploaded in, since the inbox holds new circulars (the drafter flags a number
+    the document prints differently)."""
+    name = obj["key"][len(prefix):] if obj["key"].startswith(prefix) else obj["key"].rsplit("/", 1)[-1]
+    number = None
+    m = RE_INBOX_NAME.match(name)
+    if m and obj.get("last_modified"):
+        number = "NPCI/%s/OC-%s%s/%s" % (m.group(1).upper(), m.group(2), (m.group(3) or "").upper(),
+                                        financial_year(obj["last_modified"][:10]))
+    stem = re.sub(r"_[0-9a-f]{10}$", "", re.sub(r"\.pdf$", "", name, flags=re.I))
+    title = " ".join(re.sub(r"^.*?OC[_ -]?(?:No[_ .-]*)?\d{1,4}[A-Z]?[_ -]", "", stem, flags=re.I).replace("_", " ").split()) or name
+    url = urllib.parse.urljoin(NPCI_FILES + "/", "uploads/" + urllib.parse.quote(name))
+    return Item(source="npci", key="npci:inbox/%s" % name, title=title, url=url, doc_url=url, number=number,
+                extra={"r2_key": obj["key"], "uploaded": obj.get("last_modified")})
+
+
 def _npci_path(f) -> str | None:
     """The file path an item points to. NPCI keeps it in media, a JSON string: {"url": "/uploads/..."}.
     None means the circular is listed without a document (restricted)."""

@@ -325,6 +325,22 @@ class DraftTest(unittest.TestCase):
         with self.assertRaisesRegex(draft.DraftError, "not covered"):
             draft.check(a, ITEM, context())
 
+    def test_a_product_with_no_rulebook(self):
+        """[reader] products_without_rules (IMPS has no consolidated circular): a standalone entry may name it."""
+        ctx = dict(context(), products_without_rules=["imps"])
+        self.assertEqual(draft.products_of(ctx), ["casa", "term deposits", "imps"])
+        self.assertIn("- imps: no rulebook is loaded for it", draft.coverage(ctx))
+        a = copy.deepcopy(ANSWER)
+        a.update(relevance="relevant", baseline=None)
+        a["entry"].update(products=[{"product": "imps", "topic": "refunds"}], paragraphs=[],
+                          what_changed="Refunds within a day.")
+        a["circular"]["number"] = "NPCI/IMPS/OC-14/2031-32"
+        out = draft.check(a, dict(ITEM, source="npci", number=None), ctx)
+        self.assertEqual(out["entry"]["products"], [{"product": "imps", "topic": "refunds"}])
+        self.assertEqual(out["entry"]["slug"], "npci-imps-oc-14-2031")
+        with self.assertRaisesRegex(draft.DraftError, "not covered"):
+            draft.check(a, dict(ITEM, source="npci", number=None), context())
+
     def test_toml_round_trip(self):
         out = draft.draft(llm.Fake([ANSWER]), ITEM, "text", context())
         with tempfile.TemporaryDirectory() as d:

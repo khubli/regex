@@ -144,6 +144,9 @@ runs:
         # The claude command line prefers an API key to the subscription, so pass it only to the anthropic provider
         ANTHROPIC_API_KEY: ${{ inputs.llm-provider == 'anthropic' && inputs.anthropic-api-key || '' }}
         OPENROUTER_API_KEY: ${{ inputs.openrouter-api-key }}
+        # [reader.npci] inbox: the NPCI circulars a person put in the R2 bucket are listed and read through Cloudflare's API
+        CLOUDFLARE_API_TOKEN: ${{ inputs.cloudflare-api-token }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare-account-id }}
       run: |
         set +e
         run() { python3 -m regex_job.instance --dir "$INSTANCE" nightly "$@"; }
