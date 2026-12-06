@@ -397,6 +397,7 @@ ins { background: var(--ins); color: var(--ins-ink); text-decoration: none; padd
 .ask__field.has-error input, .ask__field.has-error textarea { border-color: var(--del-ink); }
 .ask__error { color: var(--del-ink); font-size: var(--t-small); }
 .ask__banner { padding: var(--s-3) var(--s-4); border-left: 2px solid var(--del-ink); background: color-mix(in oklab, var(--del) 60%, var(--window)); font-size: var(--t-small); }
+.ask__banner--ok { border-left-color: var(--ins-ink); background: color-mix(in oklab, var(--ins) 60%, var(--window)); }
 .ask__trap { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 .ask__send { justify-self: start; }
 .ask__done { max-width: 40rem; padding-block: var(--s-8); }

@@ -30,6 +30,9 @@ inputs:
   requests-github-token:
     description: "Optional: a token with Issues write on [site] requests_repo, so each access request opens an issue there"
     default: ""
+  cloudflare-access-token:
+    description: "Optional: a Cloudflare API token with Access: Apps and Policies Edit, so approving an access request adds the email to the site's Access policy"
+    default: ""
   llm-provider:
     description: "claude_cli (a Claude subscription, the default), anthropic or openrouter"
     default: claude_cli
@@ -240,6 +243,16 @@ runs:
         CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare-account-id }}
         REQUESTS_GITHUB_TOKEN: ${{ inputs.requests-github-token }}
       run: printf '%s' "$REQUESTS_GITHUB_TOKEN" | "$WRANGLER" secret put REQUESTS_GITHUB_TOKEN --config "$INSTANCE/raw/wrangler.toml"
+    - name: Set the token that adds approved emails to Access
+      if: inputs.command == 'deploy' && inputs.cloudflare-access-token != ''
+      shell: bash
+      env:
+        CLOUDFLARE_API_TOKEN: ${{ inputs.cloudflare-api-token }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare-account-id }}
+        ACCESS_API_TOKEN: ${{ inputs.cloudflare-access-token }}
+      run: |
+        printf '%s' "$ACCESS_API_TOKEN" | "$WRANGLER" secret put ACCESS_API_TOKEN --config "$INSTANCE/raw/wrangler.toml"
+        printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | "$WRANGLER" secret put ACCESS_ACCOUNT_ID --config "$INSTANCE/raw/wrangler.toml"
     - name: Check the site is not public
       if: inputs.command == 'deploy'
       shell: bash
