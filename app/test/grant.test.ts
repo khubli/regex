@@ -7,20 +7,21 @@ import { requestsDb } from "./sqlite-d1.ts";
 
 // A stand-in for Cloudflare's API: one Access application, its Allow policy and a service-token policy.
 type Call = { method: string; path: string; body?: Record<string, unknown> };
-function cloudflare(opts: { legacy?: boolean; appCount?: number; allows?: number; refusePut?: boolean } = {}) {
+function cloudflare(opts: { legacy?: boolean; appCount?: number; allows?: number; refusePut?: boolean; shared?: boolean } = {}) {
   const calls: Call[] = [];
-  const policy: Record<string, unknown> = {
-    id: "pol-1", name: "regex owner", decision: "allow", include: [{ email: { email: "owner@example.test" } }],
-    exclude: [], require: [], session_duration: "24h", app_count: opts.appCount ?? 1, reusable: !opts.legacy,
+  const make = (id: string, name: string, appCount: number, owner: string) => ({
+    id, name, decision: "allow", include: [{ email: { email: owner } }],
+    exclude: [], require: [], session_duration: "24h", app_count: appCount, reusable: !opts.legacy,
     created_at: "2026-11-17T00:00:00Z", updated_at: "2026-11-17T00:00:00Z",
-  };
-  const policies = [{ id: "pol-1", decision: "allow" }, { id: "svc-1", decision: "non_identity" }];
-  for (let i = 1; i < (opts.allows ?? 1); i++) policies.push({ id: `pol-${i + 1}`, decision: "allow" });
+  }) as Record<string, unknown>;
+  const store: Record<string, Record<string, unknown>> = { "pol-1": make("pol-1", "regex owner", opts.appCount ?? 1, "owner@example.test") };
+  if (opts.shared) store["pol-suite"] = make("pol-suite", "whole suite", 7, "friend@example.test");
+  for (let i = 1; i < (opts.allows ?? 1); i++) store[`pol-${i + 1}`] = make(`pol-${i + 1}`, "another", 1, "owner@example.test");
+  const policy = store["pol-1"];
+  const policies = [...Object.keys(store).map((id) => ({ id, decision: "allow" })), { id: "svc-1", decision: "non_identity" }];
   const app = { id: "app-1", aud: "sample-aud", policies };
   const json = (status: number, result: unknown, success = status < 400) =>
     new Response(JSON.stringify({ success, result, errors: success ? [] : [{ code: 10000, message: "no" }] }), { status });
-  const reusablePath = "/client/v4/accounts/acct/access/policies/pol-1";
-  const appPath = "/client/v4/accounts/acct/access/apps/app-1/policies/pol-1";
   const fetcher = (async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = new URL(String(input));
     const method = init.method ?? "GET";
@@ -28,14 +29,15 @@ function cloudflare(opts: { legacy?: boolean; appCount?: number; allows?: number
     calls.push({ method, path: url.pathname, body });
     assert.equal(new Headers(init.headers).get("authorization"), "Bearer cf-token");
     if (url.pathname === "/client/v4/accounts/acct/access/apps") return json(200, url.searchParams.get("aud") === "sample-aud" ? [app] : []);
-    const here = opts.legacy ? appPath : reusablePath;
-    if (url.pathname !== here) return json(404, null);
-    if (method === "GET") return json(200, policy);
+    const m = url.pathname.match(opts.legacy ? /^\/client\/v4\/accounts\/acct\/access\/apps\/app-1\/policies\/([^/]+)$/ : /^\/client\/v4\/accounts\/acct\/access\/policies\/([^/]+)$/);
+    const found = m && store[m[1]];
+    if (!found) return json(404, null);
+    if (method === "GET") return json(200, found);
     if (opts.refusePut) return json(403, null);
-    Object.assign(policy, body);
-    return json(200, policy);
+    Object.assign(found, body);
+    return json(200, found);
   }) as typeof fetch;
-  return { calls, policy, fetcher };
+  return { calls, policy, store, fetcher };
 }
 
 const env = { ACCESS_AUD: "sample-aud", ACCESS_ACCOUNT_ID: "acct", ACCESS_API_TOKEN: "cf-token", ACCESS_ADMINS: "owner@example.test" };
@@ -66,6 +68,19 @@ test("revoking removes the email, but never an admin's", async () => {
   assert.deepEqual(emails(cf.policy), ["owner@example.test"]);
 });
 
+test("beside a policy shared with other applications, the site's own Allow policy is the one changed", async () => {
+  const cf = cloudflare({ shared: true });
+  assert.deepEqual(await setAccess(env, "asha@example.test", true, cf.fetcher), { ok: true, changed: true });
+  assert.deepEqual(emails(cf.store["pol-1"]), ["owner@example.test", "asha@example.test"]);
+  assert.deepEqual(emails(cf.store["pol-suite"]), ["friend@example.test"], "the shared policy is never touched");
+  assert.deepEqual(cf.calls.filter((c) => c.method === "PUT").map((c) => c.path), ["/client/v4/accounts/acct/access/policies/pol-1"]);
+  // Only shared policies: refused.
+  const only = cloudflare({ shared: true, appCount: 3 });
+  const r = await setAccess(env, "asha@example.test", true, only.fetcher);
+  assert.match((r as { why: string }).why, /policies are shared with other applications/);
+  assert.ok(!only.calls.some((c) => c.method === "PUT"));
+});
+
 test("a policy that belongs to the application (an older, app-scoped one) is found at its own path", async () => {
   const cf = cloudflare({ legacy: true });
   assert.deepEqual(await setAccess(env, "asha@example.test", true, cf.fetcher), { ok: true, changed: true });
@@ -76,11 +91,11 @@ test("refused: a policy shared with another application, two Allow policies, no 
   let cf = cloudflare({ appCount: 2 });
   let r = await setAccess(env, "asha@example.test", true, cf.fetcher);
   assert.equal(r.ok, false);
-  assert.match((r as { why: string }).why, /shared by 2 applications/);
+  assert.match((r as { why: string }).why, /shared with other applications; give this site an Allow policy of its own/);
   assert.ok(!cf.calls.some((c) => c.method === "PUT"));
   cf = cloudflare({ allows: 2 });
   r = await setAccess(env, "asha@example.test", true, cf.fetcher);
-  assert.match((r as { why: string }).why, /2 Allow policies/);
+  assert.match((r as { why: string }).why, /2 Allow policies of its own/);
   cf = cloudflare();
   r = await setAccess({ ...env, ACCESS_AUD: "other-aud" }, "asha@example.test", true, cf.fetcher);
   assert.match((r as { why: string }).why, /no Access application/);

@@ -3,9 +3,9 @@
 // This needs ACCESS_ACCOUNT_ID and ACCESS_API_TOKEN (a Cloudflare API token with Access: Apps and Policies
 // Edit), both set by the deploy. Unset, approving only records the decision and the owner edits Access by hand.
 //
-// The application is the one whose Audience tag is ACCESS_AUD. It must have exactly one Allow policy, and
-// that policy must belong to it alone: a reusable policy shared with another application would let the
-// person into that one too, so it is refused rather than changed.
+// The application is the one whose Audience tag is ACCESS_AUD. The policy changed is its one Allow policy
+// that no other application uses: a reusable policy shared with other applications would let the person into
+// those too, so it is never changed. An application can keep a shared policy (the owner's own people) beside it.
 
 export type GrantEnv = { ACCESS_AUD?: string; ACCESS_ACCOUNT_ID?: string; ACCESS_API_TOKEN?: string; ACCESS_ADMINS?: string };
 export type GrantResult = { ok: true; changed: boolean; kept?: boolean } | { ok: false; why: string };
@@ -46,21 +46,33 @@ export async function setAccess(env: GrantEnv, email: string, grant: boolean, fe
     const app = (Array.isArray(apps.result) ? apps.result : []).find((a: { aud?: string }) => a?.aud === env.ACCESS_AUD) as
       { id?: string; policies?: Policy[] } | undefined;
     if (!app?.id) return { ok: false, why: "no Access application has this site's Audience tag" };
-    const allow = (app.policies ?? []).filter((p) => p.decision === "allow");
-    if (allow.length !== 1 || !allow[0].id) return { ok: false, why: `the Access application has ${allow.length} Allow policies; this needs exactly one` };
+    const allow = (app.policies ?? []).filter((p) => p.decision === "allow" && p.id);
+    if (!allow.length) return { ok: false, why: "the Access application has no Allow policy" };
 
     // A policy made in today's dashboard is reusable (account-level); an older one belongs to the application.
-    let path = `${acct}/access/policies/${encodeURIComponent(allow[0].id)}`;
-    let got = await call(path);
-    if (got.status === 404) {
-      path = `${acct}/access/apps/${encodeURIComponent(app.id)}/policies/${encodeURIComponent(allow[0].id)}`;
-      got = await call(path);
+    // Of the Allow policies, the one this site has to itself is the one changed: a policy shared with other
+    // applications (people let into the whole suite, say) is left alone.
+    const own: { path: string; policy: Policy & { include: Rule[] } }[] = [];
+    let shared = 0;
+    for (const p of allow) {
+      let path = `${acct}/access/policies/${encodeURIComponent(p.id!)}`;
+      let got = await call(path);
+      if (got.status === 404) {
+        path = `${acct}/access/apps/${encodeURIComponent(app.id)}/policies/${encodeURIComponent(p.id!)}`;
+        got = await call(path);
+      }
+      if (!got.ok) return failed("reading an Allow policy", got);
+      const policy = got.result as Policy;
+      if (policy?.decision !== "allow" || !Array.isArray(policy.include)) return { ok: false, why: "a policy read back is not an Allow policy" };
+      if ((policy.app_count ?? 1) > 1) shared++;
+      else own.push({ path, policy: policy as Policy & { include: Rule[] } });
     }
-    if (!got.ok) return failed("reading the Allow policy", got);
-    const policy = got.result as Policy;
-    if (policy?.decision !== "allow" || !Array.isArray(policy.include)) return { ok: false, why: "the policy read back is not an Allow policy" };
-    if ((policy.app_count ?? 1) > 1) return { ok: false, why: `the Allow policy is shared by ${policy.app_count} applications; give this site its own` };
-
+    if (own.length !== 1) {
+      return { ok: false, why: own.length
+        ? `the Access application has ${own.length} Allow policies of its own; this needs exactly one`
+        : `its Allow ${shared > 1 ? "policies are" : "policy is"} shared with other applications; give this site an Allow policy of its own` };
+    }
+    const { path, policy } = own[0];
     const has = policy.include.some((r) => ruleEmail(r) === email);
     if (has === grant) return { ok: true, changed: false };
     const include = grant ? [...policy.include, { email: { email } }] : policy.include.filter((r) => ruleEmail(r) !== email);
