@@ -76,7 +76,9 @@ Each source table present is read every night; leave one out to skip that regula
 | `r2_bucket` | no, `regex-raw` | The private bucket that holds the originals |
 | `corrections_url` | no | Where "Report a correction" on an entry goes; `{slug}` and `{title}` are filled in. Without it, no link is shown |
 | `requests_repo` | no | `owner/name`: each access request at `/request-access` opens an issue there, with the `REQUESTS_GITHUB_TOKEN` secret. Without it, requests are only stored |
-| `access_admins` | no | Emails that may read access requests at `/access-requests` |
+| `access_admins` | no | Emails that may read access requests at `/access-requests`. With `visits_kv`, their own page views are counted as "own", apart from everyone else's |
+| `visits_kv` | no | A Workers KV namespace id. When set, the Worker counts page views into it: page kind, referring site, country, day, kind of visitor and network, with no cookie, IP or email (technical design, "Page-view counter"). Without it, nothing is counted |
+| `visits_site` | no, `regex` | The site's name in each counter's key, so the namespace can be shared with your other sites |
 
 ## The GitHub Action
 

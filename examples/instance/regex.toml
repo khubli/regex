@@ -71,3 +71,5 @@ r2_bucket = "regex-raw"                                   # from `npx wrangler r
 # Optional: let people ask for access at /request-access (docs/setup.md, step 11).
 # requests_repo = "YOU/my-regex"                          # each request opens an issue here (secret REQUESTS_GITHUB_TOKEN)
 # access_admins = ["you@example.com"]                     # who may read the requests at /access-requests
+# Optional: count page views (no cookie, IP or email) into a Workers KV namespace you read yourself.
+# visits_kv = "0123456789abcdef0123456789abcdef"            # the namespace id; visits_site names the site in each key

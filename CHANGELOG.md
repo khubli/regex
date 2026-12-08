@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Page-view counter, optional.** `[site] visits_kv = "<KV namespace id>"` has the Worker count page views into that namespace: page kind, referring site, country, day, kind of visitor (link previews, bots and an access admin's own views apart) and network, with no cookie, IP or email. `visits_site` names the site in each key, so the namespace can be shared with your other sites and read on one stats page. Without `visits_kv`, nothing changes ([configuration](docs/configuration.md#site-your-private-site), technical design, "Page-view counter").
 - **RBI rulebooks published only as PDFs.** `regex_job.rbi_pdf` reads the NEFT Procedural Guidelines and the RTGS System Regulations kind of document: chapters ("Chapter - 4", clauses 4.1, 4.1.1) or sections ("6. Membership", items 6(ii)(a)), annexures, a version table for the issue date, and the running header as the document's name, since RBI gives these no number. An RBI baseline whose `file` ends in `.pdf` is read with it.
 - **Baselines downloaded by hand.** `by_hand = true` on a `[[baseline]]` for a file the site serves to a person only (RBI's PDF host answers a program with a captcha page). It is never fetched; put it in `raw/` once and keep it in R2.
 - **NPCI circulars from an inbox.** `[reader.npci] inbox = "inbox/npci/"`: the reader drafts the NPCI circulars you upload to that prefix of your R2 bucket and never asks NPCI's site, which refuses GitHub's runners. The action passes the Cloudflare token to the read step for it.
