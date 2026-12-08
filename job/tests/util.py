@@ -59,7 +59,8 @@ _beacon_tmp = None
 
 
 def rbi_pdf_samples() -> tuple:
-    """The invented Beacon settlement regulations and Lamp transfer guidelines PDFs (chapters, sections)."""
+    """The invented Beacon settlement regulations, Lamp transfer guidelines and Wick ombudsman scheme PDFs
+    (chapters, sections, scheme)."""
     global _beacon_tmp
     if _beacon_tmp is None:
         _beacon_tmp = tempfile.TemporaryDirectory()
@@ -69,4 +70,5 @@ def rbi_pdf_samples() -> tuple:
         spec.loader.exec_module(module)
         module.make(_beacon_tmp.name)
     folder = pathlib.Path(_beacon_tmp.name)
-    return folder / "beacon-settlement-regulations.pdf", folder / "lamp-transfer-guidelines.pdf"
+    return (folder / "beacon-settlement-regulations.pdf", folder / "lamp-transfer-guidelines.pdf",
+            folder / "wick-ombudsman-scheme.pdf")

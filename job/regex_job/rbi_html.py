@@ -62,6 +62,7 @@ from .normalise import key, squash
 
 # "5A." and "219ZA." are paragraphs inserted by amendment; "4." may stand alone on its line
 RE_PARA = re.compile(r"^(\d{1,3}(?:[A-Z]{1,2})?)\.(?:\s+|$)")
+RE_PARA_TIGHT = re.compile(r"^(\d{1,3})\.(?=[A-Z])")    # "13.The bank shall": no space after the number
 RE_SUB = re.compile(r"^\((\d{1,2})\)\]?\s*")
 RE_ITEM = re.compile(r"^\(([ivx]+[a-z]?)\)\]?\s*")      # "(iva)" is an item inserted after (iv)
 RE_BARE_ITEM = re.compile(r"^([ivx]+)\.\s+")
@@ -181,6 +182,16 @@ def _date(s):
             pass
     return None
 
+
+
+def _tight(t, para):
+    """A paragraph number run into its text ("13.The bank"), taken only when it is the next one after the
+    current paragraph, so a decimal or a cross-reference at the start of a line is never read as one."""
+    m = RE_PARA_TIGHT.match(t)
+    if not m or para is None:
+        return None
+    last = re.match(r"\d+", para.id)
+    return m if last and int(m.group(1)) == int(last.group(0)) + 1 else None
 
 def parse(html: bytes | str) -> ParsedDocument:
     soup = bs4.BeautifulSoup(html, "lxml")
@@ -459,7 +470,7 @@ def parse(html: bytes | str) -> ParsedDocument:
         lead = RE_OPEN.match(text)
         off = lead.end() if lead else 0         # an amendment's "[" before the marker is kept in the marker
         t = text[off:]
-        m = RE_PARA.match(t)
+        m = RE_PARA.match(t) or _tight(t, para)
         if m:
             rest = t[m.end():]
             first = RE_SUB.match(rest)

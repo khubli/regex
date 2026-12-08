@@ -237,6 +237,18 @@ class CoveringLetterTest(unittest.TestCase):
         self.assertEqual(len(doc.unit("I").tables), 1)
         self.assertEqual(doc.stats["source_key_chars"], doc.stats["captured_key_chars"])
 
+    def test_a_number_run_into_its_text(self):
+        """"5.A jar holder": no space after the number. Taken only when it is the next paragraph."""
+        html = (SAMPLES / "meridia-lantern-customer-directions.html").read_text()
+        tight = html.replace("<p>5. A jar holder", "<p>5.A jar holder", 1)
+        self.assertNotEqual(tight, html)
+        doc = rbi_html.parse(tight)
+        checks.run(doc)
+        self.assertEqual([u.id for u in doc.units], [u.id for u in rbi_html.parse(html).units])
+        self.assertEqual((doc.unit("5").marker, doc.unit("5").text[:12]), ("5.", "A jar holder"))
+        skipped = html.replace("<p>5. A jar holder", "<p>7.A jar holder", 1)
+        self.assertIsNone(rbi_html.parse(skipped).unit("7"))
+
 
 if __name__ == "__main__":
     unittest.main()
