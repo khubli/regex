@@ -6,6 +6,7 @@ import { isIsoDate, todayInIndia } from "./model.ts";
 import * as P from "./pages.ts";
 import { PUBLIC_PATH, adminRequests, isPublic, requestAccess, type RequestEnv } from "./requests.ts";
 import { notFound, type Ctx } from "./views.ts";
+import { countVisit, type VisitEnv } from "./visits.ts";
 
 // ACCESS_TEAM_DOMAIN and ACCESS_AUD are set by a deployment behind Cloudflare Access; local runs leave both unset.
 // DEMO_TODAY (YYYY-MM-DD) fixes "today" for local runs of the demo data, which is dated 2031; deployments leave it unset.
@@ -13,8 +14,9 @@ import { notFound, type Ctx } from "./views.ts";
 // Signed-out visitors: a deployment puts Access in front of /signin and /mcp only. Every other path reaches the
 // Worker, which checks the Access token itself and sends a browser without one to /request-access, the public
 // page where they can sign in (/signin, which Access guards, then back here) or ask to be let in.
-// REQUESTS_REPO, REQUESTS_GITHUB_TOKEN and ACCESS_ADMINS are described in requests.ts.
-export type Env = RequestEnv & { DB: Db; ACCESS_TEAM_DOMAIN?: string; ACCESS_AUD?: string; CORRECTIONS_URL?: string; DEMO_TODAY?: string };
+// REQUESTS_REPO, REQUESTS_GITHUB_TOKEN and ACCESS_ADMINS are described in requests.ts; VISITS and VISITS_SITE
+// (the optional page-view counter) in visits.ts.
+export type Env = RequestEnv & VisitEnv & { DB: Db; ACCESS_TEAM_DOMAIN?: string; ACCESS_AUD?: string; CORRECTIONS_URL?: string; DEMO_TODAY?: string };
 
 /** Product slugs that no longer exist. */
 const RETIRED = ["deposits"];
@@ -60,37 +62,47 @@ export function signedIn(url: URL): Response {
   return new Response(null, { status: 302, headers: { location: safe, "cache-control": "no-store" } });
 }
 
+type WaitCtx = { waitUntil(p: Promise<unknown>): void };
+
 export default {
-  async fetch(request: Request, env: Env, ctx: { waitUntil(p: Promise<unknown>): void } = { waitUntil() {} }): Promise<Response> {
-    try {
-      const path = new URL(request.url).pathname;
-      if (isPublic(path)) return await requestAccess(request, env, ctx);
-      const guarded = Boolean(env.ACCESS_TEAM_DOMAIN || env.ACCESS_AUD);
-      let email: string | null = null;
-      if (guarded) {
-        if (!env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD) {
-          console.error("access is half configured");
-          return new Response("This site is not configured correctly.", { status: 500, headers: TEXT });
-        }
-        email = await accessIdentity(request, { teamDomain: env.ACCESS_TEAM_DOMAIN, aud: env.ACCESS_AUD });
-        if (email === null) {
-          // A browser asking for a page goes to the request page; anything else (the MCP server, a POST) is refused.
-          if (path !== "/mcp" && path !== "/signin" && (request.method === "GET" || request.method === "HEAD")) {
-            return new Response(null, { status: 302, headers: { location: PUBLIC_PATH, "cache-control": "no-store" } });
-          }
-          return new Response("Sign in to see this page.", { status: 403, headers: TEXT });
-        }
-      }
-      if (path === "/signin") return signedIn(new URL(request.url));
-      const today = isIsoDate(env.DEMO_TODAY ?? null) ? env.DEMO_TODAY! : todayInIndia();
-      if (path === "/access-requests" || path.startsWith("/access-requests/")) {
-        return await adminRequests(request, env, { today, corrections: env.CORRECTIONS_URL }, email, !guarded);
-      }
-      return await handle(request, env.DB, today, env.CORRECTIONS_URL);
-    } catch (err) {
-      // The message says what broke (a D1 error, say); it carries no document text. Cut short all the same.
-      console.error("request failed", new URL(request.url).pathname, err instanceof Error ? `${err.name}: ${err.message.slice(0, 200)}` : "error");
-      return new Response("Something went wrong. Please try again later.", { status: 500, headers: TEXT });
-    }
+  async fetch(request: Request, env: Env, ctx: WaitCtx = { waitUntil() {} }): Promise<Response> {
+    const who = { email: null as string | null };
+    const res = await respond(request, env, ctx, who);
+    countVisit(request, res, who.email, env, ctx);
+    return res;
   },
 };
+
+async function respond(request: Request, env: Env, ctx: WaitCtx, who: { email: string | null }): Promise<Response> {
+  try {
+    const path = new URL(request.url).pathname;
+    if (isPublic(path)) return await requestAccess(request, env, ctx);
+    const guarded = Boolean(env.ACCESS_TEAM_DOMAIN || env.ACCESS_AUD);
+    let email: string | null = null;
+    if (guarded) {
+      if (!env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD) {
+        console.error("access is half configured");
+        return new Response("This site is not configured correctly.", { status: 500, headers: TEXT });
+      }
+      email = await accessIdentity(request, { teamDomain: env.ACCESS_TEAM_DOMAIN, aud: env.ACCESS_AUD });
+      who.email = email;
+      if (email === null) {
+        // A browser asking for a page goes to the request page; anything else (the MCP server, a POST) is refused.
+        if (path !== "/mcp" && path !== "/signin" && (request.method === "GET" || request.method === "HEAD")) {
+          return new Response(null, { status: 302, headers: { location: PUBLIC_PATH, "cache-control": "no-store" } });
+        }
+        return new Response("Sign in to see this page.", { status: 403, headers: TEXT });
+      }
+    }
+    if (path === "/signin") return signedIn(new URL(request.url));
+    const today = isIsoDate(env.DEMO_TODAY ?? null) ? env.DEMO_TODAY! : todayInIndia();
+    if (path === "/access-requests" || path.startsWith("/access-requests/")) {
+      return await adminRequests(request, env, { today, corrections: env.CORRECTIONS_URL }, email, !guarded);
+    }
+    return await handle(request, env.DB, today, env.CORRECTIONS_URL);
+  } catch (err) {
+    // The message says what broke (a D1 error, say); it carries no document text. Cut short all the same.
+    console.error("request failed", new URL(request.url).pathname, err instanceof Error ? `${err.name}: ${err.message.slice(0, 200)}` : "error");
+    return new Response("Something went wrong. Please try again later.", { status: 500, headers: TEXT });
+  }
+}

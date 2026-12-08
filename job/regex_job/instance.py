@@ -26,6 +26,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import shlex
 import shutil
 import sqlite3
@@ -399,10 +400,21 @@ def site_config(inst):
     admins = s.get("access_admins") or []
     if admins:
         lines.append('ACCESS_ADMINS = %s' % json.dumps(",".join(admins) if isinstance(admins, list) else admins))
+    visits = s.get("visits_kv")
+    if visits is not None:
+        if not re.fullmatch(r"[0-9a-f]{32}", str(visits)):
+            raise InstanceError("[site] visits_kv should be a KV namespace id: 32 lower-case hex characters")
+        site = str(s.get("visits_site", "regex"))
+        if not re.fullmatch(r"[a-z0-9-]{1,30}", site):
+            raise InstanceError("[site] visits_site should be a short name of lower-case letters, digits and dashes")
+        lines.append('VISITS_SITE = %s' % json.dumps(site))
     lines += ["", "[[d1_databases]]", 'binding = "DB"',
               'database_name = %s' % json.dumps(s.get("d1_database_name", "regex")),
               'database_id = %s' % json.dumps(s["d1_database_id"]),
               'migrations_dir = %s' % json.dumps(str(SCHEMA))]
+    if visits is not None:
+        lines += ["", "[[kv_namespaces]]", 'binding = "VISITS"      # the page-view counter (app/src/visits.ts)',
+                  'id = %s' % json.dumps(str(visits))]
     return "\n".join(lines) + "\n"
 
 

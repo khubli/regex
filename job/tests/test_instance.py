@@ -147,6 +147,21 @@ class SiteTest(unittest.TestCase):
         cfg = instance.site_config(self.inst(more))
         self.assertIn('REQUESTS_REPO = "me/my-regex"', cfg)
         self.assertIn('ACCESS_ADMINS = "a@example.com,b@example.com"', cfg)
+        self.assertNotIn("VISITS", cfg)
+
+    def test_visits_counter(self):
+        kv = "0123456789abcdef0123456789abcdef"
+        cfg = instance.site_config(self.inst(CONFIG + 'visits_kv = "%s"\n' % kv))
+        self.assertIn('VISITS_SITE = "regex"', cfg)
+        self.assertIn('[[kv_namespaces]]\nbinding = "VISITS"', cfg)
+        self.assertIn('id = "%s"' % kv, cfg)
+        self.assertLess(cfg.index("VISITS_SITE"), cfg.index("[[d1_databases]]"), "a var, inside [vars]")
+        cfg = instance.site_config(self.inst(CONFIG + 'visits_kv = "%s"\nvisits_site = "rules"\n' % kv))
+        self.assertIn('VISITS_SITE = "rules"', cfg)
+        with self.assertRaisesRegex(instance.InstanceError, "visits_kv"):
+            instance.site_config(self.inst(CONFIG + 'visits_kv = "my-namespace"\n'))
+        with self.assertRaisesRegex(instance.InstanceError, "visits_site"):
+            instance.site_config(self.inst(CONFIG + 'visits_kv = "%s"\nvisits_site = "a:b"\n' % kv))
 
     def test_incomplete(self):
         with self.assertRaisesRegex(instance.InstanceError, "access_aud, d1_database_id"):

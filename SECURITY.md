@@ -13,6 +13,7 @@ Please don't open a public issue for a security problem. Use GitHub's **Report a
 - **Secrets are never printed.** Tokens reach the action as inputs from your repository's secrets; GitHub masks them in logs. An Anthropic API key is passed only to the `anthropic` provider, so the claude command line never bills it in place of your subscription.
 - **Logs carry ids and counts**, never document text.
 - **What leaves your accounts:** each new relevant circular's text or PDF, the baseline's paragraph ids and your example entries go to the model provider you chose. Requests to the regulators' sites carry only the user agent in `regex.toml`.
+- **Page views, only if you switch them on.** With `[site] visits_kv` set, the Worker counts page views in your KV namespace: the kind of page, the referring site's host name, the country, the day and the network's name. No cookie, IP address, email or other identifier is stored, and an admin's email is only compared, never written.
 - **On your devices:** the installed site keeps pages you have read for offline use. Remove the app or clear site data to delete them.
 
 ## Supported versions
