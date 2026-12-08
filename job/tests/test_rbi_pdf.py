@@ -12,11 +12,19 @@ directly under a section, among them (i) as a letter, and a roman list nested in
 roman items with lettered items under them, giving 3(ii)(a); double letters (aa) inside their
 item; "paragraph 3 (i)" in a wrapped line; dotted roman items (i.) as text; an annexure heading
 with a form code before it (Form LFT-1A ... Annexure I) and one with a suffix (II-A).
+
+Cases, scheme layout (Wick ombudsman scheme): no running header and no version table; chapter
+headings "CHAPTER II" with a title in capitals that wraps; a clause title that wraps; a clause with
+no sub-clauses; sub-clauses (1) with lettered items, roman items inside them; "*****"; a bare
+"Annex" whose numbered lines stay inside it.
 """
+import pathlib
+import sqlite3
+import tempfile
 import unittest
 
 from regex_job import checks, load, rbi_pdf
-from tests.util import rbi_pdf_samples
+from tests.util import SCHEMA, rbi_pdf_samples
 
 
 class ChaptersTest(unittest.TestCase):
@@ -95,6 +103,50 @@ class SectionsTest(unittest.TestCase):
 
     def test_load_reads_an_rbi_pdf_by_its_name(self):
         self.assertEqual(load.parse_file("rbi", str(rbi_pdf_samples()[1])).number, self.doc.number)
+
+
+class SchemeTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = rbi_pdf.parse(rbi_pdf_samples()[2])
+
+    def test_ids_in_order(self):
+        self.assertEqual([u.id for u in self.doc.units],
+                         ["1", "1(1)", "1(2)", "1(3)", "1(3)(a)", "1(3)(b)",
+                          "2", "2(1)", "2(1)(a)", "2(1)(b)", "2(1)(c)", "2(2)",
+                          "3", "3(1)", "3(2)", "4", "5", "5(1)", "5(2)", "Annex"])
+
+    def test_checks_pass_and_nothing_is_dropped(self):
+        checks.run(self.doc)
+        self.assertEqual(self.doc.stats["layout"], "scheme")
+        self.assertEqual(self.doc.stats["source_key_chars"], self.doc.stats["captured_key_chars"])
+
+    def test_metadata_from_the_cover_with_no_date(self):
+        d = self.doc
+        self.assertEqual((d.number, d.title, d.version_label, d.issued),
+                         ("CENTRAL BANK – WICK OMBUDSMAN SCHEME, 2032", "CENTRAL BANK – WICK OMBUDSMAN SCHEME, 2032",
+                          None, None))
+
+    def test_chapter_headings_and_wrapped_titles(self):
+        heads = [h for h in self.doc.headings if h.startswith("CHAPTER")]
+        self.assertEqual(heads, ["CHAPTER I: PRELIMINARY", "CHAPTER II: OFFICES UNDER THE CENTRAL BANK – WICK OMBUDSMAN SCHEME, 2032"])
+        self.assertNotIn("SCHEME, 2032", self.doc.unit("2(2)").text)
+        self.assertEqual(self.doc.unit("3").text, "Offices of the Ombudsman and the Complaint Receipt and Processing Desk")
+        self.assertEqual(self.doc.unit("4").text.split("\n")[0], "Grounds of Complaint")
+        self.assertNotIn("*", "".join(u.text for u in self.doc.units))
+
+    def test_sub_clauses_letters_and_what_stays_inside(self):
+        self.assertEqual((self.doc.unit("1(3)(b)").parent, self.doc.unit("1(3)(b)").level), ("1(3)", 3))
+        self.assertIn("(ii) has more than a thousand jar holders.", self.doc.unit("1(3)(b)").text)
+        self.assertIn("2. Name of the lantern bank", self.doc.unit("Annex").text)
+
+    def test_loads_from_the_date_it_is_in_force(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = pathlib.Path(tmp) / "t.db"
+            load.write(str(db), self.doc, schema_sql=SCHEMA.read_text(), valid_from="2032-03-01")
+            con = sqlite3.connect(db)
+            self.assertEqual(con.execute("SELECT DISTINCT valid_from FROM paragraph_version").fetchall(), [("2032-03-01",)])
+            con.close()
 
 
 if __name__ == "__main__":

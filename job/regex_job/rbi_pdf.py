@@ -9,6 +9,12 @@ layouts.
 - sections: "6. Membership", then items (i), lettered items (a) under them (or under the section
   when it has no roman items), giving ids like 6(ii)(a), the form RBI's Directions use. Double
   letters (aa) and anything else below stay inside their item.
+- scheme: a scheme RBI administers (the Integrated Ombudsman Scheme): "CHAPTER II" and its title
+  on the next line, clauses "4. Appointment and Tenure" (a title that wraps goes on), sub-clauses
+  (1), lettered items (a) under them, giving ids like 3(1)(a), the form the scheme cites itself
+  in ("clause 14(8)"). Roman items stay inside their lettered item. No running header and no
+  version table: the title is the cover's first line, and the date the scheme is in force from
+  comes from the instance's settings (valid_from).
 
 Annexures ("Annex 4", "Annexure VIII-A") follow the body, each one unit with everything in it.
 
@@ -32,6 +38,10 @@ from .normalise import key, squash
 from .npci_pdf import _date, _read_pages, _split_footnotes, _strip_furniture
 
 RE_CHAPTER = re.compile(r"^Chapter\s*[–\-]?\s*(\d{1,2})$", re.I)
+RE_PART = re.compile(r"^CHAPTER\s+([IVXL]+)$")                  # scheme: "CHAPTER II", its title on the next line
+RE_NUMBERED = re.compile(r"^\((\d{1,2})\)\s+(\S.*)$")
+RE_ANNEX_BARE = re.compile(r"^Annex(?:ure)?$")
+TITLE_GLUE = {"and", "of", "the", "for", "to", "or", "in", "on", "under", "with", "by", "a", "an"}     # a title that wraps after these goes on
 RE_SECTION = re.compile(r"^(\d{1,2})\.\s+([A-Z][^.;:]{1,90})$")
 RE_CLAUSE = re.compile(r"^(\d{1,2})\.(\d{1,2})\.?\s+(\S.*)$")
 RE_SUB = re.compile(r"^(\d{1,2})\.(\d{1,2})\.(\d{1,2})\.?\s+(\S.*)$")
@@ -52,6 +62,8 @@ def _layout(pages):
         return "chapters"
     nums = [int(RE_SECTION.match(t).group(1)) for t in lines if RE_SECTION.match(t)]
     if 1 in nums and 2 in nums[nums.index(1):]:
+        if any(RE_PART.match(t) for t in lines) and any(RE_NUMBERED.match(t) for t in lines):
+            return "scheme"
         return "sections"
     raise ValueError("no chapter heading and no numbered sections found: not a layout this parser reads")
 
@@ -87,6 +99,8 @@ def parse(path) -> ParsedDocument:
     want_title = False                          # chapters: the line after "Chapter - 4" is its title
     last_clause, last_sub = {}, {}
     roman = letter = None                       # sections: the open (i) and (a) units, as (unit, ordinal)
+    numbered = None                             # scheme: the open (1) unit, as (unit, ordinal)
+    part = None                                 # scheme: the open "CHAPTER II", until its title line
     open_table = None
     tables_joined = 0
     marks_by_unit = collections.defaultdict(list)
@@ -113,7 +127,12 @@ def parse(path) -> ParsedDocument:
 
     def body_line(text, item, page_no, gap):
         """One line of the body: a new unit, or text of the current one."""
-        nonlocal section_n, heading, annex, want_title, roman, letter
+        nonlocal section_n, heading, annex, want_title, roman, letter, numbered
+        if layout == "scheme" and annex is None and RE_ANNEX_BARE.match(text) and doc.unit("Annex") is None:
+            heading = "Annex"
+            annex = add("Annex", None, 1, "", text, page_no)
+            doc.headings.append(text)
+            return
         m = RE_ANNEX.match(text)
         if m and len(text) < 40:
             label = "%s %s" % (m.group(1), re.sub(r"\s+", "", m.group(2)))
@@ -161,9 +180,32 @@ def parse(path) -> ParsedDocument:
                 heading = text
                 add(str(section_n), None, 1, m.group(2), m.group(1) + ".", page_no)
                 doc.headings.append(text)
-                roman = letter = None
+                roman = letter = numbered = None
                 return
-            if section_n:
+            if layout == "scheme" and section_n:
+                last_word = (cur.text.split() or [""])[-1]
+                if (cur.id == str(section_n) and "\n" not in cur.text and not RE_NUMBERED.match(text)
+                        and (text[:1].islower() or last_word in TITLE_GLUE)):
+                    cur.text += " " + text                  # the clause title wraps onto a second line
+                    cur.heading = heading = heading + " " + text
+                    doc.headings[-1] = heading
+                    return
+                mn = RE_NUMBERED.match(text)
+                if mn and int(mn.group(1)) == (numbered[1] + 1 if numbered else 1):
+                    n = int(mn.group(1))
+                    numbered = (add("%d(%d)" % (section_n, n), str(section_n), 2, mn.group(2), "(%d)" % n, page_no), n)
+                    letter = None
+                    marks_by_unit[cur.id] += item["marks"]
+                    return
+                ml = RE_LETTER.match(text)
+                if ml and ord(ml.group(1)) - 96 == (letter[1] + 1 if letter else 1):
+                    parent = numbered[0] if numbered else doc.unit(str(section_n))
+                    n = ord(ml.group(1)) - 96
+                    letter = (add("%s(%s)" % (parent.id, ml.group(1)), parent.id, parent.level + 1, ml.group(2),
+                                  "(%s)" % ml.group(1), page_no), n)
+                    marks_by_unit[cur.id] += item["marks"]
+                    return
+            elif section_n:
                 ml, mr = RE_LETTER.match(text), RE_ROMAN.match(text)
                 # (i), (v) and (x) are letters too: a letter list that expects one keeps it
                 if ml and ord(ml.group(1)) - 96 == (letter[1] + 1 if letter else 1) and (letter or not mr or roman is None):
@@ -206,7 +248,7 @@ def parse(path) -> ParsedDocument:
                 if not started or cur is None:
                     versions.update(_versions(rows))
                     toc_chapters |= {int(m.group(1)) for r in rows for c in r[:1] if (m := RE_CHAPTER.match(c or ""))}
-                    if any((c or "").strip().lower() in ("subject", "chapter") for c in rows[0]) and layout == "sections":
+                    if any((c or "").strip().lower() in ("subject", "chapter") for c in rows[0]) and layout in ("sections", "scheme"):
                         toc_chapters |= {int(r[0]) for r in rows if (r[0] or "").isdigit()}
                     doc.excluded.append(["table before the body", "page %d, %d rows" % (p["number"], len(rows))])
                     first_item = False
@@ -238,12 +280,29 @@ def parse(path) -> ParsedDocument:
             last_was_table = None
             first_item = False
 
+            if layout == "scheme" and annex is None:
+                if RE_PART.match(text):
+                    part = text                     # a chapter heading: kept as a heading, not a unit's text
+                    doc.excluded.append(["chapter heading", text])
+                    continue
+                if part and part is not True:
+                    doc.headings.append("%s: %s" % (part, text))
+                    doc.excluded.append(["chapter heading", text])
+                    part = True                     # its title may wrap onto more lines in capitals
+                    continue
+                if part is True and text.isupper() and not RE_SECTION.match(text):
+                    doc.headings[-1] += " " + text
+                    doc.excluded.append(["chapter heading", text])
+                    continue
+                part = None
+                if started and set(text.strip()) <= set("* "):
+                    continue                        # "*****" closing a chapter
             if not started:
                 m = RE_VERSION.match(text)
                 if m:
                     doc.version_label = m.group(1)
                 if (layout == "chapters" and RE_CHAPTER.match(text) and text.strip()[-1:] == "1"
-                        or layout == "sections" and RE_SECTION.match(text) and RE_SECTION.match(text).group(1) == "1"):
+                        or layout in ("sections", "scheme") and RE_SECTION.match(text) and RE_SECTION.match(text).group(1) == "1"):
                     started = True
                 else:
                     (doc.preamble if p["number"] == 1 else doc.excluded).append(
@@ -273,6 +332,8 @@ def parse(path) -> ParsedDocument:
     if not started:
         raise ValueError("no start of the body found: no chapter 1 or section 1")
     cut = next((i for i, t in enumerate(doc.preamble) if RE_VERSION.match(t)), len(doc.preamble))
+    if layout == "scheme":
+        cut = 1                                                         # the cover's first line; a line on its purpose follows
     doc.title = squash(" ".join(doc.preamble[:cut])) or None          # the cover's lines above "Version 1.2"
     if doc.version_label and doc.version_label in versions:
         doc.issued = versions[doc.version_label]

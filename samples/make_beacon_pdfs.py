@@ -1,4 +1,4 @@
-"""Generate two invented rulebooks a central bank publishes only as PDFs, for the RBI PDF parser.
+"""Generate three invented documents a central bank publishes only as PDFs, for the RBI PDF parser.
 
 Everything in them is made up ("Central Bank of Meridia", "Beacon", "Lamp"). They copy the shape
 of a central bank's rulebooks for the payment systems it runs itself, which carry a version table
@@ -8,11 +8,15 @@ instead of a circular number:
   clauses 3.1 and sub-clauses 3.2.1, then annexes ("Annex - 1").
 - lamp-transfer-guidelines.pdf: sections "3. Membership" with items (i) and lettered items (a)
   under them, then annexures ("Annexure I").
+- wick-ombudsman-scheme.pdf: a scheme the bank administers, with no running header and no version
+  table: "CHAPTER II" and a title in capitals that wraps, clauses "3. Offices ..." whose title
+  wraps, sub-clauses (1) with lettered items (a) and roman items under those, "*****" closing a
+  chapter, then a bare "Annex" with numbered lines of its own.
 
 Lines are placed by hand, not wrapped, so the output is the same every run. The PDFs are not
 committed (this repo ignores every *.pdf); the tests build them in a temporary folder. To look:
 
-    python make_beacon_pdfs.py            # writes both next to this script
+    python make_beacon_pdfs.py            # writes all three next to this script
 """
 import pathlib
 
@@ -24,6 +28,7 @@ BODY, SMALL, TINY = 12, 9, 7
 LEAD = 15
 SETTLEMENT = "beacon-settlement-regulations.pdf"
 TRANSFER = "lamp-transfer-guidelines.pdf"
+SCHEME = "wick-ombudsman-scheme.pdf"
 
 
 class Maker:
@@ -255,11 +260,59 @@ def transfer(out):
     m.c.save()
 
 
+def scheme(out):
+    m = Maker(out, "", "%(page)d")
+    m.text("CENTRAL BANK – WICK OMBUDSMAN SCHEME, 2032", bold=True)
+    m.text("A Scheme for settling jar holders' complaints against lantern banks quickly and at")
+    m.text("no cost to them, under the Lantern Banking Act.")
+    m.text("CHAPTER I", bold=True)
+    m.text("PRELIMINARY", bold=True)
+    m.text("1. Short Title, Commencement and Application", bold=True)
+    m.text("(1) The Scheme shall be called the Central Bank – Wick Ombudsman Scheme, 2032.")
+    m.text("(2) It shall come into force on March 1, 2032.")
+    m.text("(3) The Scheme shall apply to:")
+    m.text("(a) every lantern bank; and", x=LEFT + 20)
+    m.text("(b) every wick issuer which", x=LEFT + 20)
+    m.text("(i) holds jars for the public; or", x=LEFT + 40)
+    m.text("(ii) has more than a thousand jar holders.", x=LEFT + 40)
+    m.text("2. Definitions", bold=True)
+    m.text("(1) In the Scheme, unless the context otherwise requires:")
+    m.text("(a) 'Complaint' means a grievance in writing about a lantern bank's service;", x=LEFT + 20)
+    m.text("(b) 'Ombudsman' means a person the Central Bank appoints under clause 3;", x=LEFT + 20)
+    m.text("(c) 'Regulated Entity' means a lantern bank or a wick issuer.", x=LEFT + 20)
+    m.text("(2) Other words have the meanings the Lantern Banking Act gives them.")
+    m.text("*****")
+
+    m.new_page()
+    m.text("CHAPTER II", bold=True)
+    m.text("OFFICES UNDER THE CENTRAL BANK – WICK OMBUDSMAN", bold=True)
+    m.text("SCHEME, 2032", bold=True)
+    m.text("3. Offices of the Ombudsman and the Complaint Receipt and", bold=True)
+    m.text("Processing Desk", bold=True)
+    m.text("(1) The Central Bank shall appoint one or more of its officers as Ombudsman.")
+    m.text("(2) The Processing Desk shall receive every complaint first.")
+    m.text("4. Grounds of Complaint", bold=True)
+    m.text("Any jar holder aggrieved by a lantern bank's act or omission may complain under")
+    m.text("the Scheme, in person or through a representative.")
+    m.text("5. Duties of the Regulated Entity", bold=True)
+    m.text("(1) The Regulated Entity shall answer a complaint within 15 days.")
+    m.text("(2) The Regulated Entity shall appoint a Principal Nodal Officer.")
+    m.text("*****")
+
+    m.new_page()
+    m.text("Annex", bold=True)
+    m.text("Complaint Form")
+    m.text("1. Name of the jar holder: ....................")
+    m.text("2. Name of the lantern bank: ....................")
+    m.c.save()
+
+
 def make(folder) -> tuple:
     folder = pathlib.Path(folder)
     settlement(folder / SETTLEMENT)
     transfer(folder / TRANSFER)
-    return folder / SETTLEMENT, folder / TRANSFER
+    scheme(folder / SCHEME)
+    return folder / SETTLEMENT, folder / TRANSFER, folder / SCHEME
 
 
 if __name__ == "__main__":
