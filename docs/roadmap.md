@@ -1,6 +1,6 @@
 # Regex - roadmap
 
-Last updated 5 Dec 2026.
+Last updated 8 Dec 2026.
 
 What is built, where things stand, and what comes next. The decisions behind each item are in the [PRD](prd.md) and the [technical design](technical-design.md); this page is the order. Dates are when the work was merged.
 
@@ -19,10 +19,11 @@ What is built, where things stand, and what comes next. The decisions behind eac
 | Readability rework (build step 6) | Sector, suite and product taxonomy; Circulars and Products as the only two sections; topic pages with the regulator's text; product pages that open with a rule summary in Regex's words, each line citing its paragraphs and marked out of date when one changes; a suite with one product shows as one card | 29 Nov |
 | Product rollout | A regulator can have several baselines. Ten baselines added to the four original products' three | 29 Nov to 2 Dec |
 | Cyber and IT, Outsourcing | Three RBI Directions as baselines under Across all sectors: Cybersecurity and Technology Risk, Digital Payment Security Controls (also on Cards) and Managing Risks in Outsourcing (its IT chapter also on Cyber and IT) | 5 Dec |
+| Customer service and grievances | Three RBI documents under Across all sectors: the Responsible Business Conduct Directions (their deposit, card liability, lending and export credit parts also on CASA, term deposits, cards, loans and trade finance), the Internal Ombudsman Directions and the Integrated Ombudsman Scheme, 2026 (a third RBI PDF layout) | 8 Dec |
 
 ### Products covered
 
-Fifteen products from sixteen baselines (twelve RBI, one NPCI, three SEBI):
+Eighteen products from twenty-one baselines (seventeen RBI, one NPCI, three SEBI):
 
 | Sector | Product | Baselines |
 | --- | --- | --- |
@@ -32,12 +33,14 @@ Fifteen products from sixteen baselines (twelve RBI, one NPCI, three SEBI):
 | Banking | Cards | RBI Credit Cards and Debit Cards Directions, 2025; RBI Authentication mechanisms Directions, 2025 (29 Nov); RBI Digital Payment Security Controls Directions, 2026: card payment controls (5 Dec) |
 | Banking | UPI | NPCI UPI Consolidated Circular v1.0; RBI Authentication mechanisms Directions, 2025 |
 | Banking | Money transfer, BBPS, E-mandates | RBI Domestic Money Transfer Directions, 2026; BBPS Directions, 2024; E-mandate Framework, 2026 (29 Nov) |
+| Banking | NEFT, RTGS | RBI NEFT Procedural Guidelines, version 1.2; RBI RTGS System Regulations, version 1.1 (6 Dec) |
 | Broking | Stock broking | SEBI Master Circular for Stock Brokers, 2025 |
 | Broking | Depository participants | SEBI Master Circular for Depositories, 2024 (2 Dec) |
 | Wealth and asset management | Mutual funds | SEBI Master Circular for Mutual Funds, 2026 (2 Dec) |
 | Across all sectors | KYC and AML | RBI Know Your Customer Directions, 2025 (2 Dec) |
 | Across all sectors | Cyber and IT | RBI Cybersecurity, Technology: Risk, Resilience and Assurance Framework Directions, 2026; RBI Digital Payment Security Controls Directions, 2026; RBI Managing Risks in Outsourcing Directions, 2025: outsourcing of IT services (5 Dec) |
 | Across all sectors | Outsourcing | RBI Managing Risks in Outsourcing Directions, 2025 (5 Dec) |
+| Across all sectors | Customer service and grievances | RBI Responsible Business Conduct Directions, 2025; RBI Internal Ombudsman Directions, 2026; Reserve Bank - Integrated Ombudsman Scheme, 2026 (8 Dec) |
 
 The rest of the map shows greyed out on the Products screen.
 
@@ -60,7 +63,7 @@ In order. The first two are the owner's own steps on their instance.
 2. **Set the request-alert token**, so each access request opens an issue and GitHub emails the owner ([setup](setup.md), step 11).
 3. **Read NPCI again.** Decided 5 Dec 2026: NPCI refuses GitHub's runners outright (403 even for `robots.txt`) and tells automated clients not to crawl it, so the owner downloads each new NPCI circular and drops it into an R2 inbox the reader drafts from (technical design, "NPCI from an inbox"). Built with item 6; the owner's step is uploading the circulars issued since 11 Nov.
 4. **Extract provisional text at issue** (technical design, "Diff and drafting", steps 1 and 2): the model reads an RBI amendment into operations, code applies and verifies them, and the regulator's updated version replaces the text when it comes. This is the last unbuilt part of the pipeline, and it lets an RBI change show its old and new text on the day it is issued.
-5. ~~**Cover RBI's Cyber and IT and Outsourcing rules**~~ Done 5 Dec 2026: RBI's Department of Supervision issued its own Directions for commercial banks on 31 Jul 2026, among them Cybersecurity, Technology: Risk, Resilience and Assurance Framework and Digital Payment Security Controls; the Department of Regulation's Managing Risks in Outsourcing Directions (28 Nov 2025) cover both financial and IT services. Next within option A: Customer service and grievances, then Regulatory reporting.
+5. ~~**Cover RBI's Cyber and IT and Outsourcing rules**~~ Done 5 Dec 2026: RBI's Department of Supervision issued its own Directions for commercial banks on 31 Jul 2026, among them Cybersecurity, Technology: Risk, Resilience and Assurance Framework and Digital Payment Security Controls; the Department of Regulation's Managing Risks in Outsourcing Directions (28 Nov 2025) cover both financial and IT services. Next within option A: Customer service and grievances, then Regulatory reporting. Customer service and grievances done 8 Dec 2026 (Products covered, above); RBI refused GitHub's runners that day (418), so its two Directions pages were saved by hand like the PDFs.
 
 6. **Cover the payment rails: NEFT and RTGS, then IMPS and UPI** (decided 5 Dec 2026, option C). RBI has no Master Direction for either: the consolidated rules are the NEFT Procedural Guidelines (updated 27 Oct 2026) and the RTGS System Regulations (v1.1, May 2026), published as PDFs only, on a host that answers automated requests with a captcha page. So the engine reads RBI PDF rulebooks (`regex_job.rbi_pdf`), and the owner downloads each original once by hand (`by_hand`). Changes to them arrive as RBI circulars, which the reader already lists. IMPS and UPI follow, from NPCI circulars the owner adds by hand (item 3); NPCI publishes no consolidated IMPS circular, so IMPS circulars are entered as standalone changes (`products_without_rules`).
 
