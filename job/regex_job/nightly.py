@@ -26,6 +26,9 @@ Each night:
    AI-drafted entries awaiting it; if they agree, add it to versions.toml and originals.sha256 and
    turn those entries' awaiting paragraphs into applied ones. If not, raise an alert and change
    nothing for that version.
+   With [reader.rbi] amendments = true, also read RBI's list of amendment Directions and alert, once
+   each, on an amendment to a loaded baseline that no entry describes: one issued before the baseline
+   was loaded that the notifications index no longer shows.
 5. Draft the rule summary (regex_job.summary) of each covered product's topics that has none, and
    redraft an AI-drafted one that is out of date because a paragraph it cites has changed, a few a
    night, into summaries/<product>.toml. A hand-written or corrected topic that is out of date is
@@ -287,6 +290,7 @@ class Run:
             self.report["waiting"].append(it.key)
         if not self.args.seed:
             self.watch_rbi_version()
+            self.watch_rbi_amendments()
             self.answered()
             self.summaries(self.limits["summaries_per_night"])
         else:
@@ -498,6 +502,80 @@ class Run:
         report.update(label=doc.version_label, result="applied", entries=names,
                       paragraphs=out.get("paragraphs"), warnings=out.get("warnings"))
 
+    # ---- 4b. RBI's list of amendment Directions
+
+    def watch_rbi_amendments(self):
+        """Amendments RBI lists to a loaded baseline that no entry describes: one alert for each, once.
+
+        The notifications index shows only RBI's newest notifications, so an amendment issued before its
+        baseline was loaded, taking effect after the version loaded, was never listed to the reader
+        (regex-data#39: three Responsible Business Conduct amendments, in effect 1 Jan 2027). RBI's list
+        of amendment Directions reaches back further. An amendment matches a baseline when the words in
+        brackets in its title are the baseline's ("Commercial Banks - Responsible Business Conduct"). It
+        is accounted for by an entry whose circular is that notification (its url's Id, or the same
+        title), or by seen.json's "amendments" record: "entered", "alerted", or "in baseline", which a
+        person sets when the loaded version already carries it."""
+        if not (self.cfg.get("rbi") or {}).get("amendments") or "rbi" in self.down:
+            return
+        bases = {}
+        for b in draft.baselines_of(self.ctx, "rbi"):
+            if subject(b["title"]):
+                bases[subject(b["title"])] = b
+        if not bases:
+            return
+        self.asked.add("rbi")
+        try:
+            listed = sources.list_rbi_amendments(self.fetch)
+        except sources.FetchError as e:
+            self.unreachable("rbi", "RBI amendment list: %s" % e)
+            return
+        except sources.SourceError as e:
+            self.alert("RBI amendment list: %s" % e)
+            return
+        state = self.state.setdefault("amendments", {})
+        by_id, by_title = self.entries_by_notification()
+        rep = self.report["amendments"] = {"listed": len(listed), "of_baselines": 0, "missed": []}
+        missed = []
+        for it in listed:
+            base = bases.get(subject(it.title))
+            if base is None or "amendment" not in it.title.lower():
+                continue
+            rep["of_baselines"] += 1
+            seen_entry = (self.items.get(it.key) or {}).get("entry")
+            path = by_id.get(it.key) or by_title.get(squash(unrevised(it.title))) or seen_entry
+            rec = state.get(it.key)
+            if path:
+                if not rec or rec.get("status") != "entered" or rec.get("entry") != path:
+                    state[it.key] = {"title": it.title, "listed": it.listed, "baseline": base["number"],
+                                     "status": "entered", "entry": path}
+            elif rec and rec.get("status") in ("alerted", "in baseline"):
+                continue
+            else:
+                state[it.key] = {"title": it.title, "listed": it.listed, "baseline": base["number"],
+                                 "status": "alerted", "alerted": reader.today_in_india()}
+                missed.append(it)
+        if missed:
+            rep["missed"] = [it.key for it in missed]
+            shown = "; ".join("%s (%s, %s) amends %s" % (it.title, it.listed, it.url, state[it.key]["baseline"])
+                              for it in missed[:15])
+            more = " and %d more" % (len(missed) - 15) if len(missed) > 15 else ""
+            self.alert("RBI's list of amendment Directions has %d amendment(s) to a loaded baseline that no entry "
+                       "describes: %s%s. Enter each by hand, its paragraphs awaiting RBI's updated version; or, where "
+                       "the loaded version already carries it, set its status in seen.json's \"amendments\" to "
+                       "\"in baseline\". Each is alerted once." % (len(missed), shown, more))
+
+    def entries_by_notification(self):
+        """Entry paths by the RBI notification their circular's url names ("rbi:N"), and by squashed circular title."""
+        by_id, by_title = {}, {}
+        for p in sorted((self.inst.entries / "rbi").glob("*.toml")):
+            c = tomllib.loads(p.read_text(encoding="utf-8")).get("circular", {})
+            m = RE_NOTIFICATION_ID.search(c.get("url") or "")
+            if m:
+                by_id["rbi:" + m.group(1)] = self.inst.rel(p)
+            if c.get("title"):
+                by_title[squash(unrevised(c["title"]))] = self.inst.rel(p)
+        return by_id, by_title
+
     # ---- 5. rule summaries
 
     def summaries(self, limit):
@@ -583,6 +661,22 @@ def squash(s):
     return re.sub(r"[^a-z0-9]", "", (s or "").lower())
 
 
+RE_NOTIFICATION_ID = re.compile(r"NotificationUser\.aspx\?(?:[^#]*&)?Id=(\d+)", re.I)
+
+
+def subject(title):
+    """The words in brackets of an RBI Directions title, squashed: an amendment carries its baseline's.
+    'Reserve Bank of India (Commercial Banks - Responsible Business Conduct) Third Amendment Directions, 2026'
+    gives 'commercialbanksresponsiblebusinessconduct'. None for a title with no brackets."""
+    m = re.search(r"\(([^()]+)\)", title or "")
+    return squash(m.group(1)) or None if m else None
+
+
+def unrevised(title):
+    """A listed title without RBI's trailing '(Revised)'."""
+    return re.sub(r"\s*\(revised\)\s*$", "", title or "", flags=re.I)
+
+
 def reissue_of(it, reissues):
     """(title, listed, number) of the SEBI baseline this listed master circular reissues, or None."""
     if it.source != "sebi" or it.extra.get("kind") != "master-circulars":
@@ -610,6 +704,10 @@ def markdown(r):
     for k in ("entered_already", "not_relevant", "waiting"):
         if r[k]:
             out.append("- %s: %s" % (k.replace("_", " ").capitalize(), ", ".join(r[k])))
+    am = r.get("amendments")
+    if am:
+        out.append("- RBI amendment list: %d listed, %d to loaded baselines, %d with no entry" % (
+            am["listed"], am["of_baselines"], len(am["missed"])))
     for v in r.get("versions") or []:
         if v.get("result"):
             out.append("- RBI baseline page, %s: %s (%s)" % (v["baseline"], v["result"], v.get("label")))
