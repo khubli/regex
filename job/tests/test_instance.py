@@ -374,6 +374,84 @@ class UnreachableTest(unittest.TestCase):
         self.assertEqual(list(down), ["rbi"])
 
 
+class AmendmentListTest(unittest.TestCase):
+    """RBI's list of amendment Directions (regex-data#39): an amendment to a loaded baseline that no entry
+    describes is alerted once; one the reader entered, one recorded as in the baseline, and amendments to
+    other Directions are quiet; an entry naming the notification in its url accounts for it."""
+    run_reader = NightlyTest.run_reader
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.inst = make_instance(self.tmp.name)
+        cfg = self.inst.config_path.read_text().replace('title_words = ["amendment"]\n',
+                                                        'title_words = ["amendment"]\namendments = true\n')
+        self.inst.config_path.write_text(cfg)
+        self.inst = instance.Instance(self.inst.root)
+        instance.build(self.inst)
+        self.inst.seen.write_text(json.dumps({"items": {}, "amendments": {"rbi:9031": {"status": "in baseline"}}}))
+        self.requests = []
+
+        def sites(req, timeout):
+            self.requests.append(req.full_url)
+            if req.full_url == sources.RBI_AMENDMENTS:
+                return FakeResponse((LISTINGS / "meridia-amendments.html").read_bytes())
+            return fake_sites(req, timeout)
+        real = sources.Fetcher
+        patch = mock.patch.object(sources, "Fetcher", lambda **kw: real(**dict(kw, opener=sites, sleep=lambda s: None)))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def amendments(self):
+        return json.loads(self.inst.seen.read_text())["amendments"]
+
+    def test_alerts_once_on_an_amendment_with_no_entry(self):
+        code, _, report = self.run_reader()
+        self.assertEqual(code, 1)
+        self.assertEqual(len(report["alerts"]), 1)
+        self.assertIn("1 amendment(s) to a loaded baseline", report["alerts"][0])
+        self.assertIn("Fifth Amendment Directions, 2031 (2031-06-03", report["alerts"][0])
+        self.assertEqual(report["amendments"], {"listed": 5, "of_baselines": 3, "missed": ["rbi:9041"]})
+        got = self.amendments()
+        self.assertEqual(got["rbi:9041"]["status"], "alerted")
+        self.assertEqual(got["rbi:9041"]["baseline"], "CBM/DOR/2031-32/41")
+        self.assertEqual((got["rbi:9102"]["status"], got["rbi:9102"]["entry"]),
+                         ("entered", "entries/rbi/meridia-jars-fourth-amendment-2031.toml"))
+        self.assertEqual(got["rbi:9031"], {"status": "in baseline"})      # set by a person: left alone
+        self.assertNotIn("rbi:9040", got)                                 # Small Lantern Banks: another Directions
+        self.assertNotIn("rbi:9030", got)                                 # Liquidity: no baseline loaded
+        self.assertEqual(self.requests.count(sources.RBI_AMENDMENTS), 1)
+        code, _, report = self.run_reader()                               # the next night: quiet
+        self.assertEqual((code, report["alerts"]), (0, []))
+
+    def test_an_entry_naming_the_notification_accounts_for_it(self):
+        src = self.inst.entries / "rbi" / "meridia-jars-fourth-amendment-2031.toml"
+        text = src.read_text().replace("meridia-jars-fourth-amendment-2031", "meridia-jars-fifth-amendment-2031")
+        text = text.replace('url = "https://example.invalid/cbm/91"',
+                            'url = "https://example.invalid/Scripts/NotificationUser.aspx?Id=9041&Mode=0"')
+        (self.inst.entries / "rbi" / "meridia-jars-fifth-amendment-2031.toml").write_text(text)
+        code, _, report = self.run_reader()
+        self.assertEqual((code, report["alerts"]), (0, []))
+        self.assertEqual(self.amendments()["rbi:9041"]["entry"], "entries/rbi/meridia-jars-fifth-amendment-2031.toml")
+
+    def test_off_unless_asked_for(self):
+        cfg = self.inst.config_path.read_text().replace("amendments = true\n", "")
+        self.inst.config_path.write_text(cfg)
+        self.inst = instance.Instance(self.inst.root)
+        code, _, report = self.run_reader()
+        self.assertEqual(code, 0, report["alerts"])
+        self.assertNotIn(sources.RBI_AMENDMENTS, self.requests)
+        self.assertNotIn("amendments", report)
+
+    def test_subject(self):
+        self.assertEqual(nightly.subject("Reserve Bank of India (Commercial Banks – Responsible Business Conduct) "
+                                         "Third Amendment Directions, 2026"), "commercialbanksresponsiblebusinessconduct")
+        self.assertEqual(nightly.subject("Reserve Bank of India (Commercial Banks - Responsible Business Conduct) "
+                                         "Directions, 2025"), "commercialbanksresponsiblebusinessconduct")
+        self.assertIsNone(nightly.subject("Reserve Bank - Integrated Ombudsman Scheme, 2026"))
+        self.assertEqual(nightly.unrevised("X Amendment Directions, 2026 (Revised)"), "X Amendment Directions, 2026")
+
+
 class Echo(llm.Provider):
     """Answers every summary prompt with one line citing the first paragraph it was given."""
     name = "fake"

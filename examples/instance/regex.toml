@@ -43,6 +43,11 @@ examples = { rbi = [], npci = [], sebi = [] }
 # A notification whose title has none of these words is recorded as not relevant without a fetch;
 # the rest are fetched and the model decides.
 title_words = ["deposit", "savings", "current account", "interest rate", "upi", "unified payments"]
+# Also read RBI's list of amendment Directions each night (one more request) and alert, once each, on an
+# amendment to a loaded baseline that no entry describes: one issued before you loaded the baseline that
+# takes effect later. The first run lists every such amendment; set an "in baseline" one's status in
+# seen.json's "amendments" when the version you loaded already carries it.
+amendments = true
 
 [reader.npci]
 # Every UPI circular is fetched and drafted; the model drops any that are not about UPI.

@@ -7,6 +7,8 @@ the run instead of reading as "nothing new".
     RBI   the notifications index (HTML): date header rows, then one row per notification
           with a link to its page (NotificationUser.aspx?Id=N) and its PDF. Keyed on Id.
           The circular number is not on the index; it is read from the notification page.
+          RBI's list of amendment Directions (Fs_AmendmentDirections.aspx) has the same shape
+          and reaches back further: the reader checks it against the loaded baselines.
     NPCI  the JSON endpoint behind the UPI circulars page, by year. Roughly newest first,
           can repeat a circular, carries no dates. Keyed on the OC number parsed from the
           title plus the file path, never on list position or the list's ids.
@@ -33,6 +35,7 @@ import urllib.request
 
 USER_AGENT = "regex-reader/0.1 (regulator explorer; private, one low-volume read a night)"
 RBI_INDEX = "https://www.rbi.org.in/Scripts/NotificationUser.aspx"
+RBI_AMENDMENTS = "https://www.rbi.org.in/Scripts/Fs_AmendmentDirections.aspx"
 NPCI_LIST = "https://www.npci.org.in/api/circulars/upi?year={year}&sortBy=desc&size=100"
 NPCI_FILES = "https://www.npci.org.in"
 SEBI_LISTS = {"circulars": "https://www.sebi.gov.in/sebiweb/home/HomeAction.do?doListing=yes&sid=1&ssid=7&smid=0",
@@ -134,7 +137,8 @@ def _us_date(s):
         return None
 
 
-def parse_rbi_index(page: bytes | str) -> list[Item]:
+def parse_rbi_index(page: bytes | str, what: str = "RBI index") -> list[Item]:
+    """The notifications index, or RBI's list of amendment Directions, which has the same shape."""
     text = page.decode("utf-8", "replace") if isinstance(page, bytes) else page
     items, date, headers = [], None, 0
     for row in RE_ROW.findall(text):
@@ -146,15 +150,15 @@ def parse_rbi_index(page: bytes | str) -> list[Item]:
         if not m:
             continue
         if date is None:
-            raise SourceError("RBI index: a notification row came before any date row")
+            raise SourceError("%s: a notification row came before any date row" % what)
         title = _text(m.group(2))
         if not title:
-            raise SourceError("RBI index: notification %s has no title" % m.group(1))
+            raise SourceError("%s: notification %s has no title" % (what, m.group(1)))
         pdf = RE_PDF.search(row)
         items.append(Item(source="rbi", key="rbi:%s" % m.group(1), title=title, url=RBI_PAGE % m.group(1),
                           doc_url=RBI_PAGE % m.group(1), listed=date, extra={"pdf": pdf.group(1) if pdf else None}))
     if not items or not headers:
-        raise SourceError("RBI index: no dated notification rows found; the page layout may have changed")
+        raise SourceError("%s: no dated notification rows found; the page layout may have changed" % what)
     if len({i.key for i in items}) != len(items):
         seen, out = set(), []
         for i in items:                      # keep the first of any repeat
@@ -326,6 +330,11 @@ def dedupe(items: list[Item]) -> list[Item]:
 
 def list_rbi(fetch: Fetcher) -> list[Item]:
     return parse_rbi_index(fetch.get(RBI_INDEX, accept="text/html"))
+
+
+def list_rbi_amendments(fetch: Fetcher) -> list[Item]:
+    """RBI's list of every amendment Directions, newest first, in the index's shape."""
+    return parse_rbi_index(fetch.get(RBI_AMENDMENTS, accept="text/html"), "RBI amendment list")
 
 
 def list_sebi(fetch: Fetcher) -> list[Item]:
