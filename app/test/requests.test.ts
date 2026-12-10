@@ -41,6 +41,21 @@ test("request page: served without a sign-in, with its own stylesheet, while the
   assert.match(body, /href="\/signin"/);
 });
 
+test("request page: OWNER_NAME and OWNER_URL put a by-line with a link in the footer; unset, there is none", async () => {
+  const page = async (extra: Partial<Env>, path = "/request-access") => (await worker.fetch(new Request(ORIGIN + path), guarded(extra), ctx)).text();
+  const by = /<p class="footer__by">.*?<\/p>/;
+  assert.doesNotMatch(await page({}), by, "nothing set, no by-line");
+  assert.doesNotMatch(await page({ OWNER_URL: "https://example.test" }), by, "a URL alone shows nothing");
+  assert.match(await page({ OWNER_NAME: "Asha Rao", OWNER_URL: "https://example.test" }),
+    /<p class="footer__by">By Asha Rao · <a href="https:\/\/example.test\/">example.test<\/a><\/p>/);
+  assert.match(await page({ OWNER_NAME: "Asha Rao", OWNER_URL: "https://example.test" }, "/request-access?sent=1"), /footer__by/, "the thanks page too");
+  assert.match(await page({ OWNER_NAME: "Asha Rao", OWNER_URL: "https://example.test/about" }), /href="https:\/\/example.test\/about">example.test\/about<\/a>/);
+  for (const bad of ["javascript:alert(1)", "http://example.test", "not a url"]) {
+    assert.match(await page({ OWNER_NAME: "Asha Rao", OWNER_URL: bad }), /<p class="footer__by">By Asha Rao<\/p>/, bad + ": the name alone");
+  }
+  assert.match(await page({ OWNER_NAME: "<b>Asha</b>" }), /By &lt;b&gt;Asha&lt;\/b&gt;/, "escaped");
+});
+
 test("request page assets come from the static files, and only the listed ones", async () => {
   const seen: string[] = [];
   const ASSETS = { fetch: async (r: Request) => { seen.push(new URL(r.url).pathname); return new Response("body{}", { headers: { "content-type": "text/css" } }); } };

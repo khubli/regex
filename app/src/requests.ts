@@ -12,8 +12,10 @@ import { canGrant, setAccess, type GrantEnv } from "./grant.ts";
 // each new request opens an issue there, so the owner hears of it. Unset, requests are only stored.
 // ACCESS_ADMINS: comma-separated emails that may read the requests at /access-requests.
 // ACCESS_ACCOUNT_ID, ACCESS_API_TOKEN: see grant.ts.
+// OWNER_NAME and OWNER_URL (optional): a "By <name> · <site>" line in the request page's footer, so a visitor
+// who cannot sign in can see whose Regex this is. OWNER_URL is shown only with OWNER_NAME, and only if it is https.
 export type RequestEnv = GrantEnv & { DB: Db; ASSETS?: { fetch(r: Request): Promise<Response> };
-  REQUESTS_REPO?: string; REQUESTS_GITHUB_TOKEN?: string; ACCESS_ADMINS?: string };
+  REQUESTS_REPO?: string; REQUESTS_GITHUB_TOKEN?: string; ACCESS_ADMINS?: string; OWNER_NAME?: string; OWNER_URL?: string };
 type Wait = { waitUntil(p: Promise<unknown>): void };
 
 export const PUBLIC_PATH = "/request-access";
@@ -66,35 +68,36 @@ export async function requestAccess(request: Request, env: RequestEnv, wait: Wai
     out.headers.set("cache-control", "public, max-age=86400");
     return out;
   }
-  if (url.pathname !== PUBLIC_PATH) return page(shell("Not found", html`<h1>Not found</h1><p class="lead"><a href="${PUBLIC_PATH}">Request access</a>.</p>`), 404);
+  const by = byline(env);
+  if (url.pathname !== PUBLIC_PATH) return page(shell("Not found", html`<h1>Not found</h1><p class="lead"><a href="${PUBLIC_PATH}">Request access</a>.</p>`, by), 404);
   if (request.method === "GET" || request.method === "HEAD") {
-    return page(url.searchParams.get("sent") === "1" ? sentPage() : formPage(empty(), {}));
+    return page(url.searchParams.get("sent") === "1" ? sentPage(by) : formPage(empty(), {}, undefined, by));
   }
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
   if (!sameOrigin(request, url)) return new Response("Forbidden", { status: 403 });
 
   const data = await request.formData().catch(() => null);
-  if (!data) return page(formPage(empty(), { reason: "The form did not arrive. Please try again." }), 400);
+  if (!data) return page(formPage(empty(), { reason: "The form did not arrive. Please try again." }, undefined, by), 400);
   const f: Form = { name: clean(data.get("name")), email: clean(data.get("email")).toLowerCase(), organisation: clean(data.get("organisation")),
     role: clean(data.get("role")), reason: clean(data.get("reason")) };
   if (clean(data.get("website"))) return sent(url);                     // the hidden field: a bot filled it in
   const errors = validate(f);
-  if (Object.keys(errors).length) return page(formPage(f, errors), 400);
+  if (Object.keys(errors).length) return page(formPage(f, errors, undefined, by), 400);
 
   try {
-    return await store(env, wait, url, f, now);
+    return await store(env, wait, url, f, now, by);
   } catch (err) {
     // D1 can refuse writes for a while (the free plan's daily write limit, say). Keep what they typed and say so.
     console.error("access request not stored", err instanceof Error ? `${err.name}: ${err.message.slice(0, 200)}` : "error");
-    return page(formPage(f, {}, "We could not save your request just now. Please try again in a few hours."), 503);
+    return page(formPage(f, {}, "We could not save your request just now. Please try again in a few hours.", by), 503);
   }
 }
 
-async function store(env: RequestEnv, wait: Wait, url: URL, f: Form, now: Date): Promise<Response> {
+async function store(env: RequestEnv, wait: Wait, url: URL, f: Form, now: Date, by: Html): Promise<Response> {
   const at = now.toISOString();
   const dayAgo = new Date(now.getTime() - 86_400_000).toISOString();
   const today = await env.DB.prepare("SELECT count(*) AS n FROM access_request WHERE created_at >= ?1").bind(dayAgo).first<{ n: number }>();
-  if ((today?.n ?? 0) >= DAILY_LIMIT) return page(formPage(f, {}, "Too many requests have come in today. Please try again tomorrow."), 429);
+  if ((today?.n ?? 0) >= DAILY_LIMIT) return page(formPage(f, {}, "Too many requests have come in today. Please try again tomorrow.", by), 429);
   const since = new Date(now.getTime() - REPEAT_DAYS * 86_400_000).toISOString();
   const open = await env.DB.prepare("SELECT id FROM access_request WHERE email = ?1 AND state = 'new' AND created_at >= ?2").bind(f.email, since).first();
   if (open) return sent(url);                                           // already waiting: say the same thing, store nothing new
@@ -228,7 +231,19 @@ ${rows.length ? html`<ul class="rows requests">${rows.map((r) => html`<li class=
 
 // ---- the public page
 
-function shell(title: string, main: Html): string {
+/** "By <name> · <site>" for the footer, from OWNER_NAME and OWNER_URL; empty when OWNER_NAME is unset. */
+export function byline(env: Pick<RequestEnv, "OWNER_NAME" | "OWNER_URL">): Html {
+  const name = (env.OWNER_NAME ?? "").trim();
+  if (!name) return html``;
+  let link: Html | string = "";
+  try {
+    const u = new URL((env.OWNER_URL ?? "").trim());
+    if (u.protocol === "https:") link = html` · <a href="${u.href}">${u.host + (u.pathname === "/" ? "" : u.pathname)}</a>`;
+  } catch { /* no URL, or not one: the name alone */ }
+  return html`<p class="footer__by">By ${name}${link}</p>`;
+}
+
+function shell(title: string, main: Html, by: Html = html``): string {
   const a = ASSET_PREFIX;
   return "<!doctype html>" + html`<html lang="en" data-radius="sharp" data-buttons="tonal"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -240,7 +255,7 @@ function shell(title: string, main: Html): string {
 <a class="nav__signin" href="/signin">Sign in</a></div></header>
 <main id="top"><section class="hero ask" data-enter><div class="wrap">${main}</div></section></main>
 <footer class="footer closing"><div class="wrap footer__in"><p class="footer__name">Regex</p>
-<p class="footer__legal">Regex, regulator explorer. RBI, NPCI and SEBI rule changes for bank and broker tech teams.</p></div></footer>
+${by}<p class="footer__legal">Regex, regulator explorer. RBI, NPCI and SEBI rule changes for bank and broker tech teams.</p></div></footer>
 </body></html>`.value;
 }
 
@@ -263,7 +278,7 @@ function intro(): Html {
 <ul class="ask__facts"><li><b>3</b> regulators</li><li><b>Deposits, UPI, stock broking</b></li><li><b>Every line</b> linked to its paragraph</li></ul></div>`;
 }
 
-export function formPage(f: Form, e: Errors, banner?: string): string {
+export function formPage(f: Form, e: Errors, banner?: string, by: Html = html``): string {
   const failed = Object.keys(e).length > 0;
   return shell("Request access", html`<div class="hero__grid ask__grid" aria-labelledby="ask-h">${intro()}
 <form class="window ask__form" method="post" action="${PUBLIC_PATH}" novalidate>
@@ -277,12 +292,12 @@ ${field(f, e, "reason", "What would you use Regex for?", { area: true })}
 <div class="ask__trap" aria-hidden="true"><label for="f-website">Website</label><input id="f-website" name="website" tabindex="-1" autocomplete="off"></div>
 <button class="btn btn--primary ask__send" type="submit">Request access</button>
 <p class="small">Your details are read by the owner of Regex only, to decide on this request.</p>
-</form></div>`);
+</form></div>`, by);
 }
 
-function sentPage(): string {
+function sentPage(by: Html): string {
   return shell("Request sent", html`<div class="ask__done" aria-labelledby="ask-h"><p class="notice">Request sent</p>
 <h1 id="ask-h">Thanks. Your request is in.</h1>
 <p class="hero__lead">The owner reads each request by hand. Once your email is added you can sign in at this address with it; nothing else needs doing on your side.</p>
-<div class="btn-row"><a class="btn btn--secondary" href="/signin">Try signing in</a></div></div>`);
+<div class="btn-row"><a class="btn btn--secondary" href="/signin">Try signing in</a></div></div>`, by);
 }

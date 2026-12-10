@@ -80,6 +80,8 @@ Each source table present is read every night; leave one out to skip that regula
 | `access_admins` | no | Emails that may read access requests at `/access-requests`. With `visits_kv`, their own page views are counted as "own", apart from everyone else's |
 | `visits_kv` | no | A Workers KV namespace id. When set, the Worker counts page views into it: page kind, referring site, country, day, kind of visitor and network, with no cookie, IP or email (technical design, "Page-view counter"). Without it, nothing is counted |
 | `visits_site` | no, `regex` | The site's name in each counter's key, so the namespace can be shared with your other sites |
+| `owner_name` | no | Your name, shown as "By <name>" in the footer of the public request page, so a visitor who cannot sign in can see whose site it is. Without it, no line is shown |
+| `owner_url` | no | An `https://` address shown as a link beside `owner_name`, such as your own site. Needs `owner_name` |
 
 ## The GitHub Action
 
