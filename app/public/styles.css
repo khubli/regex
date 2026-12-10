@@ -143,6 +143,8 @@ a:hover { text-decoration-color: currentColor; transition-duration: var(--m-in);
 .footer a:hover { text-decoration: underline; }
 .footer__note p { color: var(--p-inv-ink); max-width: 62ch; }
 .footer .interp-word { border-bottom: 2px solid var(--interp); }
+.footer__by { align-self: end; color: var(--p-inv-muted); }
+.footer__by a { text-decoration: underline; text-underline-offset: 3px; }
 .footer__legal { grid-column: 1 / -1; padding-top: var(--s-5); border-top: 1px solid color-mix(in oklab, var(--p-inv-ink) 14%, transparent); color: var(--p-inv-muted); font-size: var(--t-label); }
 .interp-word { border-bottom: 2px solid var(--interp); }
 

@@ -163,6 +163,19 @@ class SiteTest(unittest.TestCase):
         with self.assertRaisesRegex(instance.InstanceError, "visits_site"):
             instance.site_config(self.inst(CONFIG + 'visits_kv = "%s"\nvisits_site = "a:b"\n' % kv))
 
+    def test_owner_byline(self):
+        cfg = instance.site_config(self.inst(CONFIG))
+        self.assertNotIn("OWNER_", cfg)
+        cfg = instance.site_config(self.inst(CONFIG + 'owner_name = "Asha Rao"\nowner_url = "https://example.com"\n'))
+        self.assertIn('OWNER_NAME = "Asha Rao"', cfg)
+        self.assertIn('OWNER_URL = "https://example.com"', cfg)
+        self.assertLess(cfg.index("OWNER_URL"), cfg.index("[[d1_databases]]"), "a var, inside [vars]")
+        self.assertIn('OWNER_NAME = "Asha Rao"', instance.site_config(self.inst(CONFIG + 'owner_name = "Asha Rao"\n')))
+        with self.assertRaisesRegex(instance.InstanceError, "owner_url needs owner_name"):
+            instance.site_config(self.inst(CONFIG + 'owner_url = "https://example.com"\n'))
+        with self.assertRaisesRegex(instance.InstanceError, "https://"):
+            instance.site_config(self.inst(CONFIG + 'owner_name = "Asha Rao"\nowner_url = "http://example.com"\n'))
+
     def test_incomplete(self):
         with self.assertRaisesRegex(instance.InstanceError, "access_aud, d1_database_id"):
             instance.site_config(self.inst('[site]\ndomain = "x.example.com"\naccess_team_domain = "t.cloudflareaccess.com"\n'))

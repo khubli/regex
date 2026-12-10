@@ -400,6 +400,14 @@ def site_config(inst):
     admins = s.get("access_admins") or []
     if admins:
         lines.append('ACCESS_ADMINS = %s' % json.dumps(",".join(admins) if isinstance(admins, list) else admins))
+    if s.get("owner_url") and not s.get("owner_name"):
+        raise InstanceError("[site] owner_url needs owner_name: the request page's footer shows the link beside the name")
+    if s.get("owner_name"):
+        lines.append('OWNER_NAME = %s' % json.dumps(str(s["owner_name"]).strip()))
+    if s.get("owner_url"):
+        if not re.fullmatch(r"https://[^\s\"<>]+", str(s["owner_url"])):
+            raise InstanceError("[site] owner_url should be an https:// address")
+        lines.append('OWNER_URL = %s' % json.dumps(str(s["owner_url"])))
     visits = s.get("visits_kv")
     if visits is not None:
         if not re.fullmatch(r"[0-9a-f]{32}", str(visits)):

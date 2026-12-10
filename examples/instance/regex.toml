@@ -78,3 +78,6 @@ r2_bucket = "regex-raw"                                   # from `npx wrangler r
 # access_admins = ["you@example.com"]                     # who may read the requests at /access-requests
 # Optional: count page views (no cookie, IP or email) into a Workers KV namespace you read yourself.
 # visits_kv = "0123456789abcdef0123456789abcdef"            # the namespace id; visits_site names the site in each key
+# Optional: "By <name> · <link>" in the request page's footer, so visitors can see whose site it is.
+# owner_name = "Your Name"
+# owner_url = "https://your.site"
