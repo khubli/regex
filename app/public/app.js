@@ -1,5 +1,63 @@
 // Filters on the circulars and products pages, the search key, then the service worker. Without script both pages show everything.
 
+// What this browser keeps: followed products, the circulars already seen, a few switches. Nothing leaves the browser.
+function store(key) { try { return localStorage.getItem(key); } catch { return null; } }
+function save(key, value) { try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); } catch { /* not kept */ } }
+function following() { try { return JSON.parse(store("follow") || "[]"); } catch { return []; } }
+
+// New since your last visit: each circular's key is remembered with when this browser first saw it. On the first visit
+// everything is old; afterwards a circular first seen in the last twelve hours is marked New.
+const rowsSeen = document.querySelectorAll("[data-filtered] > li[data-key]");
+if (rowsSeen.length) {
+  let known = null;
+  try { known = JSON.parse(store("seen") || "null"); } catch { known = null; }
+  const first = known === null;
+  known ||= {};
+  const now = Date.now();
+  let fresh = 0;
+  for (const li of rowsSeen) {
+    const key = li.dataset.key;
+    if (!(key in known)) known[key] = first ? 0 : now;
+    if (known[key] > now - 12 * 3600_000) {
+      fresh++;
+      const badge = document.createElement("span");
+      badge.className = "new-badge";
+      badge.textContent = "New";
+      li.querySelector(".row-top")?.append(badge);
+    }
+  }
+  save("seen", JSON.stringify(known));
+  const count = document.querySelector("[data-new-count]");
+  if (count && fresh) { count.textContent = ` · ${fresh} new since your last visit`; count.hidden = false; }
+}
+
+// Follow a product: a button on its page and on the Products map. The address may carry a base path (the demo).
+function followButton(slug, label) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "follow-btn";
+  const show = () => {
+    const on = following().includes(slug);
+    b.setAttribute("aria-pressed", String(on));
+    b.textContent = on ? "Following" : "Follow";
+    b.setAttribute("aria-label", `${on ? "Unfollow" : "Follow"} ${label}`);
+  };
+  b.addEventListener("click", () => {
+    const list = following();
+    save("follow", JSON.stringify(list.includes(slug) ? list.filter((s) => s !== slug) : [...list, slug]));
+    show();
+  });
+  show();
+  return b;
+}
+const productAt = location.pathname.match(/\/products\/([a-z0-9-]+)\/?$/);
+const productH1 = productAt && document.querySelector(".page-head h1");
+if (productH1) productH1.after(followButton(productAt[1], productH1.textContent));
+for (const a of document.querySelectorAll(".leaf a[href*='/products/']")) {
+  const m = a.getAttribute("href").match(/\/products\/([a-z0-9-]+)\/?$/);
+  if (m) a.parentElement.append(followButton(m[1], a.textContent));
+}
+
 // Circulars: the selects hide rows and dates that do not match. Each choice is kept in the address (?product=upi&status=upcoming),
 // so a refresh or a shared link shows the same list. On a phone the filters fold behind one button.
 const filters = document.querySelector("[data-filters]");
@@ -13,13 +71,30 @@ if (filters) {
     if (want && filters[name] && filters[name].querySelector(`option[value="${CSS.escape(want)}"]`)) { filters[name].value = want; chosen++; }
   }
   if (box) { box.hidden = false; box.open = chosen > 0 || !matchMedia("(max-width: 639px)").matches; }
+  // Products this reader follows (kept in this browser): a switch narrows the list and the dates to them.
+  const followed = following();
+  let mine = null;
+  if (followed.length) {
+    const names = followed.map((slug) => filters.product.querySelector(`option[value="${CSS.escape(slug)}"]`)?.textContent).filter(Boolean);
+    if (names.length) {
+      const label = document.createElement("label");
+      label.className = "mine";
+      label.innerHTML = '<input type="checkbox"> <span></span>';
+      label.querySelector("span").textContent = `Only products I follow (${names.join(", ")})`;
+      mine = label.querySelector("input");
+      mine.checked = store("mine") !== "all";
+      filters.append(label);
+      mine.addEventListener("change", () => { save("mine", mine.checked ? "" : "all"); });
+    }
+  }
   const apply = () => {
     const want = Object.entries(FIELDS).map(([name, key]) => [filters[name] ? filters[name].value : "", key])
       .map(([v, key]) => [key === "products" ? v.replace(/-/g, " ") : v, key]).filter(([v]) => v);
     for (const list of document.querySelectorAll(".due, [data-filtered]")) {
       let shown = 0;
       for (const li of list.children) {
-        const ok = want.every(([v, key]) => (li.dataset[key] ?? "").split("|").includes(v));
+        const ok = want.every(([v, key]) => (li.dataset[key] ?? "").split("|").includes(v))
+          && (!mine || !mine.checked || (li.dataset.products ?? "").split("|").some((p) => followed.includes(p.replace(/ /g, "-"))));
         li.hidden = !ok;
         if (ok) shown++;
       }

@@ -2,6 +2,7 @@
 import * as Q from "./db.ts";
 import { type Product, addDays, deadlines, isIsoDate, productName, productSlug, resolveTopics, roleKey, status, stillComing, topicSlug } from "./model.ts";
 import * as V from "./views.ts";
+import { aboutPage, freshLine } from "./about.ts";
 
 type Ctx = V.Ctx;
 
@@ -13,7 +14,8 @@ function byChange<T extends { change_id: number }>(rows: T[]): Map<number, T[]> 
 
 /** The circulars feed: what is due soon, then every change entry, newest first. The page filters it in the browser. */
 export async function circulars(db: Q.Db, ctx: Ctx): Promise<string> {
-  const [products, changes, tags, restricted, roles] = await Promise.all([Q.products(db), Q.changes(db), Q.tags(db), Q.restricted(db), Q.roles(db)]);
+  const [products, changes, tags, restricted, roles, fresh] = await Promise.all([Q.products(db), Q.changes(db), Q.tags(db), Q.restricted(db),
+    Q.roles(db), Q.freshness(db)]);
   const tagsOf = byChange(tags);
   const rolesOf = byChange(roles);
   const who = (id: number) => (rolesOf.get(id) ?? []).map((r) => r.role);
@@ -36,7 +38,14 @@ export async function circulars(db: Q.Db, ctx: Ctx): Promise<string> {
   const regulators = [...new Set([...changes.map((c) => c.source), ...restricted.map((r) => r.source)])].sort();
   return V.circularsPage(ctx, { deadlines: due, until: addDays(ctx.today, 90), rows, regulators,
     sectors: [...new Set(covered.map((p) => p.sector))], products: covered.map((p) => p.name),
-    roles: [...new Set(roles.map((r) => roleKey(r.role)))].sort() });
+    roles: [...new Set(roles.map((r) => roleKey(r.role)))].sort(),
+    recent: rows.filter((r) => r.date && r.date >= addDays(ctx.today, -30) && r.date <= ctx.today).length, fresh: freshLine(fresh) });
+}
+
+/** About and coverage: the sources and how fresh they are, the rulebooks covered, feeds, calendar and the MCP server. */
+export async function about(db: Q.Db, ctx: Ctx): Promise<string> {
+  const [fresh, baselines, products] = await Promise.all([Q.freshness(db), Q.mappedBaselines(db), Q.products(db)]);
+  return aboutPage(ctx, { fresh, baselines, covered: products.filter((p) => p.covered).map((p) => p.name), origin: ctx.origin ?? "" });
 }
 
 /** The map of sectors, suites and products; products nothing covers yet are greyed out. Each says how many of its changes are still to come. */

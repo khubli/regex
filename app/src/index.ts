@@ -1,5 +1,6 @@
 // The Worker: routes, today's date, headers. Static files in public/ are served before this runs.
 import { accessIdentity } from "./access.ts";
+import { calendar, feed } from "./follow.ts";
 import { handleMcp } from "./mcp.ts";
 import type { Db } from "./db.ts";
 import { isIsoDate, todayInIndia } from "./model.ts";
@@ -35,12 +36,22 @@ export async function handle(request: Request, db: Db, today = todayInIndia(), c
   const url = new URL(request.url);
   if (url.pathname === "/mcp") return handleMcp(request, db, today);
   if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
-  const ctx: Ctx = { today, corrections };
+  const ctx: Ctx = { today, corrections, origin: url.origin };
   const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
+  // Feeds and calendars: every product (all) or one, by its slug
+  const file = parts.length === 2 ? parts[1].match(/^([a-z0-9-]+)\.(xml|ics)$/) : null;
+  if (file && ((parts[0] === "feeds" && file[2] === "xml") || (parts[0] === "calendar" && file[2] === "ics"))) {
+    const slug = file[1] === "all" ? null : file[1];
+    const out = file[2] === "xml" ? await feed(db, today, url.origin, slug) : await calendar(db, today, url.origin, slug);
+    if (out === null) return new Response(notFound(ctx, "page"), { status: 404, headers: HEADERS });
+    return new Response(out, { headers: { ...HEADERS, "content-type": file[2] === "xml" ? "application/atom+xml; charset=utf-8" : "text/calendar; charset=utf-8",
+      ...(file[2] === "ics" ? { "content-disposition": `attachment; filename="regex-${file[1]}.ics"` } : {}) } });
+  }
   let page: string | null = null, what = "page";
   if (parts.length === 0) page = await P.circulars(db, ctx);
   else if (parts.length === 1 && parts[0] === "products") page = await P.productsPage(db, ctx);
   else if (parts.length === 1 && parts[0] === "search") page = await P.search(db, ctx, url.searchParams.get("q") ?? "");
+  else if (parts.length === 1 && parts[0] === "about") page = await P.about(db, ctx);
   else if (parts.length >= 2 && parts[0] === "products" && RETIRED.includes(parts[1])) {
     // Product addresses from before products were peers (28 Nov 2026) go to the map
     return new Response(null, { status: 301, headers: { location: "/products", "cache-control": "no-store" } });
