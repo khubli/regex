@@ -113,3 +113,18 @@ export function roleName(role: string): string {
 
 /** The key a role is filtered by: one spelling, lower case. */
 export const roleKey = (role: string) => role.trim().toLowerCase().replace(/\brecognized\b/g, "recognised");
+
+/** Still to come for a reader: not yet issued or in effect, or a comply-by date not yet passed. */
+export function stillComing(t: Timeline, today: string): boolean {
+  const s = status(t, today);
+  return s === "draft" || s === "upcoming" || (s === "in force" && !!t.comply_by && t.comply_by >= today);
+}
+
+/**
+ * Topics about the document rather than the product: scope, definitions, repeal, exemptions. A product
+ * page puts them last. "ombudsman scheme: scope and definitions" counts by the part after the colon.
+ */
+export function isHousekeeping(topic: string): boolean {
+  const last = topic.toLowerCase().split(": ").pop()!;
+  return /^(scope|definitions|repeal|exemptions|rescinded|miscellaneous|interpretation)\b/.test(last);
+}

@@ -63,10 +63,11 @@ test("products: the map by sector and suite, covered ones linked, the rest greye
   for (const p of ["casa", "term-deposits", "upi"]) assert.match(body, new RegExp(`href="/products/${p}"`), p);
   assert.doesNotMatch(body, /href="\/products\/(deposits|loans|stock-broking)"/);   // stock broking has no sample
   assert.match(body, /<li class="leaf off" data-name="loans" title="Not covered yet"><span>Loans<\/span><\/li>/);
-  assert.match(body, /<h3>Payments<\/h3><ul class="leaves"><li class="leaf"[^>]*><a href="\/products\/upi">UPI<\/a><span class="small">1 change/);
+  // amber counts the changes still to come; UPI's one circular is long in force, so it shows no count
+  assert.match(body, /<h3>Payments<\/h3><ul class="leaves"><li class="leaf"[^>]*><a href="\/products\/upi">UPI<\/a><\/li>/);
   assert.match(body, /<li class="leaf off" data-name="neft" title="Not covered yet">/);
-  // a suite with one product is one card named after the suite, linking to the product
-  assert.match(body, /data-suite data-name="deposits"><ul class="leaves"><li class="leaf" data-name="deposits \/ term deposits"><a href="\/products\/term-deposits">Deposits<\/a><span class="small">\d+ changes?<\/span>/);
+  // a suite with one product is one card, named by its product; finding "deposits" still finds it
+  assert.match(body, /data-suite data-name="deposits"><ul class="leaves"><li class="leaf" data-name="deposits \/ term deposits"><a href="\/products\/term-deposits">Term deposits<\/a><span class="leaf-coming">2 coming<\/span>/);
   assert.doesNotMatch(body, /<h3>Deposits<\/h3>/);
   assert.match(body, /data-find hidden/);
 });
@@ -77,13 +78,13 @@ test("the old deposits address goes to the map", async () => {
   assert.equal(res.headers.get("location"), "/products");
 });
 
-test("product page: where the rules stand today, a topic per block; the history is under Circulars", async () => {
+test("product page: what is changing first, then the rules by topic, housekeeping last", async () => {
   const { status, body } = await get("/products/term-deposits");
   assert.equal(status, 200);
   assert.match(body, /<p class="crumbs"><a href="\/products">Products<\/a> <span>\/<\/span> Banking <span>\/<\/span> Deposits<\/p>/);
   assert.match(body, /Rules from RBI: Central Bank of Meridia/);
-  assert.doesNotMatch(body, /href="\/changes\//);                     // no list of changes here
-  assert.match(body, /<span class="note note-coming">2 changes coming<\/span> · <a href="\/\?product=term-deposits">4 circulars for Term deposits<\/a>/);
+  assert.ok(body.indexOf("What's changing") < body.indexOf("Rules by topic"), "changes first");
+  assert.doesNotMatch(body, /class="product-changes"/);
   const topics = section(body, "Rules by topic");
   for (const t of ["general", "interest-rates", "penalties", "disclosures", "conduct", "repeal"])
     assert.match(topics, new RegExp(`href="/products/term-deposits/${t}"`), t);
@@ -91,21 +92,82 @@ test("product page: where the rules stand today, a topic per block; the history 
   assert.match(topics, /Interest rates<\/a><\/h3><span class="small">\d+ paragraphs<\/span><span class="note note-coming">Change on the way/);
   assert.match(topics, /Disclosures<\/a>\n<span class="small">2 paragraphs<\/span>\n<span class="note note-coming">Change on the way/);
   assert.doesNotMatch(body, /class="para /);                           // the regulator's text is on the topic pages
+  // a jump list in page order; repeal is about the document, so it comes last, under its own heading
+  const jump = topics.split('<nav class="jump"')[1].split("</nav>")[0];
+  assert.deepEqual([...jump.matchAll(/href="#t-([^"]+)"/g)].map((m) => m[1]),
+    ["interest-rates", "penalties", "general", "disclosures", "conduct", "repeal"]);
+  assert.match(jump, /href="#t-disclosures" class="coming"/);
+  assert.match(topics, /<h3 class="more-h">Scope, definitions and repeal<\/h3>[^]*id="t-repeal"/);
+  assert.ok(topics.indexOf('id="t-conduct"') < topics.indexOf('id="t-repeal"'));
+});
+
+test("what's changing: still to come soonest first with comply-by and who must act, then changes since a date", async () => {
+  const changing = section((await get("/products/term-deposits")).body, "What's changing");
+  const [ahead, since] = changing.split('<h3 class="changing-h">Changed since');
+  assert.deepEqual([...ahead.matchAll(/href="\/changes\/([^"]+)"/g)].map((m) => m[1]),
+    ["meridia-jars-second-amendment-2031", "meridia-jars-fourth-amendment-2031"]);
+  assert.match(ahead, /<b>Comply by 1 Sep 2031<\/b> <span class="rel">in 31 days<\/span> · Issued 10 Jul 2031/);
+  assert.match(ahead, /RBI CBM\/DOR\/2031-32\/77 · Who must act: Lantern banks/);
+  assert.match(ahead, /<a class="topic-link" href="\/products\/term-deposits\/interest-rates">Interest rates<\/a><a class="topic-link" href="\/products\/term-deposits\/disclosures">Disclosures<\/a>/);
+  // 90 days back by default, newest first; the date can be changed
+  assert.match(since, /^ 3 May 2031<\/h3>/);
+  assert.match(since, /<input type="date" name="since" value="2031-05-03" max="2031-08-01">/);
+  assert.deepEqual([...since.matchAll(/href="\/changes\/([^"]+)"/g)].map((m) => m[1]),
+    ["meridia-jars-third-amendment-2031", "meridia-jars-amendment-2031"]);
+  assert.match(since, /<b>Took effect 1 Jun 2031<\/b> · Issued 28 May 2031/);
+  assert.match(changing, /<a href="\/\?product=term-deposits">All 4 circulars for Term deposits<\/a>/);
+
+  const later = section((await get("/products/term-deposits?since=2031-07-15")).body, "What's changing").split('<h3 class="changing-h">Changed since')[1];
+  assert.deepEqual([...later.matchAll(/href="\/changes\/([^"]+)"/g)].map((m) => m[1]), ["meridia-jars-third-amendment-2031"]);
+  for (const bad of ["nonsense", "2040-01-01"])
+    assert.match((await get(`/products/term-deposits?since=${bad}`)).body, /Changed since 3 May 2031/, bad);
+  const none = section((await get("/products/term-deposits?since=2031-07-25")).body, "What's changing");
+  assert.match(none, /<p class="empty">Nothing else issued since 25 Jul 2031\.<\/p>/);
+});
+
+test("what's changing on CASA: a change to a paragraph CASA shares counts, though it is tagged with term deposits only", async () => {
+  const changing = section((await get("/products/casa")).body, "What's changing");
+  assert.match(changing, /href="\/changes\/meridia-jars-second-amendment-2031"/);
+  assert.match(changing, /<a class="topic-link" href="\/products\/casa\/disclosures">Disclosures<\/a>/);
+  assert.doesNotMatch(changing, /meridia-jars-third-amendment-2031/);   // 5(3) is term deposits only
+  assert.doesNotMatch(changing, /\?product=casa/);                       // the Circulars filter would show none
+  const upi = section((await get("/products/upi")).body, "What's changing");
+  assert.match(upi, /Nothing still to come for UPI\./);
+  assert.match(upi, /<a href="\/\?product=upi">All 1 circular for UPI<\/a>/);
+});
+
+test("an RBI amendment awaiting RBI's updated text flags its topic and paragraphs before and after it takes effect", async () => {
+  const before = (await get("/products/term-deposits/disclosures")).body;
+  const p42 = before.split(">4(2)</a>")[1].split("</article>")[0];
+  assert.match(p42, /Changes on 1 Oct 2031: <a href="\/changes\/meridia-jars-fourth-amendment-2031">[^<]+<\/a>\. The regulator has not published the new text yet\./);
+  const after = (await get("/products/term-deposits/disclosures", "2031-10-02")).body;
+  assert.match(after.split(">4(2)</a>")[1].split("</article>")[0],
+    /Changed from 1 Oct 2031 by <a href="\/changes\/meridia-jars-fourth-amendment-2031">[^<]+<\/a>\. The text here is the old one/);
+  assert.match(after, /<a href="\/products\/term-deposits\/disclosures" class="coming" aria-current="page">/);
+  // the topic page's own list puts repeal last too
+  const toc = before.split('<nav class="toc"')[1].split("</nav>")[0];
+  assert.match(toc, /\/repeal"[^>]*><span>Repeal<\/span><span class="n">\d+<\/span><\/a>$/);
 });
 
 test("product page opens with Regex's summary: its words, each line citing paragraphs, labelled, out of date when one changed", async () => {
-  const term = section((await get("/products/term-deposits")).body, "Rules by topic");
+  const page = (await get("/products/term-deposits")).body;
+  assert.match(page.split("</div>")[0] + page.split('<div class="page-head">')[1].split("What's changing")[0],
+    /<p class="ai-notice">.*<span>Every topic summary on this page is AI-drafted from the regulator's paragraphs and checked by code, not yet by a person\./);
+  const term = section(page, "Rules by topic");
   assert.match(term, /in Regex's words: a summary, not the regulator's text/);
   const rates = term.split('id="t-interest-rates"')[1].split("</article>")[0];
-  assert.match(rates, /<li><span>A term jar runs for at least seven days[^<]*<\/span>\n<span class="brief-cites"><a class="pid" href="\/paragraphs\/\d+"[^>]*>5\(1\)<\/a><a class="pid" href="\/paragraphs\/\d+"[^>]*>5\(2\)\(i\)<\/a>/);
+  // collapsed to its first line; the rest one tap away, the out-of-date count on the toggle
+  assert.match(rates, /<ul class="brief-lines"><li><span>A term jar runs for at least seven days[^<]*<\/span>\n<span class="brief-cites"><a class="pid" href="\/paragraphs\/\d+"[^>]*>5\(1\)<\/a><a class="pid" href="\/paragraphs\/\d+"[^>]*>5\(2\)\(i\)<\/a><\/span><\/li><\/ul>\n<details class="brief-more"><summary>3 more lines <span class="note note-coming">1 out of date<\/span><\/summary>/);
   // written against 5(3) as the June amendment left it; the July amendment has replaced it since
   assert.match(rates, /<li class="stale"><span>Jars held by people living abroad[^]*?5\(3\)<\/a><\/span><span class="note note-coming">Out of date/);
   assert.equal((rates.match(/class="stale"/g) ?? []).length, 1);
-  assert.match(rates, /AI-drafted from these paragraphs and checked by code, not yet by a person\./);
+  assert.doesNotMatch(rates, /brief-by/);                                  // said once, at the top
   assert.match(term, /<h3 class="more-h">More topics<\/h3>[^]*href="\/products\/term-deposits\/general"/);
-  assert.doesNotMatch(term.split("More topics")[0], /t-general/);       // no summary, so not a block
+  assert.doesNotMatch(term.split("More topics")[0].split("</nav>")[1], /t-general/);   // no summary, so not a block
 
-  const casa = section((await get("/products/casa")).body, "Rules by topic");
+  const casaPage = (await get("/products/casa")).body;
+  assert.match(casaPage, /<span>1 of 3 topic summaries on this page is AI-drafted/);
+  const casa = section(casaPage, "Rules by topic");
   assert.match(casa.split('id="t-interest-rates"')[1].split("</article>")[0], /Written by a person\./);
   assert.match(casa.split('id="t-who-may-open-an-account"')[1].split("</article>")[0], /AI-drafted, then corrected by a person\./);
   assert.doesNotMatch(casa, /class="stale"/);
@@ -144,7 +206,6 @@ test("a paragraph for both deposit products shows on both; one for CASA only, on
   const casa = (await get("/products/casa")).body;
   assert.match(section(casa, "Rules by topic"), /href="\/products\/casa\/who-may-open-an-account"/);
   assert.match(section(casa, "Rules by topic"), /href="\/products\/casa\/interest-rates"/);
-  assert.doesNotMatch(casa, /class="product-changes"/);             // no circular for CASA yet
   const rates = (await get("/products/casa/interest-rates")).body;
   assert.match(rates, />4\(4\)<\/a>/);                             // for both
   assert.doesNotMatch(rates, />5\(3\)<\/a>/);                       // term deposits only
@@ -153,7 +214,6 @@ test("a paragraph for both deposit products shows on both; one for CASA only, on
 test("the UPI page holds the Tidepay circular and its standalone change", async () => {
   const { body } = await get("/products/upi");
   assert.match(body, /href="\/products\/upi\/settlement"/);
-  assert.match(body, /<a href="\/\?product=upi">1 circular for UPI<\/a>/);
   assert.doesNotMatch(body, /meridia/);
   assert.match(body, /Payments<\/p>/);
 });
