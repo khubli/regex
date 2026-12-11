@@ -2,10 +2,12 @@
 // email is not on its allow list lands on /request-access (a path the deployment leaves outside
 // Access), says who they are, and the owner approves or declines at /access-requests. With a Cloudflare
 // token set (grant.ts), approving adds the email to the Access policy; without one the owner adds it by hand.
-// The request page is the only thing the Worker serves without a sign-in. It shows no Regex content.
-import { type Db } from "./db.ts";
+// The request page is the only thing the Worker serves without a sign-in. It shows no Regex content: only what
+// is covered (regulators, product names, a count of entries) and a sample entry from the public demo, which is invented.
+import { type Db, products } from "./db.ts";
 import { Html, html, raw } from "./html.ts";
-import { layout, type Ctx } from "./views.ts";
+import { productName } from "./model.ts";
+import { layout, regulator, type Ctx } from "./views.ts";
 import { canGrant, setAccess, type GrantEnv } from "./grant.ts";
 
 // REQUESTS_REPO ("owner/name") and REQUESTS_GITHUB_TOKEN (a secret with Issues write on that repo):
@@ -26,6 +28,7 @@ const ASSETS = new Set(["/styles.css", "/icon.svg", "/fonts/funnel-display.woff2
 const DAILY_LIMIT = 50;        // requests a day from everyone together; past it the form says try tomorrow
 const REPEAT_DAYS = 30;        // a second request from the same email while one is open is not stored again
 const LIMITS = { name: 100, email: 200, organisation: 150, role: 100, reason: 1500 };
+const DEMO_URL = "https://khubli.github.io/regex/";   // the engine's public demo: invented regulators, circulars and banks
 
 const HEADERS = {
   "content-type": "text/html; charset=utf-8",
@@ -71,18 +74,18 @@ export async function requestAccess(request: Request, env: RequestEnv, wait: Wai
   const by = byline(env);
   if (url.pathname !== PUBLIC_PATH) return page(shell("Not found", html`<h1>Not found</h1><p class="lead"><a href="${PUBLIC_PATH}">Request access</a>.</p>`, by), 404);
   if (request.method === "GET" || request.method === "HEAD") {
-    return page(url.searchParams.get("sent") === "1" ? sentPage(by) : formPage(empty(), {}, undefined, by));
+    return page(url.searchParams.get("sent") === "1" ? sentPage(by) : formPage(empty(), {}, undefined, by, await coverage(env.DB)));
   }
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
   if (!sameOrigin(request, url)) return new Response("Forbidden", { status: 403 });
 
   const data = await request.formData().catch(() => null);
-  if (!data) return page(formPage(empty(), { reason: "The form did not arrive. Please try again." }, undefined, by), 400);
+  if (!data) return page(formPage(empty(), { reason: "The form did not arrive. Please try again." }, undefined, by, await coverage(env.DB)), 400);
   const f: Form = { name: clean(data.get("name")), email: clean(data.get("email")).toLowerCase(), organisation: clean(data.get("organisation")),
     role: clean(data.get("role")), reason: clean(data.get("reason")) };
   if (clean(data.get("website"))) return sent(url);                     // the hidden field: a bot filled it in
   const errors = validate(f);
-  if (Object.keys(errors).length) return page(formPage(f, errors, undefined, by), 400);
+  if (Object.keys(errors).length) return page(formPage(f, errors, undefined, by, await coverage(env.DB)), 400);
 
   try {
     return await store(env, wait, url, f, now, by);
@@ -269,20 +272,71 @@ ${opts.area ? html`<textarea ${common} rows="4">${f[k]}</textarea>` : html`<inpu
 ${err ? html`<p class="ask__error" id="${id}-err">${err}</p>` : ""}</div>`;
 }
 
-function intro(): Html {
-  return html`<div class="hero__text"><p class="notice">Private preview</p>
-<h1 id="ask-h">Request access to Regex</h1>
-<p class="hero__lead">Regex turns RBI, NPCI and SEBI circulars into change entries a tech team can act on: the paragraph each circular amends, the old and new text side by side, who must act and the date to comply by.</p>
-<p class="hero__lead ask__more">It is open to a few readers while it is built. Tell us who you are, and once your email is added you can sign in with it.</p>
-<div class="btn-row ask__signin"><a class="btn btn--secondary" href="/signin">I have access: sign in</a></div>
-<ul class="ask__facts"><li><b>3</b> regulators</li><li><b>Deposits, UPI, stock broking</b></li><li><b>Every line</b> linked to its paragraph</li></ul></div>`;
+/** What the site covers, read from its own tables: regulators, covered products and how many change entries.
+ * Null when the tables cannot be read, and the page then says only what holds for any Regex. */
+export type Coverage = { regulators: string[]; products: string[]; entries: number };
+export async function coverage(db: Db): Promise<Coverage | null> {
+  try {
+    const [all, regs, n] = await Promise.all([
+      products(db),
+      db.prepare(`SELECT DISTINCT s.name FROM document d JOIN source s ON s.id = d.source_id WHERE d.type = 'baseline' ORDER BY s.id`).all<{ name: string }>(),
+      db.prepare("SELECT count(*) AS n FROM change").first<{ n: number }>(),
+    ]);
+    return { regulators: regs.results.map((r) => regulator(r.name)), products: all.filter((p) => p.covered).map((p) => listName(p.name)),
+      entries: n?.n ?? 0 };
+  } catch {
+    return null;
+  }
 }
 
-export function formPage(f: Form, e: Errors, banner?: string, by: Html = html``): string {
+// Mid-sentence a product keeps its acronym (UPI, CASA) and is otherwise lower case: "CASA, term deposits and UPI".
+const listName = (name: string) => { const shown = productName(name); return shown === name.charAt(0).toUpperCase() + name.slice(1) ? name : shown; };
+const list = (xs: string[]) => xs.length < 2 ? xs.join("") : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1];
+const plural = (n: number, one: string, many = one + "s") => `${n.toLocaleString("en-IN")} ${n === 1 ? one : many}`;
+
+function intro(): Html {
+  return html`<div class="ask__head"><p class="notice">Private preview</p>
+<h1 id="ask-h">What RBI, NPCI and SEBI changed, paragraph by paragraph.</h1>
+<p class="hero__lead">For the people who build bank and broker systems. Each circular becomes a change entry: the paragraphs it amends, the old and new text side by side, who must act and the date to comply by.</p>
+<p class="ask__more">Regex is open to a few readers while it is built. Ask for access with the form, and once your email is added you can sign in with it.</p></div>`;
+}
+
+function facts(c: Coverage | null): Html {
+  const regs = c?.regulators.length ? c.regulators : ["RBI", "NPCI", "SEBI"];
+  return html`<section class="ask__cover" aria-labelledby="ask-cover"><h2 id="ask-cover">What it covers</h2><ul class="ask__facts">
+<li><b>${list(regs)}</b> rulebooks, read paragraph by paragraph</li>
+${c?.products.length ? html`<li><b>${plural(c.products.length, "product")}</b>: <span class="ask__products">${list(c.products)}</span></li>` : ""}
+${c?.entries ? html`<li><b>${plural(c.entries, "change entry", "change entries")}</b> so far, each with who must act and by when</li>` : ""}
+<li><b>Every line</b> linked to the regulator's paragraph, and Regex's reading labelled apart from the regulator's words</li></ul></section>`;
+}
+
+// One entry from the public demo, drawn small: invented regulator, bank and dates, so nothing real is shown before sign-in.
+function sample(): Html {
+  return html`<section class="ask__sample" aria-labelledby="ask-sample"><h2 id="ask-sample">What an entry looks like</h2>
+<div class="window ask__entry"><p class="row-top"><span class="chip reg">RBI</span><span class="status status-upcoming">Upcoming</span></p>
+<p class="ask__entry-title">Published rates bind every branch; bulk jars may be priced by run-off weight</p>
+<dl class="ask__entry-facts"><div><dt>Comply by</dt><dd>1 Sep 2031</dd></div><div><dt>Who must act</dt><dd>Lantern banks</dd></div><div><dt>Amends</dt><dd class="mono">4(2), 5(2)(iii)</dd></div></dl>
+<p class="ask__entry-label">Old and new text · <span class="mono">4(2)</span></p>
+<p class="ask__entry-diff">The rates on offer shall be the same at every branch<del>.</del><ins> and shall be shown on the bank’s website before a jar is opened.</ins></p>
+<div class="ask__entry-interp"><p class="ask__entry-label">System impact · Regex's interpretation</p><p>Jar opening validates the rate against the published schedule.</p></div></div>
+<p class="small ask__demo">An invented regulator and bank, from the <a href="${DEMO_URL}">public demo</a>, which you can open now without signing in.</p></section>`;
+}
+
+const NEXT = html`<ol class="ask__steps">
+<li><b>The owner reads each request by hand</b>, usually within a few days.</li>
+<li><b>Once your email is added</b>, sign in at this address with it. Nothing else needs doing on your side.</li>
+<li><b>Read it here, or ask your assistant.</b> The same rules answer Claude, ChatGPT or any MCP client at <span class="mono">/mcp</span>, with a citation for every rule.</li></ol>`;
+
+function next(): Html {
+  return html`<section class="ask__next" aria-labelledby="ask-next"><h2 id="ask-next">What happens next</h2>${NEXT}</section>`;
+}
+
+export function formPage(f: Form, e: Errors, banner?: string, by: Html = html``, cover: Coverage | null = null): string {
   const failed = Object.keys(e).length > 0;
-  return shell("Request access", html`<div class="hero__grid ask__grid" aria-labelledby="ask-h">${intro()}
-<form class="window ask__form" method="post" action="${PUBLIC_PATH}" novalidate>
-<h2>Your details</h2>
+  // Source order is the phone order: the pitch, the form, then the detail. On wide screens the form sits on the right.
+  return shell("Request access", html`<div class="ask__grid" aria-labelledby="ask-h">${intro()}
+<form class="window ask__form" method="post" action="${PUBLIC_PATH}" novalidate aria-labelledby="ask-form">
+<h2 id="ask-form">Request access</h2>
 ${banner ? html`<p class="ask__banner" role="alert">${banner}</p>` : failed ? html`<p class="ask__banner" role="alert">Please check the fields marked below.</p>` : ""}
 ${field(f, e, "name", "Name", { auto: "name" })}
 ${field(f, e, "email", "Email", { type: "email", auto: "email", hint: "The one you will sign in with. If you already tried to sign in, use that same address." })}
@@ -292,12 +346,14 @@ ${field(f, e, "reason", "What would you use Regex for?", { area: true })}
 <div class="ask__trap" aria-hidden="true"><label for="f-website">Website</label><input id="f-website" name="website" tabindex="-1" autocomplete="off"></div>
 <button class="btn btn--primary ask__send" type="submit">Request access</button>
 <p class="small">Your details are read by the owner of Regex only, to decide on this request.</p>
-</form></div>`, by);
+<p class="small ask__have">Already have access? <a href="/signin">Sign in</a></p>
+</form>
+<div class="ask__detail">${sample()}${facts(cover)}${next()}</div></div>`, by);
 }
 
 function sentPage(by: Html): string {
   return shell("Request sent", html`<div class="ask__done" aria-labelledby="ask-h"><p class="notice">Request sent</p>
 <h1 id="ask-h">Thanks. Your request is in.</h1>
-<p class="hero__lead">The owner reads each request by hand. Once your email is added you can sign in at this address with it; nothing else needs doing on your side.</p>
-<div class="btn-row"><a class="btn btn--secondary" href="/signin">Try signing in</a></div></div>`, by);
+<h2 class="ask__then">What happens next</h2>${NEXT}
+<div class="btn-row"><a class="btn btn--secondary" href="/signin">Try signing in</a><a class="btn btn--secondary" href="${DEMO_URL}">Open the public demo</a></div></div>`, by);
 }

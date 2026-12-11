@@ -3,7 +3,7 @@ import { beforeEach, test } from "node:test";
 import { notify } from "../src/requests.ts";
 import { signedIn } from "../src/index.ts";
 import worker, { type Env } from "../src/index.ts";
-import { requestsDb } from "./sqlite-d1.ts";
+import { demoDb, requestsDb } from "./sqlite-d1.ts";
 
 let db: ReturnType<typeof requestsDb>;
 let waits: Promise<unknown>[];
@@ -24,7 +24,7 @@ test("request page: served without a sign-in, with its own stylesheet, while the
   const res = await worker.fetch(new Request(ORIGIN + "/request-access"), guarded(), ctx);
   assert.equal(res.status, 200);
   const body = await res.text();
-  assert.match(body, /<h1 id="ask-h">Request access to Regex<\/h1>/);
+  assert.match(body, /<h1 id="ask-h">What RBI, NPCI and SEBI changed, paragraph by paragraph.<\/h1>/);
   assert.match(body, /href="\/request-access\/assets\/styles.css"/);
   assert.doesNotMatch(body, /href="\/styles.css"|\/app.js/, "nothing that sits behind Access");
   assert.match(res.headers.get("content-security-policy")!, /form-action 'self'/);
@@ -39,6 +39,32 @@ test("request page: served without a sign-in, with its own stylesheet, while the
   assert.equal((await worker.fetch(new Request(ORIGIN + "/mcp"), guarded(), ctx)).status, 403);
   assert.equal((await worker.fetch(new Request(ORIGIN + "/signin"), guarded(), ctx)).status, 403, "no loop when /signin is reached without Access");
   assert.match(body, /href="\/signin"/);
+});
+
+test("request page: the form comes before the detail, which shows a demo entry, live coverage, what happens next and the MCP server", async () => {
+  const body = await (await worker.fetch(new Request(ORIGIN + "/request-access"), guarded({ DB: demoDb() }), ctx)).text();
+  const at = (s: string) => { const i = body.indexOf(s); assert.ok(i >= 0, s); return i; };
+  assert.ok(at('id="ask-h"') < at('<form class="window ask__form"') && at("</form>") < at('class="ask__detail"'),
+    "on a phone the request form follows the pitch directly");
+  assert.ok(at("</form>") > at('href="/signin">Sign in</a>'), "signing in is offered inside the form, after the request button");
+  assert.doesNotMatch(body.split("<form")[0], /I have access/, "no sign-in button ahead of the form");
+  const detail = body.split('class="ask__detail"')[1];
+  assert.match(detail, /href="https:\/\/khubli.github.io\/regex\/">public demo<\/a>/);
+  assert.match(detail, /<del>.<\/del><ins>/, "the sample entry shows old and new text");
+  // From the database, not written into the page: the demo covers RBI and NPCI baselines and three products.
+  assert.match(detail, /<b>RBI and NPCI<\/b> rulebooks/);
+  assert.match(detail, /<b>3 products<\/b>: <span class="ask__products">CASA, term deposits and UPI<\/span>/);
+  assert.match(detail, /<b>\d+ change entries<\/b> so far/);
+  assert.doesNotMatch(body, /Deposits, UPI, stock broking/);
+  assert.match(detail, /What happens next[^]*by hand[^]*MCP client at <span class="mono">\/mcp<\/span>/);
+});
+
+test("request page: when the coverage cannot be read the page still serves, saying only what holds for any Regex", async () => {
+  const body = await (await worker.fetch(new Request(ORIGIN + "/request-access"), guarded(), ctx)).text();
+  assert.match(body, /<b>RBI, NPCI and SEBI<\/b> rulebooks/);
+  assert.doesNotMatch(body, /ask__products|change entries/);
+  const sent = await (await worker.fetch(new Request(ORIGIN + "/request-access?sent=1"), guarded(), ctx)).text();
+  assert.match(sent, /What happens next[^]*\/mcp/);
 });
 
 test("request page: OWNER_NAME and OWNER_URL put a by-line with a link in the footer; unset, there is none", async () => {
