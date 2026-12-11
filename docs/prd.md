@@ -93,7 +93,7 @@ Each screen does one job. A screen that holds a whole regulator document, as the
 
 | Screen | What it does | MVP |
 | --- | --- | --- |
-| Circulars (the landing) | A short strip of dates due in the next 90 days, then the latest change entries, one line each (regulator, status, title, product, date), filtered by sector, product or regulator. No hero or counts | Yes |
+| Circulars (the landing) | A short strip of dates due in the next 90 days, then the latest change entries, one line each (regulator, status, title, product, issue date, comply-by date, who must act), filtered by regulator, sector, product, status or who must act; the filters are kept in the address and fold behind one button on phones. No hero or counts | Yes |
 | Products | The map of sectors, suites and products, with a filter box. Products not covered yet are greyed out and not links | Yes |
 | Product page | Opens with a rule summary: per topic, the few rules that matter, in Regex's words, each citing its paragraphs. Then its topics. No list of changes: a product page is where the rules stand today, and the history is under Circulars. One line says how many changes are coming and links to the product's circulars (decided 28 Nov 2026) | Yes |
 | Topic page | The regulator's text in force for one topic of one product, each paragraph linked to its history | Yes |

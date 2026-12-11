@@ -1,18 +1,25 @@
 // Filters on the circulars and products pages, then the service worker. Without script both pages show everything.
 
-// Circulars: the three selects hide rows and dates that do not match. ?product=<slug> picks a product on arrival.
+// Circulars: the selects hide rows and dates that do not match. Each choice is kept in the address (?product=upi&status=upcoming),
+// so a refresh or a shared link shows the same list. On a phone the filters fold behind one button.
 const filters = document.querySelector("[data-filters]");
 if (filters) {
-  filters.hidden = false;
-  const want = new URLSearchParams(location.search).get("product");
-  if (want && filters.product.querySelector(`option[value="${CSS.escape(want)}"]`)) filters.product.value = want;
+  const box = document.querySelector("[data-filter-box]");
+  const params = new URLSearchParams(location.search);
+  const FIELDS = { regulator: "regulator", sector: "sectors", product: "products", status: "status", role: "roles" };
+  let chosen = 0;
+  for (const name of Object.keys(FIELDS)) {
+    const want = params.get(name);
+    if (want && filters[name] && filters[name].querySelector(`option[value="${CSS.escape(want)}"]`)) { filters[name].value = want; chosen++; }
+  }
+  if (box) { box.hidden = false; box.open = chosen > 0 || !matchMedia("(max-width: 639px)").matches; }
   const apply = () => {
-    const reg = filters.regulator.value, sector = filters.sector.value, product = filters.product.value.replace(/-/g, " ");
+    const want = Object.entries(FIELDS).map(([name, key]) => [filters[name] ? filters[name].value : "", key])
+      .map(([v, key]) => [key === "products" ? v.replace(/-/g, " ") : v, key]).filter(([v]) => v);
     for (const list of document.querySelectorAll(".due, [data-filtered]")) {
       let shown = 0;
       for (const li of list.children) {
-        const ok = (!reg || li.dataset.regulator === reg) && (!sector || li.dataset.sectors.split("|").includes(sector))
-          && (!product || li.dataset.products.split("|").includes(product));
+        const ok = want.every(([v, key]) => (li.dataset[key] ?? "").split("|").includes(v));
         li.hidden = !ok;
         if (ok) shown++;
       }
@@ -20,7 +27,13 @@ if (filters) {
       if (none) none.hidden = shown > 0;
     }
     const url = new URL(location.href);
-    if (filters.product.value) url.searchParams.set("product", filters.product.value); else url.searchParams.delete("product");
+    let n = 0;
+    for (const name of Object.keys(FIELDS)) {
+      const v = filters[name] ? filters[name].value : "";
+      if (v) { url.searchParams.set(name, v); n++; } else url.searchParams.delete(name);
+    }
+    const summary = box && box.querySelector("summary");
+    if (summary) summary.textContent = n ? `Filter (${n})` : "Filter";
     history.replaceState(null, "", url);
   };
   filters.addEventListener("change", apply);

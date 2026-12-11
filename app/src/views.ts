@@ -1,7 +1,7 @@
 // The screens, as HTML. Regulator text and Regex's interpretation are always shown apart.
 import { Html, esc, html, raw } from "./html.ts";
 import type * as Q from "./db.ts";
-import { type Deadline, type Product, type Status, productName, productSlug, showDate } from "./model.ts";
+import { type Deadline, type Product, type Status, productName, productSlug, roleKey, roleName, showDate, topicSlug } from "./model.ts";
 import { type Piece, wordDiff } from "./textdiff.ts";
 
 export type Ctx = { today: string; corrections?: string };
@@ -65,7 +65,7 @@ export function layout(ctx: Ctx, title: string, body: Html, active: Section = nu
 <div class="footer__cols"><div><h3>Sections</h3><ul>${link("/", "Circulars")}${link("/products", "Products")}</ul></div>
 <div class="footer__note"><h3>How to read it</h3><p>Regex summarises circulars and links every statement to the regulator's paragraph. The regulator's own text is the authority.
 Anything marked <span class="interp-word">interpretation</span> is Regex's reading, not the regulator's.</p></div></div>
-<p class="footer__legal">Regex, regulator explorer · ${ctx.today.slice(0, 4)}</p>
+<p class="footer__legal">Regex, regulator explorer · ${ctx.today.slice(0, 4)} · Not legal or compliance advice: the regulator's text is the authority.</p>
 </div></footer>
 </body></html>`.value;
 }
@@ -99,48 +99,61 @@ function verifyNote(state: string | null): Html {
 /** Which products and sectors a row belongs to, for the feed's filters. */
 export type Facets = { products: string[]; sectors: string[] };
 
-export type Card = ({ kind: "change"; row: Q.ChangeRow; status: Status } & Facets) | { kind: "restricted"; row: Q.RestrictedRow };
+export type Card = ({ kind: "change"; row: Q.ChangeRow; status: Status; roles: string[] } & Facets) | { kind: "restricted"; row: Q.RestrictedRow };
+
+/** Who must act, as a short list for a row: the first three, then how many more. */
+function whoLine(roles: string[]): string {
+  const names = [...new Set(roles.map(roleName))];
+  return names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", ");
+}
 
 const list = (xs: string[]) => xs.map(productName).join(", ");
 
 /** One change as one line: regulator, status, title, then number, products and date. The whole row opens the change. */
 function changeRow(ctx: Ctx, c: Card): Html {
   if (c.kind === "restricted") {
-    return html`<li class="row line restricted" data-regulator="${c.row.source}" data-products="" data-sectors=""><p class="row-top">${chip(regulator(c.row.source), "reg")}<span class="status status-restricted">Not public</span></p>
+    return html`<li class="row line restricted" data-regulator="${c.row.source}" data-products="" data-sectors="" data-status="restricted" data-roles=""><p class="row-top">${chip(regulator(c.row.source), "reg")}<span class="status status-restricted">Not public</span></p>
 <h3>${icon("lock")} ${c.row.title}</h3><p class="meta">${c.row.circular_number}${c.row.issued_date ? html` · ${showDate(c.row.issued_date)}` : ""} · listed so you know it exists; the regulator has not made it public</p></li>`;
   }
   const r = c.row;
-  return html`<li class="row line" data-regulator="${r.source}" data-products="${c.products.join("|")}" data-sectors="${c.sectors.join("|")}">
+  const due = r.comply_by && r.comply_by >= ctx.today ? r.comply_by : null;
+  return html`<li class="row line" data-regulator="${r.source}" data-products="${c.products.join("|")}" data-sectors="${c.sectors.join("|")}" data-status="${c.status.replace(" ", "-")}" data-roles="${[...new Set(c.roles.map(roleKey))].join("|")}">
 <p class="row-top">${chip(regulator(r.source), "reg")}${statusBadge(c.status)}</p>
 <h3><a class="stretch" href="${`/changes/${r.slug}`}">${r.title}</a></h3>
-<p class="meta">${r.circular_number}${c.products.length ? ` · ${list(c.products)}` : ""}${r.issued ? html` · ${showDate(r.issued)}` : ""}</p>
+<p class="meta">${r.circular_number}${c.products.length ? ` · ${list(c.products)}` : ""}${r.issued ? html` · Issued ${showDate(r.issued)}` : ""}${
+    due ? html` · <span class="due-by">Comply by ${showDate(due)}</span>` : ""}</p>
+${c.roles.length ? html`<p class="meta who">Who must act: ${whoLine(c.roles)}</p>` : ""}
 <span class="go">${icon("chevron")}</span></li>`;
 }
 
 // ---- circulars (the landing)
 
-type DueItem = Deadline & { title: string; number: string; source: string } & Facets;
+type DueItem = Deadline & { title: string; number: string; source: string; roles: string[]; status: string } & Facets;
 
 function dueStrip(ctx: Ctx, items: DueItem[], until: string): Html {
   const day = (iso: string) => iso.slice(8, 10).replace(/^0/, "");
   return html`<section class="due-strip" aria-labelledby="due-h"><h2 id="due-h">Due by ${showDate(until)}</h2>
-${items.length ? html`<ol class="due">${items.map((x) => html`<li class="card" data-regulator="${x.source}" data-products="${x.products.join("|")}" data-sectors="${x.sectors.join("|")}"><time class="cal" datetime="${x.date}" title="${showDate(x.date)}"><b>${day(x.date)}</b>${showDate(x.date).split(" ")[1]}</time>
+${items.length ? html`<ol class="due">${items.map((x) => html`<li class="card" data-regulator="${x.source}" data-products="${x.products.join("|")}" data-sectors="${x.sectors.join("|")}" data-status="${x.status}" data-roles="${x.roles.join("|")}"><time class="cal" datetime="${x.date}" title="${showDate(x.date)}"><b>${day(x.date)}</b>${showDate(x.date).split(" ")[1]}</time>
 <div><p class="due-kind"><span class="kind kind-${x.kind.toLowerCase().replace(/ /g, "-")}">${x.kind}</span> <span class="rel">${fromNow(ctx, x.date)}</span></p>
-<a class="stretch" href="${`/changes/${x.slug}`}">${x.title}</a></div></li>`)}</ol>` : ""}
+<a class="stretch" href="${`/changes/${x.slug}`}">${x.title}</a>
+<p class="due-of">${regulator(x.source)}${x.products.length ? ` · ${list(x.products)}` : ""}</p></div></li>`)}</ol>` : ""}
 <p class="empty"${items.length ? raw(" hidden") : ""} data-none>Nothing falls due between ${showDate(ctx.today)} and ${showDate(until)}.</p></section>`;
 }
 
 export function circularsPage(ctx: Ctx, d: { deadlines: DueItem[]; until: string; rows: Card[]; regulators: string[];
-  sectors: string[]; products: string[] }): string {
+  sectors: string[]; products: string[]; roles: string[] }): string {
   const select = (name: string, label: string, all: string, opts: [string, string][]) =>
     html`<label class="pick"><span>${label}</span><select name="${name}"><option value="">${all}</option>${opts.map(([v, t]) => html`<option value="${v}">${t}</option>`)}</select></label>`;
   const body = html`<div class="page-head"><h1>Circulars</h1>
 <p class="page-lead">What RBI, NPCI and SEBI published, newest first: what each circular changes, who must act and by when.</p></div>
-<form class="filters" data-filters hidden aria-label="Filter the circulars">
+<details class="filter-box" data-filter-box open hidden><summary class="btn btn--secondary btn--small">Filter</summary>
+<form class="filters" data-filters aria-label="Filter the circulars">
 ${select("regulator", "Regulator", "All regulators", d.regulators.map((r) => [r, regulator(r)]))}
 ${select("sector", "Sector", "All sectors", d.sectors.map((x) => [x, productName(x)]))}
 ${select("product", "Product", "All products", d.products.map((x) => [productSlug(x), productName(x)]))}
-</form>
+${select("status", "Status", "Any status", [["upcoming", "Upcoming"], ["in-force", "In force"], ["draft", "Draft"], ["expired", "Expired"]])}
+${select("role", "Who must act", "Anyone", d.roles.map((x) => [x, roleName(x)]))}
+</form></details>
 ${dueStrip(ctx, d.deadlines, d.until)}
 <section aria-labelledby="latest-h"><h2 id="latest-h" class="visually-hidden">Latest circulars</h2>
 <ul class="rows lines" data-filtered>${d.rows.map((c) => changeRow(ctx, c))}</ul>
@@ -288,13 +301,17 @@ ${tablesChanged ? tables(tbl) : ""}${hasNotes ? html`<div class="notes-diff"><sp
 ${col(p.after_from ? `After, from ${showDate(p.after_from)}` : "After", p.after_id !== null, "Removed by this change.", newText, newNotes, p.after_tables)}</div>`;
 }
 
+/** Dates written the ISO way in an entry's text ("2027-02-25") read the way the site writes them ("25 Feb 2027"). */
+export const wordDates = (s: string) => s.replace(/\b(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b/g, (m) => showDate(m));
+
 /** Paragraph numbers the entry cites become links to those paragraphs. */
 export function citeLinks(ctx: Ctx, s: string, paras: { para_id: string; paragraph_id: number }[]): Html {
-  const safe = esc(s);
+  const safe = esc(wordDates(s));
   if (!paras.length) return raw(safe);
   const ids = new Map(paras.map((p) => [esc(p.para_id), p.paragraph_id]));
   const alt = [...ids.keys()].sort((a, b) => b.length - a.length).map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
-  return raw(safe.replace(new RegExp(`(?<![\\w).])(${alt})(?![\\w(])`, "g"),
+  // A number with "%", "per cent", "Rs" or "₹" is an amount, not a paragraph: "85% of the net loss" links nothing.
+  return raw(safe.replace(new RegExp(`(?<![\\w).₹]|Rs\\.?\\s|INR\\s)(${alt})(?![\\w(%]|\\s?per\\s?cent)`, "g"),
     (m) => `<a class="cite" href="${esc(`/paragraphs/${ids.get(m)}`)}">${m}</a>`));
 }
 
@@ -302,15 +319,55 @@ const DATES = [["draft", "Draft"], ["comments_until", "Comments until"], ["issue
   ["comply_by", "Comply by"], ["expires", "Expires"]] as const;
 
 /** The dates as steps along a line, with a marker for the day being viewed. */
-function timeline(ctx: Ctx, c: Q.ChangeDetail): Html {
-  const steps = DATES.filter(([k]) => c[k]);
-  const at = steps.findIndex(([k]) => c[k]! > ctx.today);
+export function timeline(ctx: Ctx, c: Q.ChangeDetail): Html {
+  // Dates that fall on the same day are one step: "Takes effect and comply by".
+  const steps: { keys: string[]; label: string; date: string }[] = [];
+  for (const [k, label] of DATES) {
+    const date = c[k];
+    if (!date) continue;
+    const last = steps[steps.length - 1];
+    if (last && last.date === date) { last.keys.push(k); last.label += ` and ${label.toLowerCase()}`; }
+    else steps.push({ keys: [k], label, date });
+  }
+  const at = steps.findIndex((s) => s.date > ctx.today);
   const now = html`<div class="step now"><dt>Today</dt><dd>${showDate(ctx.today)}</dd></div>`;
-  return html`<dl class="timeline">${steps.map(([k, label], i) => html`${i === at ? now : ""}<div class="step ${c[k]! <= ctx.today ? "past" : "future"}${
-    k === "comply_by" ? " key" : ""}"><dt>${label}</dt><dd>${showDate(c[k])}${
-    k === "expires" && c.expires_moved_by_slug ? html` <span class="small">(moved by <a href="${`/changes/${c.expires_moved_by_slug}`}">${c.expires_moved_by_title}</a>)</span>` : ""}${
-    c[k]! > ctx.today ? html`<span class="rel">${fromNow(ctx, c[k]!)}</span>` : ""}</dd></div>`)}${at === -1 ? now : ""}</dl>`;
+  return html`<dl class="timeline">${steps.map((s, i) => html`${i === at ? now : ""}<div class="step ${s.date <= ctx.today ? "past" : "future"}${
+    s.keys.includes("comply_by") ? " key" : ""}"><dt>${s.label}</dt><dd>${showDate(s.date)}${
+    s.keys.includes("expires") && c.expires_moved_by_slug ? html` <span class="small">(moved by <a href="${`/changes/${c.expires_moved_by_slug}`}">${c.expires_moved_by_title}</a>)</span>` : ""}${
+    s.date > ctx.today ? html`<span class="rel">${fromNow(ctx, s.date)}</span>` : ""}</dd></div>`)}${at === -1 ? now : ""}</dl>`;
 }
+
+const OP_WORD: Record<string, string> = { substitute: "replaced", insert: "added", delete: "removed" };
+const SCOPE_WORD: Record<string, string> = { footnote: "Footnote", phrase: "Words" };
+/** What an operation did, in words: "Replaced by clause 4(9) of this circular", "Footnote added". */
+export function opText(o: { operation: string; scope: string; source_clause: string | null }): string {
+  const word = OP_WORD[o.operation] ?? o.operation;
+  const what = o.scope === "paragraph" ? sentence(word) : `${SCOPE_WORD[o.scope] ?? sentence(o.scope)} ${word}`;
+  return `${what}${o.source_clause ? ` by clause ${o.source_clause} of this circular` : ""}`;
+}
+
+type AmendLine = { para_id: string; paragraph_id: number | null; label: string };
+
+/** Paragraph numbers in a run ("64 to 76"); the ends link when the paragraph exists. */
+const paraLink = (a: AmendLine) => a.paragraph_id !== null
+  ? html`<a class="cite" href="${`/paragraphs/${a.paragraph_id}`}">${a.para_id}</a>` : html`<span class="cite">${a.para_id}</span>`;
+
+/** The Amends list. A long one is shown as runs of paragraphs that had the same thing done to them, with the full list behind "Show all". */
+export function amendsList(lines: AmendLine[]): Html {
+  const full = html`<ul class="plain amends">${lines.map((a) => html`<li>${paraLink(a)} ${a.label}</li>`)}</ul>`;
+  if (lines.length <= 10) return full;
+  const runs: AmendLine[][] = [];
+  for (const a of lines) {
+    const last = runs[runs.length - 1];
+    if (last && last[0].label === a.label) last.push(a); else runs.push([a]);
+  }
+  return html`<ul class="plain amends">${runs.map((r) => r.length === 1 ? html`<li>${paraLink(r[0])} ${r[0].label}</li>`
+    : html`<li>${paraLink(r[0])} to ${paraLink(r[r.length - 1])} ${r[0].label} <span class="n">(${r.length} paragraphs)</span></li>`)}</ul>
+<details class="amends-all"><summary>Show all ${lines.length} paragraphs</summary>${full}</details>`;
+}
+
+/** Where a source link goes: the document itself, or only the regulator's list of circulars when that is all there is. */
+const originalLabel = (source: string, list: number | null) => list ? `${regulator(source)}'s list of circulars` : "regulator's original";
 
 /** Where "report a correction" goes for one entry, or null when the deployment sets none. */
 export function correctionUrl(ctx: Ctx, c: { slug: string; title: string }): string | null {
@@ -328,17 +385,17 @@ function provenance(ctx: Ctx, c: Q.ChangeDetail): Html {
   return report ? html`<p class="provenance">${REVIEW[c.review_state] ?? c.review_state}.${link}</p>` : html``;
 }
 
-export function changePage(ctx: Ctx, d: { c: Q.ChangeDetail; status: Status; tags: Q.Tag[]; roles: string[];
+export function changePage(ctx: Ctx, d: { c: Q.ChangeDetail; status: Status; tags: (Q.Tag & { href?: string })[]; roles: string[];
   paras: Q.ChangedParagraph[]; links: Q.LinkRow[]; awaiting?: Q.AwaitingRow[] }): string {
   const c = d.c;
   const awaiting = d.awaiting ?? [];
   const baseline = d.paras[0] ?? awaiting[0];
-  const pending = (a: Q.AwaitingRow) => `${a.operation}${a.scope !== "paragraph" ? `, ${a.scope} only` : ""}${a.source_clause ? `, by clause ${a.source_clause}` : ""}, from ${showDate(a.effective)}`;
-  const op = (p: Q.ChangedParagraph) => `${p.operation}${p.scope !== "paragraph" ? `, ${p.scope} only` : ""}${p.source_clause ? `, by clause ${p.source_clause}` : ""}`;
+  const pending = (a: Q.AwaitingRow) => `${opText(a)}, from ${showDate(a.effective)}`;
+  const op = (p: Q.ChangedParagraph) => opText(p);
   const body = html`<div class="page-head"><p class="crumbs"><a href="/">Circulars</a></p>
 <div class="row-top">${chip(regulator(c.source), "reg")}${statusBadge(d.status)}<span class="review">${REVIEW[c.review_state] ?? c.review_state}</span></div>
 <h1>${c.title}</h1>
-<p class="meta">${c.circular_number} · ${c.doc_title}${c.source_url ? html` · <a href="${c.source_url}" rel="noopener">regulator's original ${icon("external")}</a>` : ""}</p>
+<p class="meta">${c.circular_number} · ${c.doc_title}${c.source_url ? html` · <a href="${c.source_url}" rel="noopener">${originalLabel(c.source, c.url_is_list)} ${icon("external")}</a>` : ""}</p>
 ${provenance(ctx, c)}</div>
 
 ${timeline(ctx, c)}
@@ -349,26 +406,30 @@ ${timeline(ctx, c)}
 <div class="text">${citeLinks(ctx, c.what_changed, [...d.paras, ...awaiting.filter((a) => a.paragraph_id !== null) as { para_id: string; paragraph_id: number }[]])}</div></section>
 
 ${c.system_impact ? html`<section class="interp"><h2>System impact</h2><p class="label">Interpretation: Regex's reading of what a system must do. Not the regulator's words.</p>
-<div class="text">${c.system_impact}</div></section>` : ""}
+<div class="text">${wordDates(c.system_impact)}</div></section>` : ""}
 
 ${d.paras.length ? html`<section><h2>Old and new text</h2><p class="label">The regulator's text, before and after. Removed words are struck through, added words are marked.</p>
 ${d.paras.map((p) => html`<div class="change-para"><h3><a class="cite" href="${`/paragraphs/${p.paragraph_id}`}">${p.para_id}</a> <span class="small">${op(p)}</span></h3>
 ${sideBySide(p)}${verifyNote(p.after_verify)}</div>`)}</section>` : ""}
 
-${d.links.length ? html`<section><h2>Related circulars</h2><ul class="plain">${d.links.map((l) => html`<li>${l.kind}: ${l.slug
-    ? html`<a href="${`/changes/${l.slug}`}">${l.title}</a>` : l.title} (${l.circular_number})${l.source_url ? html`, <a href="${l.source_url}" rel="noopener">original</a>` : ""}</li>`)}</ul></section>` : ""}
+${d.links.length ? html`<section><h2>Related circulars</h2><ul class="plain">${d.links.map((l) => {
+    // A circular known only by its number is named once, not "OC-237 (OC-237)".
+    const name = l.title && l.title !== l.circular_number ? l.title : null;
+    return html`<li>${sentence(l.kind)}: ${l.slug ? html`<a href="${`/changes/${l.slug}`}">${name ?? l.circular_number}</a>` : name ?? l.circular_number}${
+      name ? ` (${l.circular_number})` : ""}${l.source_url ? html`, <a href="${l.source_url}" rel="noopener">${l.url_is_list ? originalLabel(l.source, 1) : "original"}</a>` : ""}</li>`;
+  })}</ul></section>` : ""}
 
 </div>
 
 <aside class="side facts">
-<section class="field"><h2>Who must act</h2><p>${d.roles.length ? d.roles.map((r) => chip(r, "role")) : html`<span class="empty">Not stated</span>`}</p></section>
+<section class="field"><h2>Who must act</h2><p>${d.roles.length ? [...new Set(d.roles.map(roleName))].map((r) => chip(r, "role")) : html`<span class="empty">Not stated</span>`}</p></section>
 <section class="field"><h2>Amends</h2>${baseline
     ? html`<p>${baseline.baseline_title} (${baseline.baseline_number})${baseline.baseline_url ? html`, <a href="${baseline.baseline_url}" rel="noopener">original</a>` : ""}</p>
-<ul class="plain amends">${d.paras.map((p) => html`<li><a class="cite" href="${`/paragraphs/${p.paragraph_id}`}">${p.para_id}</a> ${op(p)}</li>`)}${
-    awaiting.map((a) => html`<li>${a.paragraph_id !== null ? html`<a class="cite" href="${`/paragraphs/${a.paragraph_id}`}">${a.para_id}</a>` : html`<span class="cite">${a.para_id}</span>`} ${pending(a)}</li>`)}</ul>
+${amendsList([...d.paras.map((p) => ({ para_id: p.para_id, paragraph_id: p.paragraph_id, label: op(p) })),
+      ...awaiting.map((a) => ({ para_id: a.para_id, paragraph_id: a.paragraph_id, label: pending(a) }))])}
 ${awaiting.length ? html`<p class="verify verify-awaiting">Named by the circular. The regulator's updated text is not published yet; old and new text appear here once it is, checked against this entry.</p>` : ""}`
     : html`<p>No paragraph of a baseline. ${c.doc_type === "standalone" ? "A standalone circular: the circular as a whole is the source." : ""}</p>`}</section>
-<section class="field"><h2>Products</h2><p>${d.tags.map((t) => html`<a class="chip product" href="${`/products/${productSlug(t.product)}`}">${productName(t.product)}${t.topic ? ` · ${t.topic}` : ""}</a>`)}</p></section>
+<section class="field"><h2>Products</h2><p>${d.tags.map((t) => html`<a class="chip product" href="${t.href ?? `/products/${productSlug(t.product)}`}">${productName(t.product)}${t.topic ? ` · ${t.topic}` : ""}</a>`)}</p></section>
 ${c.depends_number ? html`<section class="field"><h2>Depends on</h2><dl class="plain"><dt>Depends on</dt><dd>${c.depends_title ?? c.depends_number} (${c.depends_number})${c.depends_url ? html`, <a href="${c.depends_url}" rel="noopener">original</a>` : ""}</dd></dl></section>` : ""}
 </aside>
 </div>`;
@@ -377,11 +438,14 @@ ${c.depends_number ? html`<section class="field"><h2>Depends on</h2><dl class="p
 
 // ---- paragraph page
 
-export function paragraphPage(ctx: Ctx, p: Q.ParagraphInfo, vs: Q.VersionRow[]): string {
+export function paragraphPage(ctx: Ctx, p: Q.ParagraphInfo, vs: Q.VersionRow[], uses: { product: string; topic: string }[] = []): string {
   const inForce = (v: Q.VersionRow) => v.valid_from <= ctx.today && (!v.valid_to || v.valid_to > ctx.today);
-  const body = html`<div class="page-head"><p class="crumbs"><a href="/products">Products</a></p>
+  const topicHref = (u: { product: string; topic: string }) => `/products/${productSlug(u.product)}/${topicSlug(u.topic)}#p-${p.id}`;
+  const first = uses[0];
+  const body = html`<div class="page-head"><p class="crumbs"><a href="/products">Products</a>${first ? html` <span>/</span> <a href="${`/products/${productSlug(first.product)}`}">${productName(first.product)}</a> <span>/</span> <a href="${topicHref(first)}">${sentence(first.topic)}</a>` : ""}</p>
 <h1>Paragraph <span class="mono">${p.para_id}</span></h1>
-<p class="meta">${p.doc_title} (${p.circular_number})${p.heading ? ` · ${p.heading}` : ""}${p.source_url ? html` · <a href="${p.source_url}" rel="noopener">regulator's original ${icon("external")}</a>` : ""}</p></div>
+<p class="meta">${p.doc_title} (${p.circular_number})${p.heading ? ` · ${p.heading}` : ""}${p.source_url ? html` · <a href="${p.source_url}" rel="noopener">${originalLabel(p.source, p.url_is_list)} ${icon("external")}</a>` : ""}</p>
+${uses.length ? html`<p class="meta uses">In Regex's map under ${uses.map((u, i) => html`${i ? ", " : ""}<a href="${topicHref(u)}">${productName(u.product)} · ${u.topic}</a>`)}.</p>` : ""}</div>
 <section class="narrow"><h2>Versions</h2><p class="label">The regulator's text, newest first. A version runs up to, but not including, the day the next one starts.</p>
 <div class="versions">${vs.map((v) => html`<article class="version${inForce(v) ? " current" : v.valid_from > ctx.today ? " later" : ""}"><p class="para-meta">
 <strong>${showDate(v.valid_from)}${v.valid_to ? ` to ${showDate(v.valid_to)}` : " onwards"}</strong>
