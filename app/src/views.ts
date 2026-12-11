@@ -6,7 +6,7 @@ import { type Piece, wordDiff } from "./textdiff.ts";
 import { type Block, markdown, parse, render } from "./structure.ts";
 import { type Term, defineTerms, termNotes } from "./glossary.ts";
 
-export type Ctx = { today: string; corrections?: string };
+export type Ctx = { today: string; corrections?: string; origin?: string };
 
 const REGULATOR: Record<string, string> = { rbi: "RBI", npci: "NPCI", sebi: "SEBI" };
 export const regulator = (s: string) => REGULATOR[s] ?? s.toUpperCase();
@@ -67,7 +67,7 @@ export function layout(ctx: Ctx, title: string, body: Html, active: Section = nu
 <main id="top">${bare ? body : html`<div class="wrap page">${body}</div>`}</main>
 <footer class="footer closing"><div class="wrap footer__in">
 <p class="footer__name">Regex</p>
-<div class="footer__cols"><div><h3>Sections</h3><ul>${link("/", "Circulars")}${link("/products", "Products")}</ul></div>
+<div class="footer__cols"><div><h3>Sections</h3><ul>${link("/", "Circulars")}${link("/products", "Products")}${link("/about", "About and coverage")}${link("/about#mcp", "Ask an AI assistant")}</ul></div>
 <div class="footer__note"><h3>How to read it</h3><p>Regex summarises circulars and links every statement to the regulator's paragraph. The regulator's own text is the authority.
 Anything marked <span class="interp-word">interpretation</span> is Regex's reading, not the regulator's.</p></div></div>
 <p class="footer__legal">Regex, regulator explorer · ${ctx.today.slice(0, 4)} · Not legal or compliance advice: the regulator's text is the authority.</p>
@@ -117,12 +117,12 @@ const list = (xs: string[]) => xs.map(productName).join(", ");
 /** One change as one line: regulator, status, title, then number, products and date. The whole row opens the change. */
 function changeRow(ctx: Ctx, c: Card): Html {
   if (c.kind === "restricted") {
-    return html`<li class="row line restricted" data-regulator="${c.row.source}" data-products="" data-sectors="" data-status="restricted" data-roles=""><p class="row-top">${chip(regulator(c.row.source), "reg")}<span class="status status-restricted">Not public</span></p>
+    return html`<li class="row line restricted" data-key="${`r${c.row.id}`}" data-regulator="${c.row.source}" data-products="" data-sectors="" data-status="restricted" data-roles=""><p class="row-top">${chip(regulator(c.row.source), "reg")}<span class="status status-restricted">Not public</span></p>
 <h3>${icon("lock")} ${c.row.title}</h3><p class="meta">${c.row.circular_number}${c.row.issued_date ? html` · ${showDate(c.row.issued_date)}` : ""} · listed so you know it exists; the regulator has not made it public</p></li>`;
   }
   const r = c.row;
   const due = r.comply_by && r.comply_by >= ctx.today ? r.comply_by : null;
-  return html`<li class="row line" data-regulator="${r.source}" data-products="${c.products.join("|")}" data-sectors="${c.sectors.join("|")}" data-status="${c.status.replace(" ", "-")}" data-roles="${[...new Set(c.roles.map(roleKey))].join("|")}">
+  return html`<li class="row line" data-key="${r.slug}" data-regulator="${r.source}" data-products="${c.products.join("|")}" data-sectors="${c.sectors.join("|")}" data-status="${c.status.replace(" ", "-")}" data-roles="${[...new Set(c.roles.map(roleKey))].join("|")}">
 <p class="row-top">${chip(regulator(r.source), "reg")}${statusBadge(c.status)}</p>
 <h3><a class="stretch" href="${`/changes/${r.slug}`}">${r.title}</a></h3>
 <p class="meta">${r.circular_number}${c.products.length ? ` · ${list(c.products)}` : ""}${r.issued ? html` · Issued ${showDate(r.issued)}` : ""}${
@@ -146,11 +146,14 @@ ${items.length ? html`<ol class="due">${items.map((x) => html`<li class="card" d
 }
 
 export function circularsPage(ctx: Ctx, d: { deadlines: DueItem[]; until: string; rows: Card[]; regulators: string[];
-  sectors: string[]; products: string[]; roles: string[] }): string {
+  sectors: string[]; products: string[]; roles: string[]; recent: number; fresh: Html }): string {
+  const due = d.deadlines.length;
   const select = (name: string, label: string, all: string, opts: [string, string][]) =>
     html`<label class="pick"><span>${label}</span><select name="${name}"><option value="">${all}</option>${opts.map(([v, t]) => html`<option value="${v}">${t}</option>`)}</select></label>`;
   const body = html`<div class="page-head"><h1>Circulars</h1>
-<p class="page-lead">What RBI, NPCI and SEBI published, newest first: what each circular changes, who must act and by when.</p></div>
+<p class="page-lead">What RBI, NPCI and SEBI published, newest first: what each circular changes, who must act and by when.</p>
+<p class="orient">${d.recent} new ${d.recent === 1 ? "circular" : "circulars"} in the last 30 days · ${due} ${due === 1 ? "date" : "dates"} to act on by ${showDate(d.until)}<span data-new-count hidden></span></p>
+${d.fresh}</div>
 <details class="filter-box" data-filter-box open hidden><summary class="btn btn--secondary btn--small">Filter</summary>
 <form class="filters" data-filters aria-label="Filter the circulars">
 ${select("regulator", "Regulator", "All regulators", d.regulators.map((r) => [r, regulator(r)]))}

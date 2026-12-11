@@ -11,7 +11,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "job"))
 
-from regex_job import amend, checks, entry, load, npci_pdf, rbi_html, summary, topics  # noqa: E402
+from regex_job import amend, checks, entry, freshness, load, npci_pdf, rbi_html, summary, topics  # noqa: E402
 from tests import util  # noqa: E402
 
 # Applied in the order their versions were published.
@@ -46,6 +46,8 @@ def make(path):
             out = summary.write(con, summary.read(f), on=TODAY)
             if out["dropped"]:
                 raise ValueError("%s: lines dropped: %s" % (f.name, out["dropped"]))
+        # The demo's reader lists the central bank's site nightly; the payments body's circulars are added by hand.
+        freshness.write(con, {"rbi": {"title_words": []}, "npci": {"inbox": "inbox/npci/"}}, {}, TODAY)
     finally:
         con.close()
     return path

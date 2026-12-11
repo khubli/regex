@@ -137,7 +137,7 @@ def read_entry(path, numbers):
 
 def build(inst):
     """Rebuild raw/regex.sqlite and raw/d1.sql from the originals in raw/, the entries and the maps."""
-    from . import amend, checks, export, load, reader, summary, topics
+    from . import amend, checks, export, freshness, load, reader, summary, topics
     if not inst.baselines():
         raise InstanceError("regex.toml names no [[baseline]]")
     inst.raw.mkdir(exist_ok=True)
@@ -179,6 +179,12 @@ def build(inst):
     for p in sorted(inst.topics.glob("*.toml")) if inst.topics.is_dir() else []:
         report["maps"].append(topics.write(db, topics.read(p)))
     today = reader.today_in_india()
+    seen = json.loads(inst.seen.read_text(encoding="utf-8")) if inst.seen.exists() else {}
+    con = sqlite3.connect(db)
+    try:
+        report["sources"] = freshness.write(con, inst.cfg.get("reader") or {}, seen, today)
+    finally:
+        con.close()
     for p in sorted(inst.summaries.glob("*.toml")) if inst.summaries.is_dir() else []:
         s = summary.read(p)
         if p.stem != summary.slug(s["product"]):
