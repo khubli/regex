@@ -40,6 +40,7 @@ export async function handle(request: Request, db: Db, today = todayInIndia(), c
   let page: string | null = null, what = "page";
   if (parts.length === 0) page = await P.circulars(db, ctx);
   else if (parts.length === 1 && parts[0] === "products") page = await P.productsPage(db, ctx);
+  else if (parts.length === 1 && parts[0] === "search") page = await P.search(db, ctx, url.searchParams.get("q") ?? "");
   else if (parts.length >= 2 && parts[0] === "products" && RETIRED.includes(parts[1])) {
     // Product addresses from before products were peers (28 Nov 2026) go to the map
     return new Response(null, { status: 301, headers: { location: "/products", "cache-control": "no-store" } });

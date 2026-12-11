@@ -20,7 +20,7 @@ Regex turns regulatory circulars into change entries a developer can act on. The
 | Products | CASA, term deposits, UPI, stock broking (see "Sectors, suites and products"); since 29 Nov 2026 also loans, trade finance, cards, money transfer, BBPS, e-mandates, KYC and AML, mutual funds and depository participants ([roadmap](roadmap.md)) | The rest of the map: NEFT, RTGS, IMPS, NACH, FX, the Across all sectors suites, other SEBI intermediaries (portfolio managers, advisers, AIFs) |
 | Baseline | RBI Commercial Banks - Interest Rate on Deposits Directions, 2025; NPCI UPI Consolidated Circular v1.0; SEBI Master Circular for Stock Brokers (17 June 2025) | Other bank types, other Master Directions, other SEBI master circulars |
 | History | Baselines plus every amendment since | Older superseded circulars |
-| Outputs | Landing page, product page, change detail, deadline view; MCP server (added 27 Nov 2026) | Ask bar, weekly digest |
+| Outputs | Landing page, product page, change detail, deadline view; MCP server (added 27 Nov 2026); search (added 11 Dec 2026) | Ask bar, weekly digest |
 | Ingestion | Nightly check of the three sources | Draft and consultation tracking |
 
 **SEBI (decided 20 Nov 2026).** SEBI was deferred because its rules cascade through exchange and depository circulars. It is now in, limited to SEBI's own circulars, with one baseline like the other two: the Master Circular for Stock Brokers, the consolidated text for one kind of intermediary. The exchange and depository circulars that pass SEBI's rules on to members stay later. Many SEBI circulars add a requirement without naming a paragraph of the master circular; those are standalone entries, as NPCI's are. SEBI folds them into the next master circular, which it reissues about once a year.
@@ -84,7 +84,7 @@ Rules that follow from the walkthroughs:
 
 ## Screens
 
-The site has two sections, and the header names only those two, so it does not grow as products are added (decided 28 Nov 2026, replacing a tab per product):
+The site has two sections, and the header names only those two, so it does not grow as products are added (decided 28 Nov 2026, replacing a tab per product). Beside them sits a search box (added 11 Dec 2026, from the UX review: readers arrive with a term such as "URCS" or "nomination" and should not have to browse):
 
 - **Circulars**: what the regulators published recently, one crisp line each.
 - **Products**: for each product, the rules that apply, gathered into one short, sharp page.
@@ -98,11 +98,12 @@ Each screen does one job. A screen that holds a whole regulator document, as the
 | Product page | Opens with "What's changing" (decided 11 Dec 2026, after the UX review, replacing the 28 Nov rule of no list of changes): the product's changes still to come, soonest first, each with its comply-by or effective date, who must act and the topics it touches, linking to the entry and the topic; then the changes issued since a date the reader can pick (90 days back by default). A change counts when it is tagged with the product or changes one of the product's paragraphs. Then the rule summary: per topic, the few rules that matter, in Regex's words, each citing its paragraphs, each topic collapsed to its first line, with a jump list of topics above. Scope, definitions, repeal and exemptions come last, under their own heading. While summaries are AI-drafted and unreviewed the page says so once, at the top. A topic is flagged when a change is still to come to it, including an RBI amendment whose updated text RBI has not published yet | Yes |
 | Topic page | The regulator's text in force for one topic of one product, each paragraph linked to its history | Yes |
 | Change detail | One entry in full: all fields, old and new text side by side, source link | Yes |
-| Ask bar | Plain-language question, answer cites the clause | Later |
+| Search | Words, in the header on every page: change entries whose title, summary, interpretation or circular number holds every word, products and topics by name, and the paragraphs in force today that hold them, with the words marked. The same matching as the MCP server's `search` | Yes (added 11 Dec 2026) |
+| Ask bar | Plain-language question, answer cites the clause. Not the same as search, which only matches words | Later |
 | Digest sign-up | Weekly email filtered by product | Later |
 | MCP connect | Setup snippet for chat assistants | Yes: `/mcp`, set up in `regex-data`'s README |
 
-The MCP server came first (27 Nov 2026): it reads the same queries as the screens, and the ask bar can reuse them later. Its answers keep regulator text, Regex's summary and its interpretation apart, as the screens do.
+The MCP server came first (27 Nov 2026): it reads the same queries as the screens, and the ask bar can reuse them later. Search is built (11 Dec 2026) on the MCP server's word search; the ask bar is still later. Its answers keep regulator text, Regex's summary and its interpretation apart, as the screens do.
 
 ## Pipeline
 

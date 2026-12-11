@@ -1,6 +1,6 @@
 // Gathers what each screen needs from the database. Kept apart from the Worker so tests can call it directly.
 import * as Q from "./db.ts";
-import { type Product, addDays, deadlines, isIsoDate, productSlug, resolveTopics, roleKey, status, stillComing, topicSlug } from "./model.ts";
+import { type Product, addDays, deadlines, isIsoDate, productName, productSlug, resolveTopics, roleKey, status, stillComing, topicSlug } from "./model.ts";
 import * as V from "./views.ts";
 
 type Ctx = V.Ctx;
@@ -185,4 +185,41 @@ export async function paragraph(db: Q.Db, ctx: Ctx, id: number): Promise<string 
   const live = new Set(products.filter((x) => x.covered).map((x) => x.name));
   const uses = (placed?.products ?? []).filter((n) => live.has(n)).map((n) => ({ product: n, topic: placed!.topic ?? p.heading ?? "Other paragraphs" }));
   return V.paragraphPage(ctx, p, versions, uses);
+}
+
+/** The words of a search, as the MCP server's search takes them: lower case, at most eight. */
+export const searchWords = (q: string) => q.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
+
+const SEARCH_SHOWN = 50;
+
+/** Search: change entries, products and topics, and the paragraphs in force today that hold every word. */
+export async function search(db: Q.Db, ctx: Ctx, q: string): Promise<string> {
+  const query = q.trim().slice(0, 200);
+  const words = searchWords(query);
+  if (!words.length) return V.searchPage(ctx, { query, words });
+  const has = (s: string) => words.every((w) => s.toLowerCase().includes(w));
+  const [products, changes, tags, ids, texts, topics, rows] = await Promise.all([Q.products(db), Q.changes(db), Q.tags(db),
+    Q.searchChanges(db, words), Q.changeTexts(db), Q.mapTopics(db), Q.searchParagraphs(db, words, ctx.today)]);
+  const tagsOf = byChange(tags);
+  const text = new Map(texts.map((t) => [t.id, t]));
+  const covered = products.filter((p) => p.covered);
+  const known = new Set(covered.map((p) => p.name));
+  const hits: V.ChangeHit[] = changes.filter((c) => ids.has(c.id)).map((c) => ({ row: c, status: status(c, ctx.today),
+    products: [...new Set((tagsOf.get(c.id) ?? []).map((t) => t.product).filter((n) => known.has(n)))],
+    text: [text.get(c.id)?.what_changed, text.get(c.id)?.system_impact].filter(Boolean).join("\n") }));
+  const places: V.PlaceHit[] = [
+    ...covered.filter((p) => has(`${productName(p.name)} ${productName(p.suite)}`)).map((p) => ({ product: p.name })),
+    ...topics.filter((t) => known.has(t.product) && has(t.topic)).map((t) => ({ product: t.product, topic: t.topic }))];
+  // Paragraphs, with the products and topic each falls under in its baseline's map
+  const maps = new Map<number, Map<number, { products: string[]; topic: string | null }>>();
+  const paragraphs: V.ParaHit[] = [];
+  for (const r of rows.slice(0, SEARCH_SHOWN)) {
+    if (!maps.has(r.document_id)) {
+      const [nodes, rules] = await Promise.all([Q.paragraphNodes(db, r.document_id), Q.topicRules(db, r.document_id)]);
+      maps.set(r.document_id, resolveTopics(nodes, rules));
+    }
+    const at = maps.get(r.document_id)!.get(r.id) ?? { products: [], topic: null };
+    paragraphs.push({ row: r, products: at.products.filter((p) => known.has(p)), topic: at.topic });
+  }
+  return V.searchPage(ctx, { query, words, changes: hits, places, paragraphs, total: rows.length });
 }
