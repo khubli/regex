@@ -1,6 +1,6 @@
 // Gathers what each screen needs from the database. Kept apart from the Worker so tests can call it directly.
 import * as Q from "./db.ts";
-import { type Product, addDays, deadlines, productSlug, resolveTopics, status, topicSlug } from "./model.ts";
+import { type Product, addDays, deadlines, productSlug, resolveTopics, roleKey, status, topicSlug } from "./model.ts";
 import * as V from "./views.ts";
 
 type Ctx = V.Ctx;
@@ -13,8 +13,10 @@ function byChange<T extends { change_id: number }>(rows: T[]): Map<number, T[]> 
 
 /** The circulars feed: what is due soon, then every change entry, newest first. The page filters it in the browser. */
 export async function circulars(db: Q.Db, ctx: Ctx): Promise<string> {
-  const [products, changes, tags, restricted] = await Promise.all([Q.products(db), Q.changes(db), Q.tags(db), Q.restricted(db)]);
+  const [products, changes, tags, restricted, roles] = await Promise.all([Q.products(db), Q.changes(db), Q.tags(db), Q.restricted(db), Q.roles(db)]);
   const tagsOf = byChange(tags);
+  const rolesOf = byChange(roles);
+  const who = (id: number) => (rolesOf.get(id) ?? []).map((r) => r.role);
   const byName = new Map(products.map((p) => [p.name, p]));
   const facets = (id: number): V.Facets => {
     const names = [...new Set((tagsOf.get(id) ?? []).map((t) => t.product).filter((n) => byName.has(n)))];
@@ -23,16 +25,18 @@ export async function circulars(db: Q.Db, ctx: Ctx): Promise<string> {
   const info = new Map(changes.map((c) => [c.slug, c]));
   const due = deadlines(changes.map((c) => ({ slug: c.slug, timeline: c })), ctx.today).map((x) => {
     const c = info.get(x.slug)!;
-    return { ...x, title: c.title, number: c.circular_number, source: c.source, ...facets(c.id) };
+    return { ...x, title: c.title, number: c.circular_number, source: c.source, roles: [...new Set(who(c.id).map(roleKey))],
+      status: status(c, ctx.today).replace(" ", "-"), ...facets(c.id) };
   });
   const rows: (V.Card & { date: string })[] = [
-    ...changes.map((c) => ({ kind: "change" as const, row: c, status: status(c, ctx.today), ...facets(c.id), date: c.issued ?? "" })),
+    ...changes.map((c) => ({ kind: "change" as const, row: c, status: status(c, ctx.today), roles: who(c.id), ...facets(c.id), date: c.issued ?? "" })),
     ...restricted.map((r) => ({ kind: "restricted" as const, row: r, date: r.issued_date ?? "" }))];
   rows.sort((a, b) => b.date.localeCompare(a.date));
   const covered = products.filter((p) => p.covered);
   const regulators = [...new Set([...changes.map((c) => c.source), ...restricted.map((r) => r.source)])].sort();
   return V.circularsPage(ctx, { deadlines: due, until: addDays(ctx.today, 90), rows, regulators,
-    sectors: [...new Set(covered.map((p) => p.sector))], products: covered.map((p) => p.name) });
+    sectors: [...new Set(covered.map((p) => p.sector))], products: covered.map((p) => p.name),
+    roles: [...new Set(roles.map((r) => roleKey(r.role)))].sort() });
 }
 
 /** The map of sectors, suites and products; products nothing covers yet are greyed out. */
@@ -109,14 +113,24 @@ export async function topic(db: Q.Db, ctx: Ctx, slug: string, topicKey: string):
 export async function change(db: Q.Db, ctx: Ctx, slug: string): Promise<string | null> {
   const c = await Q.change(db, slug);
   if (!c) return null;
-  const [tags, roles, paras, links, awaiting] = await Promise.all([Q.tags(db), Q.roles(db), Q.changedParagraphs(db, c.id),
-    Q.links(db, c.document_id), Q.awaiting(db, c.id)]);
-  return V.changePage(ctx, { c, status: status(c, ctx.today), tags: tags.filter((t) => t.change_id === c.id),
+  const [tags, roles, paras, links, awaiting, mapped] = await Promise.all([Q.tags(db), Q.roles(db), Q.changedParagraphs(db, c.id),
+    Q.links(db, c.document_id), Q.awaiting(db, c.id), Q.mappedTopics(db)]);
+  // A product chip opens the topic the change touches when the product's map has that topic, else the product.
+  const onMap = new Set(mapped.map((m) => `${m.product}|${m.topic}`));
+  const mine = tags.filter((t) => t.change_id === c.id).map((t) => ({ ...t,
+    href: t.topic && onMap.has(`${t.product}|${t.topic}`) ? `/products/${productSlug(t.product)}/${topicSlug(t.topic)}` : undefined }));
+  return V.changePage(ctx, { c, status: status(c, ctx.today), tags: mine,
     roles: roles.filter((r) => r.change_id === c.id).map((r) => r.role), paras, links, awaiting });
 }
 
 export async function paragraph(db: Q.Db, ctx: Ctx, id: number): Promise<string | null> {
   const p = await Q.paragraph(db, id);
   if (!p) return null;
-  return V.paragraphPage(ctx, p, await Q.versions(db, id));
+  const [versions, nodes, rules, products] = await Promise.all([Q.versions(db, id), Q.paragraphNodes(db, p.document_id),
+    Q.topicRules(db, p.document_id), Q.products(db)]);
+  // Where Regex's map places this paragraph: each product it belongs to, and its topic there.
+  const placed = rules.length ? resolveTopics(nodes, rules).get(p.id) : undefined;
+  const live = new Set(products.filter((x) => x.covered).map((x) => x.name));
+  const uses = (placed?.products ?? []).filter((n) => live.has(n)).map((n) => ({ product: n, topic: placed!.topic ?? p.heading ?? "Other paragraphs" }));
+  return V.paragraphPage(ctx, p, versions, uses);
 }

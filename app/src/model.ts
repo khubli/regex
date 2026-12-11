@@ -94,3 +94,22 @@ export function resolveTopics(paras: ParaNode[], rules: MapRule[]): Map<number, 
   }
   return out;
 }
+
+// Short forms that stay in capitals in a role ("psp banks" is "PSP banks"); a plural keeps its small s ("PSPs").
+const ACRONYMS = new Set(["psp", "upi", "kra", "amc", "npci", "rbi", "sebi", "kyc", "nbfc", "tpap", "pa", "pso", "bbps", "neft", "rtgs",
+  "imps", "ppi", "dp", "rta", "mf", "aif", "fpi", "nri", "aml", "ckycrr", "mii", "rrb", "ucb", "sfb", "lsp", "dla", "re"]);
+
+/** How a role reads on screen: sentence case, short forms in capitals, one spelling of "recognised". */
+export function roleName(role: string): string {
+  const words = role.trim().replace(/\brecogni[sz]ed\b/gi, "recognised").split(/\s+/).map((w) => {
+    const low = w.toLowerCase();
+    if (ACRONYMS.has(low)) return low.toUpperCase();
+    if (low.endsWith("s") && ACRONYMS.has(low.slice(0, -1))) return low.slice(0, -1).toUpperCase() + "s";
+    return w;
+  });
+  const out = words.join(" ");
+  return out.charAt(0).toUpperCase() + out.slice(1);
+}
+
+/** The key a role is filtered by: one spelling, lower case. */
+export const roleKey = (role: string) => role.trim().toLowerCase().replace(/\brecognized\b/g, "recognised");

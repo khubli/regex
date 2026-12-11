@@ -36,9 +36,14 @@ test("circulars: the header's two sections, dates due in the next 90 days, one l
   assert.match(latest, /data-products="term deposits" data-sectors="banking"/);
   assert.match(latest, /· Term deposits · /);                       // products named in the line, not as chips
   assert.doesNotMatch(latest, /chip product|chip role/);
+  assert.match(latest, / · Issued \d+ \w+ 2031/);                     // the date says which date it is
+  assert.match(latest, /<p class="meta who">Who must act: /);
+  assert.match(latest, /data-status="upcoming" data-roles="[^"]+"/);
   assert.match(latest, /Not public<\/span><\/p>\n<h3>.*Operating circular 13/);
   const filters = body.split("<form class=\"filters\"")[1].split("</form>")[0];
-  assert.match(filters, /data-filters hidden/);                     // shown by the script; without it every row stays
+  assert.match(body, /<details class="filter-box" data-filter-box open hidden>/);   // shown by the script; without it every row stays
+  assert.match(filters, /<select name="status">/);
+  assert.match(filters, /<select name="role">[^]*<option value="lantern banks">Lantern banks<\/option>/);
   assert.match(filters, /<option value="sebi">SEBI|<option value="rbi">RBI/);
   assert.match(filters, /<option value="term-deposits">Term deposits<\/option>/);
   assert.doesNotMatch(filters, /value="loans"/);                     // not covered yet
@@ -160,7 +165,7 @@ test("change detail: fields, old and new text side by side, interpretation kept 
   assert.match(body, /Hand-written entry/);
   assert.match(body, /<dt>Comments until<\/dt><dd>20 May 2031/);
   assert.match(body, /<dt>Depends on<\/dt><dd>Lantern Banks \(Liquidity\) Directions, 2031/);
-  assert.match(body, /chip role">lantern banks/);
+  assert.match(body, /chip role">Lantern banks/);
   const old = section(body, "Old and new text");
   assert.match(old, /<ins>/);
   assert.match(old, /Not in the document before this change/);    // 5(2)(iii) is an insert
@@ -170,14 +175,15 @@ test("change detail: fields, old and new text side by side, interpretation kept 
   assert.match(impact, /Interpretation: Regex's reading/);
   assert.ok(body.indexOf("<h2>What changed") < body.indexOf("<h2>System impact"));
   assert.doesNotMatch(what, /Interpretation/);
-  assert.match(body, /href="https:\/\/example.invalid\/cbm\/77" rel="noopener">regulator's original/);
+  assert.match(body, /href="https:\/\/example.invalid\/cbm\/77" rel="noopener">regulator(&#39;|')s original/);
   assert.match(body, /<p class="crumbs"><a href="\/">Circulars<\/a><\/p>/);
-  assert.match(section(body, "Products"), /<a class="chip product" href="\/products\/term-deposits">Term deposits · interest rates<\/a>/);
+  assert.match(section(body, "Products"), /<a class="chip product" href="\/products\/term-deposits\/interest-rates">Term deposits · interest rates<\/a>/);   // the topic it touches
+  assert.equal((await get("/products/term-deposits/interest-rates")).status, 200);
 });
 
 test("a footnote-only change compares the footnotes, and a moved expiry names who moved it", async () => {
   const { body } = await get("/changes/meridia-jars-amendment-2031");
-  assert.match(body, /substitute, footnote only, by clause 2\(i\)/);
+  assert.match(body, /Footnote replaced by clause 2\(i\) of this circular/);
   assert.match(body, /<span class="small">Footnotes<\/span>/);
   assert.match(body, /15 Aug 2031 <span class="small">\(moved by <a href="\/changes\/meridia-jars-third-amendment-2031">/);
 });
@@ -185,7 +191,7 @@ test("a footnote-only change compares the footnotes, and a moved expiry names wh
 test("a standalone circular has no paragraphs and says the circular is the source", async () => {
   const { body } = await get("/changes/tidepay-oc-12");
   assert.match(body, /A standalone circular: the circular as a whole is the source/);
-  assert.match(body, /refers to: Tidepay Consolidated Circular/);
+  assert.match(body, /Refers to: Tidepay Consolidated Circular/);
   assert.doesNotMatch(body, /<h2>Old and new text/);
 });
 
@@ -196,6 +202,9 @@ test("paragraph page lists every version, the one in force marked", async () => 
   assert.equal((body.match(/<article class="version/g) ?? []).length, 2);
   assert.match(body, /1 Sep 2031 onwards[\s\S]*not yet in force[\s\S]*Introduced by/);
   assert.match(body, /<article class="version current">[\s\S]*As issued in CBM\/DOR\/2031-32\/41/);
+  // the way back: the product and topic the map puts it under
+  assert.match(body, /<p class="crumbs"><a href="\/products">Products<\/a> <span>\/<\/span> <a href="\/products\/casa">CASA<\/a> <span>\/<\/span> <a href="\/products\/casa\/disclosures#p-\d+">Disclosures<\/a><\/p>/);
+  assert.match(body, /In Regex's map under <a href="\/products\/casa\/disclosures#p-\d+">CASA · disclosures<\/a>, <a href="\/products\/term-deposits\/disclosures#p-\d+">Term deposits · disclosures<\/a>/);
 });
 
 test("a later today changes what is in force, and an ?on= date is ignored", async () => {
@@ -223,8 +232,8 @@ test("an AI-drafted amendment says so, lists the paragraphs awaiting the regulat
   assert.match(body, /class="provenance ai"[^]*?AI-drafted\.<\/strong>[^]*?fake-1, prompt draft-entry-v1/);
   assert.match(body, /href="https:\/\/example.invalid\/report\?title=Correction:\+meridia-jars-fourth-amendment-2031"/);
   const amends = section(body, "Amends");
-  assert.match(amends, /<a class="cite" href="\/paragraphs\/\d+">4\(2\)<\/a> substitute, by clause 2, from 1 Oct 2031/);
-  assert.match(amends, /5\(4\)<\/a> substitute, footnote only, by clause 3/);
+  assert.match(amends, /<a class="cite" href="\/paragraphs\/\d+">4\(2\)<\/a> Replaced by clause 2 of this circular, from 1 Oct 2031/);
+  assert.match(amends, /5\(4\)<\/a> Footnote replaced by clause 3 of this circular/);
   assert.match(amends, /updated text is not published yet/);
   assert.doesNotMatch(body, /<h2>Old and new text/);
   assert.match(section(body, "What changed"), /<a class="cite" href="\/paragraphs\/\d+">4\(2\)<\/a>/);
@@ -235,4 +244,8 @@ test("without a corrections address no correction link is shown", async () => {
   assert.doesNotMatch(body, /Report a correction/);
   const hand = await handle(new Request("https://regex.test/changes/tidepay-oc-12"), db, TODAY, "https://example.invalid/r/{slug}");
   assert.match(await hand.text(), /Hand-written entry\. <a href="https:\/\/example.invalid\/r\/tidepay-oc-12"/);
+});
+
+test("the footer says it is not legal advice", async () => {
+  assert.match((await get("/")).body, /Not legal or compliance advice/);
 });

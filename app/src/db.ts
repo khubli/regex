@@ -106,14 +106,14 @@ export const comingChanges = (db: Db, documentId: number, on: string) =>
 
 export type ChangeDetail = ChangeRow & {
   what_changed: string; system_impact: string | null; provider: string | null; model: string | null; prompt_version: string | null;
-  document_id: number; doc_title: string; source_url: string | null; doc_type: string;
+  document_id: number; doc_title: string; source_url: string | null; url_is_list: number | null; doc_type: string;
   expires_moved_by_slug: string | null; expires_moved_by_title: string | null;
   depends_number: string | null; depends_title: string | null; depends_url: string | null;
 };
 
 export const change = (db: Db, slug: string) =>
   first<ChangeDetail>(db, `SELECT c.id, c.slug, c.title, c.review_state, c.what_changed, c.system_impact, c.provider, c.model, c.prompt_version,
-      d.id AS document_id, d.circular_number, d.title AS doc_title, d.source_url, d.type AS doc_type, d.access, d.issued_date AS doc_issued,
+      d.id AS document_id, d.circular_number, d.title AS doc_title, d.source_url, (SELECT COUNT(*) > 1 FROM document x WHERE x.source_url = d.source_url) AS url_is_list, d.type AS doc_type, d.access, d.issued_date AS doc_issued,
       s.name AS source, t.draft, t.comments_until, COALESCE(t.issued, d.issued_date) AS issued, t.effective, t.comply_by, t.expires,
       m.slug AS expires_moved_by_slug, m.title AS expires_moved_by_title,
       dep.circular_number AS depends_number, dep.title AS depends_title, dep.source_url AS depends_url
@@ -154,21 +154,31 @@ export const awaiting = (db: Db, changeId: number) =>
     LEFT JOIN paragraph p ON p.document_id = a.document_id AND p.para_id = a.para_id
     WHERE a.change_id = ? ORDER BY COALESCE(p.position, 1e9), a.para_id`, changeId);
 
-export type LinkRow = { kind: string; circular_number: string; title: string; source_url: string | null; slug: string | null };
+export type LinkRow = { kind: string; circular_number: string; title: string; source_url: string | null; url_is_list: number | null;
+  source: string; slug: string | null };
 
 /** Documents the change's circular links to, other than the baseline it amends, with their own change if entered. */
 export const links = (db: Db, documentId: number) =>
-  all<LinkRow>(db, `SELECT l.kind, d.circular_number, d.title, d.source_url,
-      (SELECT c.slug FROM change c WHERE c.document_id = d.id ORDER BY c.id LIMIT 1) AS slug
+  all<LinkRow>(db, `SELECT l.kind, d.circular_number, d.title, d.source_url, (SELECT COUNT(*) > 1 FROM document x WHERE x.source_url = d.source_url) AS url_is_list,
+      (SELECT s.name FROM source s WHERE s.id = d.source_id) AS source, (SELECT c.slug FROM change c WHERE c.document_id = d.id ORDER BY c.id LIMIT 1) AS slug
     FROM document_link l JOIN document d ON d.id = l.to_document
     WHERE l.from_document = ? AND l.kind != 'amends' ORDER BY d.circular_number`, documentId);
 
 export type ParagraphInfo = { id: number; para_id: string; heading: string | null; document_id: number;
-  circular_number: string; doc_title: string; source_url: string | null };
+  circular_number: string; doc_title: string; source_url: string | null; url_is_list: number | null; source: string };
 
 export const paragraph = (db: Db, id: number) =>
-  first<ParagraphInfo>(db, `SELECT p.id, p.para_id, p.heading, p.document_id, d.circular_number, d.title AS doc_title, d.source_url
-    FROM paragraph p JOIN document d ON d.id = p.document_id WHERE p.id = ?`, id);
+  first<ParagraphInfo>(db, `SELECT p.id, p.para_id, p.heading, p.document_id, d.circular_number, d.title AS doc_title, d.source_url,
+      (SELECT COUNT(*) > 1 FROM document x WHERE x.source_url = d.source_url) AS url_is_list, s.name AS source
+    FROM paragraph p JOIN document d ON d.id = p.document_id JOIN source s ON s.id = d.source_id WHERE p.id = ?`, id);
+
+/** Each product and topic the topic maps pair, so a change's product chip can open its topic. */
+export const mappedTopics = (db: Db) =>
+  all<{ product: string; topic: string }>(db, `SELECT DISTINCT p.name AS product, t.name AS topic FROM
+      (SELECT document_id, para_id, product_id, topic_id FROM topic_map
+       UNION SELECT a.document_id, a.para_id, a.product_id, m.topic_id FROM topic_map_also a
+         JOIN topic_map m ON m.document_id = a.document_id AND m.para_id = a.para_id) x
+    JOIN product p ON p.id = x.product_id JOIN topic t ON t.id = x.topic_id`);
 
 export type VersionRow = Version & { introduced_number: string; slug: string | null; title: string | null };
 
