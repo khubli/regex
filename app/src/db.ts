@@ -266,3 +266,22 @@ export async function ruleSummary(db: Db, productId: number, on: string): Promis
       WHERE s.product_id = ? ORDER BY c.summary_id, c.position`, productId)]);
   return lines.map((l) => ({ ...l, cites: cites.filter((c) => c.summary_id === l.id) }));
 }
+
+// For the freshness line, the About page, the feeds and the calendar.
+
+export type FreshRow = { source: string; how: string | null; down_since: string | null; built: string | null; newest: string | null };
+
+/** Each regulator: how its circulars arrive (null before the build records it), and its newest circular's date. */
+export const freshness = (db: Db) =>
+  all<FreshRow>(db, `SELECT s.name AS source, st.how, st.down_since, st.built,
+      (SELECT MAX(x) FROM (SELECT COALESCE(t.issued, d.issued_date) AS x FROM change c JOIN document d ON d.id = c.document_id
+           LEFT JOIN timeline t ON t.change_id = c.id WHERE d.source_id = s.id
+         UNION ALL SELECT d.issued_date FROM document d WHERE d.source_id = s.id AND d.access = 'restricted')) AS newest
+    FROM source s LEFT JOIN source_status st ON st.source_id = s.id ORDER BY s.name`);
+
+export type FeedRow = ChangeRow & { what_changed: string };
+
+/** Every change with Regex's summary, newest first, for the feeds. */
+export const feedChanges = (db: Db) =>
+  all<FeedRow>(db, `SELECT x.*, c.what_changed FROM (${CHANGE}) x JOIN change c ON c.id = x.id
+    ORDER BY COALESCE(x.issued, '') DESC, x.id DESC`);

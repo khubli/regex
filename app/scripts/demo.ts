@@ -38,7 +38,13 @@ while (queue.length) {
   const res = await handle(new Request("https://demo.invalid" + path), db, TODAY);
   if (res.status !== 200) throw new Error(`${path}: ${res.status}`);
   const html = await res.text();
-  for (const m of html.matchAll(/href="(\/(?:products|changes|paragraphs)(?:\/[^"#?]+)?)"/g)) queue.push(decodeURI(m[1]));
+  if (/\.(xml|ics)$/.test(path)) {         // a feed or a calendar: written as the file itself
+    const file = join(out, ...path.split("/").filter(Boolean));
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, html);
+    continue;
+  }
+  for (const m of html.matchAll(/href="(\/(?:products|changes|paragraphs|about|feeds|calendar)(?:\/[^"#?]+)?)"/g)) queue.push(decodeURI(m[1]));
   const file = join(out, ...path.split("/").filter(Boolean).map(encodeURIComponent), "index.html");
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, rebase(html));
