@@ -14,6 +14,10 @@ what_changed must cite every paragraph the entry names. Paragraphs an RBI amendm
 names are entered as `awaiting`: they are applied, and checked, only when RBI publishes
 its own updated version of the baseline (regex_job.amend).
 
+Since draft-entry-v5 the model answers What changed in parts (a lead, themed points, a table of
+key numbers before and now) and System impact as a list of steps; code joins them into the
+plain-text shape regex_job.structure describes, so the page can show them structured.
+
 A regulator can have several baselines (RBI's deposits and KYC Directions, say). The context
 lists them all, each with the products its topic map gives it and an optional scope line from
 regex.toml, and the prompt is built from that, so a new baseline needs no change here.
@@ -23,7 +27,9 @@ import json
 import pathlib
 import re
 
-PROMPT_VERSION = "draft-entry-v4"
+from . import structure
+
+PROMPT_VERSION = "draft-entry-v5"
 PROMPTS = pathlib.Path(__file__).resolve().parent / "prompts"
 PRODUCTS = ("casa", "term deposits", "upi", "stock broking")    # the MVP's products: used only when no topic map names any
 DEFAULT_ROLES = ("commercial banks", "remitter banks", "beneficiary banks", "psp banks", "payee psps",
@@ -36,6 +42,18 @@ REGULATOR = {"rbi": "the Reserve Bank of India (RBI)", "npci": "the National Pay
 
 _date = {"type": ["string", "null"], "pattern": r"^\d{4}-\d{2}-\d{2}$"}
 _text = {"type": "string", "minLength": 1}
+_what_changed = {
+    "type": "object", "required": ["lead", "themes", "key_numbers"], "additionalProperties": False,
+    "properties": {
+        "lead": _text,
+        "themes": {"type": "array", "maxItems": 5, "items": {
+            "type": "object", "required": ["heading", "points"], "additionalProperties": False,
+            "properties": {"heading": {"type": ["string", "null"]},
+                           "points": {"type": "array", "minItems": 1, "maxItems": 6, "items": _text}}}},
+        "key_numbers": {"type": "array", "maxItems": 8, "items": {
+            "type": "object", "required": ["what", "before", "now"], "additionalProperties": False,
+            "properties": {"what": _text, "before": {"type": ["string", "null"]}, "now": _text}}}}}
+LIMITS = {"lead": 45, "point": 40, "what_changed": 300, "step": 35}     # words; over them a draft is flagged, not refused
 SCHEMA = {
     "type": "object",
     "required": ["relevance", "relevance_reason", "baseline", "circular", "entry"],
@@ -52,8 +70,8 @@ SCHEMA = {
             "required": ["title", "what_changed", "system_impact", "who_must_act", "products", "timeline", "paragraphs", "links"],
             "properties": {
                 "title": _text,
-                "what_changed": _text,
-                "system_impact": {"type": ["string", "null"]},
+                "what_changed": _what_changed,
+                "system_impact": {"type": ["array", "null"], "maxItems": 8, "items": _text},
                 "who_must_act": {"type": "array", "items": _text},
                 "products": {"type": "array", "minItems": 1, "items": {
                     "type": "object", "required": ["product", "topic"],
@@ -139,7 +157,7 @@ def build_prompt(item: dict, document_text: str, ctx: dict, *, file_names=()) ->
     parts = ["Paragraph ids of %s (%s), in order (an id with a heading after it starts a part or chapter):\n%s"
              % (b["number"], b["title"], ", ".join(b["ids"])) for b in mine if b.get("ids")]
     baseline_ids = "\n\n".join(parts) or "No baseline paragraphs are loaded for this regulator."
-    example = (PROMPTS.parent.parent.parent / "samples" / "entries" / "meridia-jars-second-amendment-2031.toml")
+    example = (PROMPTS.parent.parent.parent / "samples" / "entries" / "meridia-jars-amendment-2031.toml")
     example_text = example.read_text(encoding="utf-8") if example.exists() else ""
     real = ctx.get("examples") or []
     examples_real = ("\nReal entries written by hand for this regulator, for style and level of detail:\n"
@@ -196,7 +214,8 @@ def check(answer: dict, item: dict, ctx: dict) -> dict:
         doc["access"] = "restricted"
         return {"decision": "listed only", "entry": {"slug": slug, "circular": doc}, "flags": flags}
 
-    e = answer["entry"]
+    e = dict(answer["entry"])
+    e["what_changed"], e["system_impact"] = _shape(e, flags)
     timeline = {k: _iso(v) for k, v in e["timeline"].items() if v}
     mine = baselines_of(ctx, src)
     base = {}
@@ -265,6 +284,29 @@ def check(answer: dict, item: dict, ctx: dict) -> dict:
         "baseline": base.get("number") if paragraphs else None, "awaiting": paragraphs,
     }
     return {"decision": "drafted", "entry": entry, "flags": flags}
+
+
+def _shape(e: dict, flags: list) -> tuple:
+    """What changed and System impact as page text, from v5's parts (or as given, from an older answer)."""
+    wc, si = e["what_changed"], e.get("system_impact")
+    if isinstance(wc, dict):
+        if structure.words(wc["lead"]) > LIMITS["lead"]:
+            flags.append("the lead runs to %d words" % structure.words(wc["lead"]))
+        long = [p for t in wc["themes"] for p in t["points"] if structure.words(p) > LIMITS["point"]]
+        if long:
+            flags.append("%d point(s) run past %d words" % (len(long), LIMITS["point"]))
+        wc = structure.compose(wc["lead"], wc["themes"], wc["key_numbers"])
+    if isinstance(si, list):
+        if any(structure.words(x) > LIMITS["step"] for x in si):
+            flags.append("a System impact item runs past %d words" % LIMITS["step"])
+        si = structure.checklist(si) or None
+    if structure.words(wc) > LIMITS["what_changed"]:
+        flags.append("what_changed runs to %d words" % structure.words(wc))
+    for k, v in (("what_changed", wc), ("system_impact", si)):
+        bad = structure.problems(v or "")
+        if bad:
+            raise DraftError("%s: %s" % (k, "; ".join(bad)))
+    return wc, si
 
 
 def _squash(s):

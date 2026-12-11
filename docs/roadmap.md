@@ -20,6 +20,7 @@ What is built, where things stand, and what comes next. The decisions behind eac
 | Product rollout | A regulator can have several baselines. Ten baselines added to the four original products' three | 29 Nov to 2 Dec |
 | Cyber and IT, Outsourcing | Three RBI Directions as baselines under Across all sectors: Cybersecurity and Technology Risk, Digital Payment Security Controls (also on Cards) and Managing Risks in Outsourcing (its IT chapter also on Cyber and IT) | 5 Dec |
 | Customer service and grievances | Three RBI documents under Across all sectors: the Responsible Business Conduct Directions (their deposit, card liability, lending and export credit parts also on CASA, term deposits, cards, loans and trade finance), the Internal Ombudsman Directions and the Integrated Ombudsman Scheme, 2026 (a third RBI PDF layout) | 8 Dec |
+| Structured entries | From the UX review: entries with a lead line, themed points and a Key numbers table; System impact as a checklist; Copy as Markdown; abbreviations defined on tap; drafting prompt v5 and shorter rule-summary lines (v2) | 11 Dec |
 | Search | A search box in the header over change entries, products and topics, and the rules in force today, on the MCP server's word search (UX review, fix 4) | 11 Dec |
 
 ### Products covered

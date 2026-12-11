@@ -3,6 +3,8 @@ import { Html, esc, html, raw } from "./html.ts";
 import type * as Q from "./db.ts";
 import { type Deadline, type Product, type Status, isHousekeeping, productName, productSlug, roleKey, roleName, showDate, topicSlug } from "./model.ts";
 import { type Piece, wordDiff } from "./textdiff.ts";
+import { type Block, markdown, parse, render } from "./structure.ts";
+import { type Term, defineTerms, termNotes } from "./glossary.ts";
 
 export type Ctx = { today: string; corrections?: string; origin?: string };
 
@@ -469,6 +471,22 @@ function provenance(ctx: Ctx, c: Q.ChangeDetail): Html {
   return report ? html`<p class="provenance">${REVIEW[c.review_state] ?? c.review_state}.${link}</p>` : html``;
 }
 
+/** An entry as Markdown, for a ticket or a document: the page's Copy as Markdown button copies it, with the page's link. */
+export function entryMarkdown(c: Q.ChangeDetail, status: Status, roles: string[], wc: Block[], si: Block[]): string {
+  const due = c.comply_by ?? c.effective;
+  return [
+    `## ${c.title}`,
+    [`${regulator(c.source)} ${c.circular_number}, ${c.doc_title}.`, `Status: ${sentence(status)}.`,
+      due ? `${c.comply_by ? "Comply by" : "Takes effect"} ${showDate(due)}.` : "",
+      roles.length ? `Who must act: ${roles.join(", ")}.` : ""].filter(Boolean).join(" "),
+    c.source_url ? `Regulator's original: ${c.source_url}` : "",
+    "### What changed", "_Regex's summary of the regulator's text._", markdown(wc, { level: 4 }),
+    si.length ? "### System impact" : "", si.length ? "_Interpretation: Regex's reading of what a system must do. Not the regulator's words._" : "",
+    si.length ? markdown(si, { checklist: true, level: 4 }) : "",
+    c.review_state === "ai_drafted" ? "_AI-drafted by Regex and checked by code, not yet by a person._" : "",
+  ].filter(Boolean).join("\n\n");
+}
+
 export function changePage(ctx: Ctx, d: { c: Q.ChangeDetail; status: Status; tags: (Q.Tag & { href?: string })[]; roles: string[];
   paras: Q.ChangedParagraph[]; links: Q.LinkRow[]; awaiting?: Q.AwaitingRow[] }): string {
   const c = d.c;
@@ -476,6 +494,13 @@ export function changePage(ctx: Ctx, d: { c: Q.ChangeDetail; status: Status; tag
   const baseline = d.paras[0] ?? awaiting[0];
   const pending = (a: Q.AwaitingRow) => `${opText(a)}, from ${showDate(a.effective)}`;
   const op = (p: Q.ChangedParagraph) => opText(p);
+  // What changed and System impact: the plain-text shape (structure.ts), cited paragraphs linked, terms defined once.
+  const seen = new Set<Term>();
+  const citable = [...d.paras, ...awaiting.filter((a) => a.paragraph_id !== null) as { para_id: string; paragraph_id: number }[]];
+  const cited = (t: string) => raw(defineTerms(citeLinks(ctx, t, citable).value, seen));
+  const plain = (t: string) => raw(defineTerms(esc(t), seen));         // dates already in words (below)
+  const wc = parse(wordDates(c.what_changed)), si = parse(c.system_impact ? wordDates(c.system_impact) : null);
+  const copyButton = html`<button type="button" class="copy-md" data-copy="entry-md" hidden>Copy as Markdown</button>`;
   const body = html`<div class="page-head"><p class="crumbs"><a href="/">Circulars</a></p>
 <div class="row-top">${chip(regulator(c.source), "reg")}${statusBadge(d.status)}<span class="review">${REVIEW[c.review_state] ?? c.review_state}</span></div>
 <h1>${c.title}</h1>
@@ -486,11 +511,12 @@ ${timeline(ctx, c)}
 
 <div class="with-side detail">
 <div class="main">
-<section class="regulator"><h2>What changed</h2><p class="label">Regex's summary of the regulator's text</p>
-<div class="text">${citeLinks(ctx, c.what_changed, [...d.paras, ...awaiting.filter((a) => a.paragraph_id !== null) as { para_id: string; paragraph_id: number }[]])}</div></section>
+<section class="regulator"><div class="section-head"><h2>What changed</h2>${copyButton}</div><p class="label">Regex's summary of the regulator's text</p>
+<div class="text summary">${render(wc, cited)}</div></section>
 
 ${c.system_impact ? html`<section class="interp"><h2>System impact</h2><p class="label">Interpretation: Regex's reading of what a system must do. Not the regulator's words.</p>
-<div class="text">${wordDates(c.system_impact)}</div></section>` : ""}
+<div class="text summary">${render(si, plain, { checklist: true })}</div></section>` : ""}
+${raw(termNotes(seen))}<template id="entry-md">${entryMarkdown(c, d.status, d.roles, wc, si)}</template>
 
 ${d.paras.length ? html`<section><h2>Old and new text</h2><p class="label">The regulator's text, before and after. Removed words are struck through, added words are marked.</p>
 ${d.paras.map((p) => html`<div class="change-para"><h3><a class="cite" href="${`/paragraphs/${p.paragraph_id}`}">${p.para_id}</a> <span class="small">${op(p)}</span></h3>

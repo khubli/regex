@@ -442,6 +442,37 @@ ins { background: var(--ins); color: var(--ins-ink); text-decoration: none; padd
 .version .para-meta { margin: 0 0 var(--s-2); }
 .version .para-meta strong { color: var(--ink); font-weight: 500; }
 
+/* ---- an entry's structured summary: lead, themes, points, Key numbers, System impact as a checklist, terms */
+.section-head { display: flex; justify-content: space-between; align-items: center; gap: var(--s-3); flex-wrap: wrap; }
+.copy-md { min-height: 36px; padding: 0 var(--s-3); border: 1px solid var(--line-strong); border-radius: var(--r-btn); background: transparent;
+  color: var(--ink); font: 500 var(--t-small)/1 var(--font-text); cursor: pointer; }
+.copy-md:hover { background: color-mix(in oklab, var(--ink) 6%, transparent); }
+.summary { white-space: normal; }
+.summary > p { white-space: pre-line; margin: 0 0 var(--s-3); }
+.summary > p.lead { font-weight: 500; }
+.summary > * + .theme { margin-top: var(--s-4); }
+.summary .theme { margin: 0 0 var(--s-1) !important; font: 600 var(--t-body)/1.4 var(--font-text); letter-spacing: 0; }
+.summary .points, .summary .checklist { margin: 0 0 var(--s-3); padding-left: 1.2em; font-size: var(--t-body); line-height: 1.55; }
+.summary .points li + li, .summary .checklist li + li { margin-top: var(--s-1); }
+.summary .checklist { list-style: none; padding-left: 0; }
+.summary .checklist li { display: flex; gap: var(--s-2); align-items: baseline; }
+.summary .checklist .box { flex: none; width: 14px; height: 14px; border: 1.5px solid var(--interp); border-radius: 3px; transform: translateY(2px); }
+.summary .run-in { font-weight: 600; }
+.summary .table-wrap { font-size: var(--t-body); }
+.summary table th, .summary table td { font-size: 15px; }
+.summary thead th { font-weight: 500; color: var(--muted); background: color-mix(in oklab, var(--ink) 3%, var(--window)); }
+.summary tbody th { font-weight: 500; }
+.summary .table-wrap tbody tr:first-child td { font-weight: 400; background: none; }
+.summary tbody tr:last-child > * { border-bottom: 0; }
+.key-numbers td:last-child { font-weight: 600; }
+.term { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: help;
+  text-decoration: underline dotted color-mix(in oklab, var(--ink) 55%, transparent); text-underline-offset: 3px; }
+.term:hover, .term:focus-visible { text-decoration-color: var(--ink); }
+.term-note { max-width: min(26rem, calc(100vw - 32px)); padding: var(--s-4); border: 1px solid var(--line-strong); border-radius: var(--r-lg);
+  background: var(--window); color: var(--ink); box-shadow: 0 8px 28px rgb(0 0 0 / 0.18); font-size: var(--t-small); line-height: 1.5; }
+.term-note p { margin: 0; } .term-note p + p { margin-top: var(--s-2); color: var(--muted); }
+.term-note::backdrop { background: rgb(0 0 0 / 0.12); }
+
 /* ---- search: the box, then products and topics, change entries, and paragraphs grouped by baseline */
 .search-form { display: flex; gap: var(--s-2); margin-top: var(--s-5); max-width: 640px; }
 .search-form input { flex: 1; min-width: 0; height: var(--btn-h); padding: 0 var(--s-4); border: 1px solid var(--line-strong); border-radius: var(--r-sm);

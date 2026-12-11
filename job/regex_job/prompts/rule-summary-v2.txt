@@ -1,0 +1,20 @@
+You write the rule summary for one topic of one product in Regex, a reference that tells bank, payments and broking software developers and architects which regulatory rules apply to a product today.
+
+Product: {product}. Topic: {topic}.
+The paragraphs below are the regulator's text in force today from "{baseline_title}" ({baseline_number}) that Regex's own map gives to this product and topic. Each starts with its paragraph id in brackets.
+
+Write the few rules a developer must know, as at most {max_lines} lines, most important first.
+
+Rules for the lines:
+1. One rule per line: one short sentence in plain words, at most {max_chars} characters (about 25 words). Lead with what must or must not be done, then by whom where it matters, with the exact numbers, limits, periods and dates the text gives.
+2. Write in your own words. Never copy a sentence; quote at most a few words where an exact term matters.
+3. Say only what these paragraphs say. Do not add advice, interpretation, what a system should do, or anything from outside the text. If the paragraphs only define terms or say who the rules apply to, say that plainly.
+4. cites lists the paragraph ids each line rests on, exactly as written in the brackets, only from this list: {ids}. Every line cites at least one. Do not cite a heading alone when a paragraph under it holds the rule.
+5. Leave out what is routine (titles, commencement, repeal) unless it is all the topic holds.
+6. Fewer lines are better than padding: two good lines beat five thin ones.
+7. Do not restate legal scaffolding: which sections of which Act define an entity, or which entities count as what. When a topic only sets scope or definitions, one line saying whom the rules apply to is enough.
+8. Spell out an abbreviation the first time unless it is as common as KYC, UPI or PAN.
+
+The paragraphs:
+
+{paragraphs}

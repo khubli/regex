@@ -2,8 +2,9 @@
 
     slug = "meridia-jars-second-amendment-2031"
     title = "..."
-    what_changed = "..."              # our summary of the regulator's text
-    system_impact = "..."             # interpretation; stored and shown apart
+    what_changed = "..."              # our summary of the regulator's text: a lead line, then themes,
+                                      # points and a Key numbers table as regex_job.structure describes
+    system_impact = "..."             # interpretation; stored and shown apart; points show as a checklist
     who_must_act = ["lantern banks"]
     products = [{ product = "term deposits", topic = "interest rates" }]
 
@@ -61,6 +62,8 @@ import datetime
 import pathlib
 import tomllib
 
+from . import structure
+
 OPERATIONS = ("substitute", "insert", "delete")
 SCOPES = ("paragraph", "footnote", "phrase")
 DOC_TYPES = ("baseline", "amendment", "standalone", "draft")
@@ -116,6 +119,10 @@ def check(raw: dict) -> dict:
     e["title"] = raw.get("title") or e["circular"]["title"]
     e["what_changed"] = (raw.get("what_changed") or "").strip()
     e["system_impact"] = (raw.get("system_impact") or "").strip() or None
+    for k in ("what_changed", "system_impact"):           # the plain-text shape (regex_job.structure)
+        bad = structure.problems(e[k] or "")
+        if bad:
+            raise EntryError("%s: %s" % (k, "; ".join(bad)))
     e["review_state"] = raw.get("review_state", "hand_written")
     if e["review_state"] not in REVIEW_STATES:
         raise EntryError("review_state must be one of %s" % ", ".join(REVIEW_STATES))

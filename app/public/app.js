@@ -163,6 +163,19 @@ if (toggle) {
   });
 }
 
+// Copy as Markdown on a change page: the entry's text from its <template>, then the page's own link.
+for (const button of document.querySelectorAll("[data-copy]")) {
+  const source = document.getElementById(button.dataset.copy);
+  if (!source || !navigator.clipboard) continue;
+  button.hidden = false;
+  const label = button.textContent;
+  button.addEventListener("click", async () => {
+    const text = `${source.content.textContent.trim()}\n\n[Open in Regex](${location.href.split("#")[0]})\n`;
+    try { await navigator.clipboard.writeText(text); button.textContent = "Copied"; } catch { button.textContent = "Could not copy"; }
+    setTimeout(() => { button.textContent = label; }, 2000);
+  });
+}
+
 // "/" anywhere but a form field goes to search: the header's box where it shows, else the search page.
 document.addEventListener("keydown", (e) => {
   if (e.key !== "/" || document.documentElement.dataset.demo || e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, textarea, select, [contenteditable]")) return;

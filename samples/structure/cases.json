@@ -1,0 +1,60 @@
+{
+  "about": "Invented texts and the blocks they parse to. job/regex_job/structure.py and app/src/structure.ts are both tested against these.",
+  "cases": [
+    {
+      "name": "an older entry: one paragraph",
+      "text": "Lantern Banks must show the jar rate on the first screen (4(2), replaced).",
+      "blocks": [{"kind": "p", "text": "Lantern Banks must show the jar rate on the first screen (4(2), replaced)."}],
+      "problems": 0
+    },
+    {
+      "name": "lines of a paragraph stay together; a blank line starts the next",
+      "text": "First line of the lead.\nSecond line of the lead.\n\nA second paragraph.",
+      "blocks": [{"kind": "p", "text": "First line of the lead.\nSecond line of the lead."}, {"kind": "p", "text": "A second paragraph."}],
+      "problems": 0
+    },
+    {
+      "name": "lead, themes, key numbers",
+      "text": "Jar alerts change from 1 Oct 2031 (4(2), replaced; 4(3), inserted).\n\nAlerts:\n- A text alert only above ₹800 (4(2)).\n- An email for every jar payment (4(3)).\n\nReporting:\n- Reports are logged as complaints (4(3)).\n\nKey numbers:\n| What | Before | Now |\n|---|---|---|\n| Text alert above | none | ₹800 |\n| Days to report | 3 working days | 5 calendar days |",
+      "blocks": [
+        {"kind": "p", "text": "Jar alerts change from 1 Oct 2031 (4(2), replaced; 4(3), inserted)."},
+        {"kind": "h", "text": "Alerts"},
+        {"kind": "ul", "items": ["A text alert only above ₹800 (4(2)).", "An email for every jar payment (4(3))."]},
+        {"kind": "h", "text": "Reporting"},
+        {"kind": "ul", "items": ["Reports are logged as complaints (4(3))."]},
+        {"kind": "h", "text": "Key numbers"},
+        {"kind": "table", "head": ["What", "Before", "Now"], "rows": [["Text alert above", "none", "₹800"], ["Days to report", "3 working days", "5 calendar days"]]}
+      ],
+      "problems": 0
+    },
+    {
+      "name": "points straight after a paragraph line, then a closing paragraph",
+      "text": "Before, a jar needed a branch visit. The notice sets out a process:\n- Fetch the record.\n- Check the name.\nJars opened before stay as they are.",
+      "blocks": [
+        {"kind": "p", "text": "Before, a jar needed a branch visit. The notice sets out a process:"},
+        {"kind": "ul", "items": ["Fetch the record.", "Check the name."]},
+        {"kind": "p", "text": "Jars opened before stay as they are."}
+      ],
+      "problems": 0
+    },
+    {
+      "name": "a long line ending in a colon is not a subheading",
+      "text": "The Lantern notice sets out a full onboarding process for jars:\n- One step.",
+      "blocks": [
+        {"kind": "p", "text": "The Lantern notice sets out a full onboarding process for jars:"},
+        {"kind": "ul", "items": ["One step."]}
+      ],
+      "problems": 0
+    },
+    {
+      "name": "what breaks the conventions",
+      "text": "Lead.\n\n| What | Before | Now |\n| Days | 3 |\n\nNothing below:",
+      "blocks": [
+        {"kind": "p", "text": "Lead."},
+        {"kind": "table", "head": ["What", "Before", "Now"], "rows": [["Days", "3"]]},
+        {"kind": "h", "text": "Nothing below"}
+      ],
+      "problems": 2
+    }
+  ]
+}
