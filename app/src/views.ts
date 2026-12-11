@@ -1,7 +1,7 @@
 // The screens, as HTML. Regulator text and Regex's interpretation are always shown apart.
 import { Html, esc, html, raw } from "./html.ts";
 import type * as Q from "./db.ts";
-import { type Deadline, type Product, type Status, productName, productSlug, roleKey, roleName, showDate, topicSlug } from "./model.ts";
+import { type Deadline, type Product, type Status, isHousekeeping, productName, productSlug, roleKey, roleName, showDate, topicSlug } from "./model.ts";
 import { type Piece, wordDiff } from "./textdiff.ts";
 
 export type Ctx = { today: string; corrections?: string };
@@ -163,25 +163,25 @@ ${dueStrip(ctx, d.deadlines, d.until)}
 
 // ---- products
 
-export type ProductLeaf = { name: string; covered: boolean; changes: number };
+export type ProductLeaf = { name: string; covered: boolean; coming: number };
 export type SectorTree = { name: string; suites: { name: string; products: ProductLeaf[] }[] };
 
-/** A product's line on the map. `label` names it by its suite when it is the suite's only product. */
-function leaf(p: ProductLeaf, label = p.name): Html {
-  const find = [...new Set([label, p.name])].map((n) => productName(n).toLowerCase()).join(" / ");
+/** A product's line on the map, with how many of its changes are still to come. `suite` is set when it is the suite's only product, so finding the suite finds it. */
+function leaf(p: ProductLeaf, suite?: string): Html {
+  const find = [...new Set([suite ?? p.name, p.name])].map((n) => productName(n).toLowerCase()).join(" / ");
   return p.covered
-    ? html`<li class="leaf" data-name="${find}"><a href="${`/products/${productSlug(p.name)}`}">${productName(label)}</a>${p.changes ? html`<span class="small">${p.changes} ${p.changes === 1 ? "change" : "changes"}</span>` : ""}</li>`
-    : html`<li class="leaf off" data-name="${find}" title="Not covered yet"><span>${productName(label)}</span></li>`;
+    ? html`<li class="leaf" data-name="${find}"><a href="${`/products/${productSlug(p.name)}`}">${productName(p.name)}</a>${p.coming ? html`<span class="leaf-coming">${p.coming} coming</span>` : ""}</li>`
+    : html`<li class="leaf off" data-name="${find}" title="Not covered yet"><span>${productName(p.name)}</span></li>`;
 }
 
 export function productsPage(ctx: Ctx, sectors: SectorTree[]): string {
   const body = html`<div class="page-head"><h1>Products</h1>
-<p class="page-lead">The rules that apply to each product, gathered from every regulator. Products in grey are on the map but not covered yet.</p>
+<p class="page-lead">The rules that apply to each product, gathered from every regulator. Products in grey are on the map but not covered yet; amber counts changes still to come.</p>
 <label class="find" data-find hidden><span class="visually-hidden">Find a product</span><input type="search" placeholder="Find a product" autocomplete="off"></label></div>
 ${sectors.map((s) => html`<section class="sector" data-sector><h2>${productName(s.name)}</h2><ul class="suites">${s.suites.map((su) => {
-    // A suite with one product is one card under the suite's name (Deposits, not Deposits > Term deposits).
+    // A suite with one product is one card, named by its product (Term deposits, not Deposits > Term deposits).
     const alone = su.products.length === 1;
-    return html`<li class="card suite${su.products.some((x) => x.covered) ? "" : " off"}" data-suite data-name="${productName(su.name).toLowerCase()}">${alone ? "" : html`<h3>${productName(su.name)}</h3>`}<ul class="leaves">${su.products.map((p) => leaf(p, alone ? su.name : p.name))}</ul></li>`;
+    return html`<li class="card suite${su.products.some((x) => x.covered) ? "" : " off"}" data-suite data-name="${productName(su.name).toLowerCase()}">${alone ? "" : html`<h3>${productName(su.name)}</h3>`}<ul class="leaves">${su.products.map((p) => leaf(p, alone ? su.name : undefined))}</ul></li>`;
   })}</ul></section>`)}
 <p class="empty" hidden data-none>No product matches.</p>`;
   return layout(ctx, "Products", body, "products");
@@ -190,14 +190,29 @@ ${sectors.map((s) => html`<section class="sector" data-sector><h2>${productName(
 // ---- product and topic pages
 
 export type RuleItem = { row: Q.ParaRow; coming: Q.ComingRow[] };
-export type Group = { name: string; slug: string; fromMap: boolean; items: RuleItem[]; summary?: Q.SummaryLine[] };
+/** `soon`: a change still to come is tagged with this topic, whether or not it names a paragraph. */
+export type Group = { name: string; slug: string; fromMap: boolean; items: RuleItem[]; summary?: Q.SummaryLine[]; soon?: boolean };
 export type BaselineRules = { doc: Q.DocRow; groups: Group[] };
+/** One of a product's change entries: its topics for this product, who must act, whether it is still to come, and whether
+ * it is tagged with the product (the Circulars filter shows only those) or only changes a paragraph the product shares. */
+export type Shift = { row: Q.ChangeRow; status: Status; coming: boolean; topics: string[]; roles: string[]; tagged: boolean };
 
 const OPS: Record<string, string> = { delete: "Removed", insert: "Added" };
 /** Paragraphs in force today; one only announced (inserted later) is not counted. */
 const inForce = (g: Group) => g.items.filter((i) => i.row.version_id !== null).length;
-const groupFlag = (g: Group) => g.items.some((i) => i.coming.length) ? "coming" : g.items.some((i) => i.row.changed_by_slug) ? "changed" : "";
+const groupFlag = (g: Group) => g.soon || g.items.some((i) => i.coming.length) ? "coming" : g.items.some((i) => i.row.changed_by_slug) ? "changed" : "";
 const FLAG: Record<string, string> = { coming: "Change on the way", changed: "Changed since issue" };
+/** The topics in the order a reader wants them: the product's own first, scope, definitions and repeal last. */
+const ordered = (gs: Group[]) => [...gs.filter((g) => !isHousekeeping(g.name)), ...gs.filter((g) => isHousekeeping(g.name))];
+
+/** A paragraph's note on a change still to come, or announced with its new text not yet published. */
+function comingNote(ctx: Ctx, c: Q.ComingRow): Html {
+  const link = html`<a href="${`/changes/${c.slug}`}">${c.title}</a>`;
+  if (!c.awaiting) return html`<span class="note note-coming">${OPS[c.operation] ?? "Changes"} on ${showDate(c.date)}: ${link}.</span>`;
+  return c.date > ctx.today
+    ? html`<span class="note note-coming">${OPS[c.operation] ?? "Changes"} on ${showDate(c.date)}: ${link}. The regulator has not published the new text yet.</span>`
+    : html`<span class="note note-coming">${OPS[c.operation] ?? "Changed"} from ${showDate(c.date)} by ${link}. The text here is the old one until the regulator publishes its updated version.</span>`;
+}
 
 function rule(ctx: Ctx, it: RuleItem, baseLevel: number): Html {
   const r = it.row;
@@ -208,7 +223,7 @@ function rule(ctx: Ctx, it: RuleItem, baseLevel: number): Html {
 <div class="body">${text(r.text)}${tables(r.tables)}${footnotes(r.footnotes)}
 ${r.changed_by_slug || it.coming.length ? html`<p class="para-meta">
 ${r.changed_by_slug ? html`<span class="note note-changed">Changed by <a href="${`/changes/${r.changed_by_slug}`}">${r.changed_by_title}</a> from ${showDate(r.valid_from)}.</span>` : ""}
-${it.coming.map((c) => html`<span class="note note-coming">${OPS[c.operation] ?? "Changes"} on ${showDate(c.date)}: <a href="${`/changes/${c.slug}`}">${c.title}</a>.</span>`)}</p>` : ""}
+${it.coming.map((c) => comingNote(ctx, c))}</p>` : ""}
 ${verifyNote(r.verify_state)}</div></article>`;
 }
 
@@ -225,41 +240,104 @@ export const SUMMARY_REVIEW: Record<string, string> = {
   corrected: "AI-drafted, then corrected by a person",
 };
 
-/** Regex's summary of one topic: its lines, each citing the paragraphs it rests on, then who wrote it. */
-function brief(lines: Q.SummaryLine[]): Html {
-  const states = [...new Set(lines.map((l) => l.review_state))];
-  return html`<ul class="brief-lines">${lines.map((l) => html`<li${l.out_of_date ? raw(' class="stale"') : ""}><span>${l.text}</span>
+const summaryLine = (l: Q.SummaryLine) => html`<li${l.out_of_date ? raw(' class="stale"') : ""}><span>${l.text}</span>
 <span class="brief-cites">${l.cites.map((c) => html`<a class="pid" href="${`/paragraphs/${c.paragraph_id}`}" title="The regulator's paragraph">${c.para_id}</a>`)}</span>${
-    l.out_of_date ? html`<span class="note note-coming">Out of date: a paragraph it cites has changed since it was written. Read the paragraph.</span>` : ""}</li>`)}</ul>
-<p class="brief-by">${lines[0].review_state === "ai_drafted" ? icon("spark") : ""}${states.map((x) => SUMMARY_REVIEW[x] ?? x).join("; ")}.</p>`;
+    l.out_of_date ? html`<span class="note note-coming">Out of date: a paragraph it cites has changed since it was written. Read the paragraph.</span>` : ""}</li>`;
+
+/**
+ * Regex's summary of one topic: its lines, each citing the paragraphs it rests on, then who wrote it. On a
+ * product page (`short`) only the first line shows until opened, and "AI-drafted" is left to the page's own
+ * notice at the top; any other review state is still said on the card.
+ */
+function brief(lines: Q.SummaryLine[], short = false): Html {
+  const states = [...new Set(lines.map((l) => l.review_state))];
+  const by = short && states.every((x) => x === "ai_drafted") ? html``
+    : html`<p class="brief-by">${lines[0].review_state === "ai_drafted" ? icon("spark") : ""}${states.map((x) => SUMMARY_REVIEW[x] ?? x).join("; ")}.</p>`;
+  if (!short || lines.length === 1) return html`<ul class="brief-lines">${lines.map(summaryLine)}</ul>${by}`;
+  const more = lines.length - 1, stale = lines.slice(1).filter((l) => l.out_of_date).length;
+  return html`<ul class="brief-lines">${summaryLine(lines[0])}</ul>
+<details class="brief-more"><summary>${more} more ${more === 1 ? "line" : "lines"}${stale ? html` <span class="note note-coming">${stale} out of date</span>` : ""}</summary><ul class="brief-lines">${lines.slice(1).map(summaryLine)}</ul></details>${by}`;
 }
 
-export function productPage(ctx: Ctx, d: { product: Product; baselines: BaselineRules[]; coming: number; total: number }): string {
-  const p = d.product;
-  const circulars = `/?product=${productSlug(p.name)}`;
-  const groups = d.baselines.flatMap((b) => b.groups);
+/** The page's one notice on who wrote its summaries, while any are AI-drafted and unreviewed. */
+function aiNotice(groups: Group[]): Html {
   const told = groups.filter((g) => g.summary);
-  const rest = groups.filter((g) => !g.summary);
+  const ai = told.filter((g) => g.summary!.every((l) => l.review_state === "ai_drafted")).length;
+  if (!ai) return html``;
+  return html`<p class="ai-notice">${icon("spark")}<span>${ai === told.length ? "Every topic summary on this page is" : `${ai} of ${told.length} topic summaries on this page ${ai === 1 ? "is" : "are"}`} AI-drafted from the regulator's paragraphs and checked by code, not yet by a person. The regulator's text is on each topic page.</span></p>`;
+}
+
+/** When a change bites: comply-by, else takes effect, else issued; with how far off it is. */
+function when(ctx: Ctx, x: Shift): Html {
+  const t = x.row;
+  const pick = x.coming
+    ? (t.comply_by && t.comply_by >= ctx.today ? ["Comply by", t.comply_by] : t.effective && t.effective > ctx.today ? ["Takes effect", t.effective]
+      : t.comments_until && t.comments_until >= ctx.today ? ["Comments until", t.comments_until] : null)
+    : t.effective && t.effective !== t.issued ? [t.effective > ctx.today ? "Takes effect" : "Took effect", t.effective] : null;
+  const issued = t.issued ? html`Issued ${showDate(t.issued)}` : html`Draft`;
+  if (!pick) return issued;
+  return html`<b>${pick[0]} ${showDate(pick[1])}</b>${x.coming ? html` <span class="rel">${fromNow(ctx, pick[1]!)}</span>` : ""} · ${issued}`;
+}
+
+function shiftItem(ctx: Ctx, x: Shift, topicHref: (t: string) => string | null): Html {
+  const r = x.row;
+  return html`<li class="shift">
+<p class="shift-when">${statusBadge(x.status)}<span>${when(ctx, x)}</span></p>
+<h3><a href="${`/changes/${r.slug}`}">${r.title}</a></h3>
+<p class="meta">${regulator(r.source)} ${r.circular_number}${x.roles.length ? html` · Who must act: ${x.roles.map(roleName).join(", ")}` : ""}</p>
+${x.topics.length ? html`<p class="shift-topics">${x.topics.map((t) => topicHref(t) ? html`<a class="topic-link" href="${topicHref(t)!}">${sentence(t)}</a>` : html`<span class="topic-link">${sentence(t)}</span>`)}</p>` : ""}</li>`;
+}
+
+/** What is changing for the product: changes still to come, soonest first, then those issued since a date, newest first. */
+function changing(ctx: Ctx, p: Product, shifts: Shift[], since: string, topicHref: (t: string) => string | null): Html {
+  const name = productName(p.name);
+  const due = (x: Shift) => x.row.comply_by && x.row.comply_by >= ctx.today ? x.row.comply_by : x.row.effective ?? x.row.issued ?? "9999";
+  const coming = shifts.filter((x) => x.coming).sort((a, b) => due(a).localeCompare(due(b)));
+  const recent = shifts.filter((x) => !x.coming && (x.row.issued ?? "") >= since)
+    .sort((a, b) => (b.row.issued ?? "").localeCompare(a.row.issued ?? ""));
+  const all = `/?product=${productSlug(p.name)}`, tagged = shifts.filter((x) => x.tagged).length;
+  return html`<section class="changing" aria-labelledby="changing-h"><h2 id="changing-h">What's changing</h2>
+${!shifts.length ? html`<p class="empty">No circular has changed ${name}'s rules since they were loaded.</p>` : html`
+<h3 class="changing-h">Still to come</h3>
+${coming.length ? html`<ul class="shifts">${coming.map((x) => shiftItem(ctx, x, topicHref))}</ul>` : html`<p class="empty">Nothing still to come for ${name}.</p>`}
+<div class="changing-since"><h3 class="changing-h">Changed since ${showDate(since)}</h3>
+<form class="since"><label><span class="visually-hidden">Changed since</span><input type="date" name="since" value="${since}" max="${ctx.today}"></label><button class="btn btn--secondary btn--small" type="submit">Show</button></form></div>
+${recent.length ? html`<ul class="shifts">${recent.map((x) => shiftItem(ctx, x, topicHref))}</ul>` : html`<p class="empty">${coming.length ? "Nothing else" : `No change to ${name}`} issued since ${showDate(since)}.</p>`}
+${tagged ? html`<p class="changing-all"><a href="${all}">All ${tagged} ${tagged === 1 ? "circular" : "circulars"} for ${name}</a></p>` : ""}`}</section>`;
+}
+
+export function productPage(ctx: Ctx, d: { product: Product; baselines: BaselineRules[]; shifts: Shift[]; since: string }): string {
+  const p = d.product;
+  const groups = d.baselines.flatMap((b) => b.groups);
+  const main = groups.filter((g) => !isHousekeeping(g.name)), house = groups.filter((g) => isHousekeeping(g.name));
+  const told = main.filter((g) => g.summary), rest = main.filter((g) => !g.summary);
   const href = (g: Group) => `/products/${productSlug(p.name)}/${g.slug}`;
+  const topicHref = (t: string) => { const g = groups.find((x) => x.name === t); return g ? href(g) : null; };
   const count = (g: Group) => html`${inForce(g)} ${inForce(g) === 1 ? "paragraph" : "paragraphs"}`;
   const flag = (g: Group) => groupFlag(g) ? html`<span class="note note-${groupFlag(g)}">${FLAG[groupFlag(g)]}</span>` : "";
-  const cards = (gs: Group[]) => html`<ul class="topics">${gs.map((g) => html`<li class="card topic-card">
+  const cards = (gs: Group[]) => html`<ul class="topics">${gs.map((g) => html`<li class="card topic-card" id="${`t-${g.slug}`}">
 <a class="stretch" href="${href(g)}">${sentence(g.name)}</a>
 <span class="small">${count(g)}${g.fromMap ? "" : " · chapter, not yet mapped"}</span>
 ${flag(g)}</li>`)}</ul>`;
+  // The jump list follows the page: summarised topics, the rest, then scope, definitions and repeal
+  const jump = told.length + rest.length + house.length > 1 ? html`<nav class="jump" aria-label="Topics on this page">${[...told, ...rest, ...house].map((g) =>
+    html`<a href="${`#t-${g.slug}`}"${groupFlag(g) ? html` class="${groupFlag(g)}"` : ""}>${sentence(g.name)}</a>`)}</nav>` : "";
   const body = html`<div class="page-head">${productCrumbs(p)}<h1>${productName(p.name)}</h1>
 ${d.baselines.length ? html`<p class="meta">Rules from ${d.baselines.map((b, i) => html`${i ? "; " : ""}${sourceLine(b.doc)}`)}, with every change since applied.</p>` : ""}
-${d.total ? html`<p class="product-changes">${d.coming ? html`<span class="note note-coming">${d.coming} ${d.coming === 1 ? "change" : "changes"} coming</span> · ` : ""}<a href="${circulars}">${d.total} ${d.total === 1 ? "circular" : "circulars"} for ${productName(p.name)}</a></p>` : ""}</div>
+${aiNotice(groups)}</div>
+
+${changing(ctx, p, d.shifts, d.since, topicHref)}
 
 <section aria-labelledby="topics-h"><h2 id="topics-h">Rules by topic</h2>
-${!d.baselines.length ? html`<p class="empty">No baseline is mapped to this product yet.</p>`
-    : told.length ? html`<p class="label">The rules in force today, in Regex's words: a summary, not the regulator's text. Each line links to the paragraphs it rests on; open a topic for the regulator's text.</p>
+${!d.baselines.length ? html`<p class="empty">No baseline is mapped to this product yet.</p>` : html`${jump}
+${told.length ? html`<p class="label">The rules in force today, in Regex's words: a summary, not the regulator's text. Each line links to the paragraphs it rests on; open a topic for the regulator's text.</p>
 <div class="briefs">${told.map((g) => html`<article class="card brief" id="${`t-${g.slug}`}">
 <header><h3><a href="${href(g)}">${sentence(g.name)}</a></h3><span class="small">${count(g)}</span>${flag(g)}</header>
-${brief(g.summary!)}</article>`)}</div>
+${brief(g.summary!, true)}</article>`)}</div>
 ${rest.length ? html`<h3 class="more-h">More topics</h3><p class="label">No summary yet: open a topic for the regulator's text.</p>${cards(rest)}` : ""}`
     : html`<p class="label">The regulator's text in force today, grouped in Regex's own map. A topic named after a chapter has not been mapped yet.</p>
-${cards(groups)}`}</section>`;
+${cards(rest)}`}
+${house.length ? html`<h3 class="more-h">Scope, definitions and repeal</h3><p class="label">About the regulator's document itself: who it covers, the terms it defines, what it replaced.</p>${cards(house)}` : ""}`}</section>`;
   return layout(ctx, productName(p.name), body, "products");
 }
 
@@ -270,7 +348,7 @@ export function topicPage(ctx: Ctx, d: { product: Product; baseline: BaselineRul
 <h1>${sentence(g.name)}</h1>
 <p class="meta">${sourceLine(d.baseline.doc)}. The regulator's text in force on ${showDate(ctx.today)}, with every change since issue applied.</p></div>
 <div class="with-side">
-<aside class="side"><nav class="toc" aria-label="Topics"><p class="toc-h">${productName(p.name)} topics</p>${d.others.map((o) => html`<a href="${`/products/${productSlug(p.name)}/${o.slug}`}" class="${groupFlag(o)}"${o.slug === g.slug ? raw(' aria-current="page"') : ""}><span>${sentence(o.name)}</span><span class="n">${inForce(o)}</span></a>`)}</nav></aside>
+<aside class="side"><nav class="toc" aria-label="Topics"><p class="toc-h">${productName(p.name)} topics</p>${ordered(d.others).map((o) => html`<a href="${`/products/${productSlug(p.name)}/${o.slug}`}" class="${groupFlag(o)}"${o.slug === g.slug ? raw(' aria-current="page"') : ""}><span>${sentence(o.name)}</span><span class="n">${inForce(o)}</span></a>`)}</nav></aside>
 <section class="rules"><h2 class="visually-hidden">Paragraphs</h2>
 ${g.fromMap ? "" : html`<p class="label">Grouped under the regulator's chapter heading: Regex's map does not give these paragraphs a topic yet.</p>`}
 ${g.summary ? html`<div class="card brief in-brief"><h3>In brief, in Regex's words</h3>${brief(g.summary)}</div>` : ""}

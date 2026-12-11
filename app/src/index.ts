@@ -44,7 +44,7 @@ export async function handle(request: Request, db: Db, today = todayInIndia(), c
     // Product addresses from before products were peers (28 Nov 2026) go to the map
     return new Response(null, { status: 301, headers: { location: "/products", "cache-control": "no-store" } });
   }
-  else if (parts.length === 2 && parts[0] === "products") { what = "product"; page = await P.product(db, ctx, parts[1]); }
+  else if (parts.length === 2 && parts[0] === "products") { what = "product"; page = await P.product(db, ctx, parts[1], url.searchParams.get("since")); }
   else if (parts.length === 3 && parts[0] === "products") { what = "topic"; page = await P.topic(db, ctx, parts[1], parts[2]); }
   else if (parts.length === 2 && parts[0] === "changes") { what = "change"; page = await P.change(db, ctx, parts[1]); }
   else if (parts.length === 2 && parts[0] === "paragraphs" && /^\d+$/.test(parts[1])) {

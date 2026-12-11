@@ -249,6 +249,40 @@ a:hover { text-decoration-color: currentColor; transition-duration: var(--m-in);
 .in-brief h3 { margin: 0 0 var(--s-2); font: 500 var(--t-label)/1.4 var(--font-text); letter-spacing: 0; color: var(--muted); }
 .more-h { margin: var(--s-6) 0 0; font: 500 17px/1.35 var(--font-text); letter-spacing: 0; }
 
+/* ---- product page: what is changing, the topic jump list, one notice on AI-drafted summaries */
+.leaf-coming { flex: none; font-size: var(--t-label); font-weight: 500; color: var(--warn); }
+.ai-notice { display: flex; gap: var(--s-2); align-items: flex-start; max-width: 72ch; margin-top: var(--s-4); padding: var(--s-3) var(--s-4);
+  border: 1px dashed var(--line-strong); border-radius: var(--r-md); font-size: var(--t-small); line-height: 1.5; }
+.ai-notice .i { flex: none; width: 16px; height: 16px; margin-top: 3px; color: var(--warn); }
+.changing { margin-bottom: var(--s-7); }
+.changing > h2 { margin-top: 0; }
+.changing-h { margin: var(--s-5) 0 var(--s-3); font: 500 var(--t-label)/1.4 var(--font-text); letter-spacing: 0; color: var(--muted); }
+.changing-since { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); margin-top: var(--s-5); }
+.changing-since .changing-h { margin: 0; }
+.since { display: flex; gap: var(--s-2); align-items: center; }
+.since input { height: 36px; padding: 0 var(--s-2); border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--window); color: var(--ink); font: 400 15px/1 var(--font-text); }
+.changing-since + .shifts, .changing-since + .empty { margin-top: var(--s-3); }
+.shifts { list-style: none; padding: 0; display: grid; gap: var(--s-3); }
+.shift { padding: var(--s-4) var(--s-5); background: var(--window); border: 1px solid var(--line); border-radius: var(--r-lg); }
+.shift-when { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); font-size: var(--t-label); }
+.shift-when b { font-weight: 500; }
+.shift h3 { margin: var(--s-2) 0 var(--s-1); font: 500 16px/1.4 var(--font-text); letter-spacing: 0; }
+.shift h3 a { color: var(--ink); }
+.shift-topics { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-3); margin-top: var(--s-2); font-size: var(--t-label); }
+.changing-all { margin-top: var(--s-4); font-size: var(--t-small); }
+.jump { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-2); margin: 0 0 var(--s-5); }
+.jump a { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 var(--s-3); border: 1px solid var(--line);
+  border-radius: var(--r-sm); background: var(--window); color: var(--ink); font-size: var(--t-label); text-decoration: none; }
+.jump a:hover { border-color: var(--line-strong); }
+.jump a.coming::before, .jump a.changed::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--action); }
+.jump a.coming::before { background: var(--warn); }
+.brief, .topic-card { scroll-margin-top: calc(var(--nav) + var(--s-4)); }
+.brief-more { margin-top: var(--s-2); }
+.brief-more summary { cursor: pointer; width: fit-content; min-height: 32px; display: flex; align-items: center; gap: var(--s-2);
+  font-size: var(--t-label); font-weight: 500; color: var(--action); }
+.brief-more[open] summary { margin-bottom: var(--s-2); }
+@media (max-width: 639px) { .jump a { min-height: 40px; } .shift { padding: var(--s-4); } }
+
 /* ---- change rows (circulars and a product's changes) */
 .rows { list-style: none; padding: 0; overflow: hidden; }
 .row { position: relative; padding: var(--s-4) var(--s-8) var(--s-4) var(--s-5); background: var(--window); transition: transform 120ms var(--ease), box-shadow 120ms var(--ease); }

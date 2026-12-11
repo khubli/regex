@@ -43,7 +43,7 @@ Regex turns regulatory circulars into change entries a developer can act on. The
 
 Rules that apply to every sector live once, under Across all sectors, rather than being copied into each suite.
 
-A suite that holds one product shows on the Products screen as a single card under the suite's name, linking to that product's page: Deposits, not a Deposits heading over Term deposits alone (decided 29 Nov 2026). The heading returns when the suite gains a second product.
+A suite that holds one product shows on the Products screen as a single card with no suite heading, linking to that product's page: Deposits is not a heading over Term deposits alone (decided 29 Nov 2026). Since 11 Dec 2026 the card is named by its product, Term deposits, as every other screen names it (the UX review found the map saying Deposits where the rest said Term deposits); finding "deposits" still finds it. The heading returns when the suite gains a second product.
 
 **Next products (decided 29 Nov 2026).** Banking first, then SEBI, each product from one or more further baselines:
 
@@ -94,8 +94,8 @@ Each screen does one job. A screen that holds a whole regulator document, as the
 | Screen | What it does | MVP |
 | --- | --- | --- |
 | Circulars (the landing) | A short strip of dates due in the next 90 days, then the latest change entries, one line each (regulator, status, title, product, issue date, comply-by date, who must act), filtered by regulator, sector, product, status or who must act; the filters are kept in the address and fold behind one button on phones. No hero or counts | Yes |
-| Products | The map of sectors, suites and products, with a filter box. Products not covered yet are greyed out and not links | Yes |
-| Product page | Opens with a rule summary: per topic, the few rules that matter, in Regex's words, each citing its paragraphs. Then its topics. No list of changes: a product page is where the rules stand today, and the history is under Circulars. One line says how many changes are coming and links to the product's circulars (decided 28 Nov 2026) | Yes |
+| Products | The map of sectors, suites and products, with a filter box. Products not covered yet are greyed out and not links. A covered product shows how many of its changes are still to come, in amber ("2 coming"), rather than an all-time count (11 Dec 2026) | Yes |
+| Product page | Opens with "What's changing" (decided 11 Dec 2026, after the UX review, replacing the 28 Nov rule of no list of changes): the product's changes still to come, soonest first, each with its comply-by or effective date, who must act and the topics it touches, linking to the entry and the topic; then the changes issued since a date the reader can pick (90 days back by default). A change counts when it is tagged with the product or changes one of the product's paragraphs. Then the rule summary: per topic, the few rules that matter, in Regex's words, each citing its paragraphs, each topic collapsed to its first line, with a jump list of topics above. Scope, definitions, repeal and exemptions come last, under their own heading. While summaries are AI-drafted and unreviewed the page says so once, at the top. A topic is flagged when a change is still to come to it, including an RBI amendment whose updated text RBI has not published yet | Yes |
 | Topic page | The regulator's text in force for one topic of one product, each paragraph linked to its history | Yes |
 | Change detail | One entry in full: all fields, old and new text side by side, source link | Yes |
 | Ask bar | Plain-language question, answer cites the clause | Later |

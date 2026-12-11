@@ -94,7 +94,8 @@ export const paragraphsOn = (db: Db, documentId: number, on: string) =>
     LEFT JOIN change c ON c.id = cp.change_id
     WHERE p.document_id = ?1 ORDER BY p.position`, documentId, on);
 
-export type ComingRow = { paragraph_id: number; operation: string; date: string; slug: string; title: string };
+/** `awaiting` marks an amendment whose new text the regulator has not published yet (change_awaiting). */
+export type ComingRow = { paragraph_id: number; operation: string; date: string; slug: string; title: string; awaiting?: boolean };
 
 /** Changes to a document's paragraphs that take effect after the date. */
 export const comingChanges = (db: Db, documentId: number, on: string) =>
@@ -103,6 +104,17 @@ export const comingChanges = (db: Db, documentId: number, on: string) =>
     LEFT JOIN paragraph_version va ON va.id = cp.version_after
     LEFT JOIN paragraph_version vb ON vb.id = cp.version_before
     WHERE p.document_id = ?1 AND COALESCE(va.valid_from, vb.valid_to) > ?2 ORDER BY date`, documentId, on);
+
+export type AwaitingParaRow = { para_id: string; operation: string; date: string; slug: string; title: string };
+
+/**
+ * Paragraphs of a baseline that an entered amendment changes but no published version carries yet: an RBI
+ * amendment waits for RBI's updated text, so comingChanges cannot see it. Kept until that version is applied,
+ * whatever the date, since the text on screen is the old one until then.
+ */
+export const awaitingParas = (db: Db, documentId: number) =>
+  all<AwaitingParaRow>(db, `SELECT a.para_id, a.operation, a.effective AS date, c.slug, c.title
+    FROM change_awaiting a JOIN change c ON c.id = a.change_id WHERE a.document_id = ? ORDER BY a.effective, c.id`, documentId);
 
 export type ChangeDetail = ChangeRow & {
   what_changed: string; system_impact: string | null; provider: string | null; model: string | null; prompt_version: string | null;
