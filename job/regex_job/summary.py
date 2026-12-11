@@ -44,12 +44,13 @@ import tomllib
 
 from . import topics as topic_map
 
-PROMPT_VERSION = "rule-summary-v1"
+PROMPT_VERSION = "rule-summary-v2"      # v2 (11 Dec 2026): shorter lines, no legal scaffolding
 PROMPTS = pathlib.Path(__file__).resolve().parent / "prompts"
 REVIEW_STATES = ("hand_written", "ai_drafted", "corrected")
 HASH = 12                       # characters of a version's content hash kept in `against`
 MAX_LINES = 5
-MAX_CHARS = 400
+PROMPT_CHARS = 160              # what the prompt asks for
+MAX_CHARS = 220                 # a drafted line longer than this is dropped
 
 SCHEMA = {
     "type": "object", "required": ["lines"], "additionalProperties": False,
@@ -258,7 +259,7 @@ def _render(p) -> str:
 def build_prompt(product: str, topic: str, doc: dict, paras: list) -> str:
     template = (PROMPTS / (PROMPT_VERSION + ".txt")).read_text(encoding="utf-8")
     return template.format(product=product, topic=topic, baseline_title=doc["title"], baseline_number=doc["number"],
-                           max_lines=MAX_LINES, max_chars=MAX_CHARS, ids=", ".join(p["id"] for p in paras),
+                           max_lines=MAX_LINES, max_chars=PROMPT_CHARS, ids=", ".join(p["id"] for p in paras),
                            paragraphs="\n\n".join(_render(p) for p in paras))
 
 

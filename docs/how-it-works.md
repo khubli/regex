@@ -88,7 +88,7 @@ The Worker renders the screens from D1 as plain HTML, with no frontend framework
 - **Circulars:** dates due in the next 90 days, then every change entry one line each, filtered by regulator, sector or product.
 - **Products:** the map of sectors, suites and products; the ones not covered yet in grey.
 - **Product page:** where a product's rules stand today. It opens with Regex's rule summary, topic by topic: a few lines in Regex's words, each citing the paragraphs it rests on, labelled with who wrote it, and marked out of date when a cited paragraph has changed since. Then a count of the changes still to come, linking to its circulars, and each topic as a page of the regulator's text in force today, with what changed and what is on the way.
-- **Change detail:** the entry, its timeline, each paragraph before and after with the changed words marked, and the interpretation, labelled.
+- **Change detail:** the entry, its timeline, each paragraph before and after with the changed words marked, and the interpretation, labelled. A long summary opens with a lead line, then points by theme and a table of key numbers before and now; the interpretation is a checklist; abbreviations open a definition when tapped; "Copy as Markdown" copies the entry for a ticket.
 
 Each paragraph has its own page with every version. The site installs as an app on a phone and keeps pages you have read for offline use.
 

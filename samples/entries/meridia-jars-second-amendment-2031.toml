@@ -6,7 +6,8 @@ Rates must be shown on the bank's website before a jar is opened, as well as bei
 replaced). A bank may pay a different rate on a bulk jar that carries a higher run-off weight (5(2)(iii), new).
 """
 system_impact = """
-Jar opening validates the rate against the published schedule. Run-off weight becomes a pricing input for bulk jars.
+- Validate the rate at jar opening against the published schedule.
+- Feed each bulk jar's run-off weight, from the LCR return, into its pricing.
 """
 who_must_act = ["lantern banks"]
 products = [{ product = "term deposits", topic = "interest rates" }, { product = "term deposits", topic = "disclosures" }]

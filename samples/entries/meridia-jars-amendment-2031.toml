@@ -2,13 +2,24 @@
 slug = "meridia-jars-amendment-2031"
 title = "Temporary lift of the rate limits on jars held from abroad"
 what_changed = """
-New jars of two years and above held by people living abroad may pay more than like jars held at home (5(3)), \
-and the ceiling on new foreign-coin jars of two years and above is lifted (5(4)). Both run from 1 June 2031 \
-to 30 September 2031. The paragraphs themselves are unchanged; the relaxation sits in a footnote to each.
+From 1 June to 30 September 2031, new jars of two years and above held from abroad escape two rate limits \
+(5(3), 5(4)). The paragraphs themselves are unchanged; each relaxation sits in a footnote.
+
+Jars held by people living abroad:
+- New jars of two years and above may pay more than like jars held at home (footnote to 5(3)).
+
+Foreign-coin jars:
+- The ceiling on new foreign-coin jars of two years and above is lifted (footnote to 5(4)).
+
+Key numbers:
+| What | Before | Now |
+| Rate on long jars held from abroad | no higher than at home | no limit, 1 Jun to 30 Sep 2031 |
+| Ceiling on long foreign-coin jars | the table in 5(4) | none, 1 Jun to 30 Sep 2031 |
 """
 system_impact = """
-Rate validation for these two jar types needs a dated exception: no cap check for jars opened inside the window, \
-the old check again afterwards. Jars opened inside the window keep their rate after it closes.
+- Add a dated exception to rate validation for jars of two years and above held from abroad, and for foreign-coin jars.
+- Skip the cap check for those jars opened from 1 Jun to 30 Sep 2031; check it again from 1 Oct.
+- Keep the rate of a jar opened inside the window after the window closes.
 """
 who_must_act = ["lantern banks"]
 products = [{ product = "term deposits", topic = "interest rates" }]

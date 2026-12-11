@@ -31,7 +31,8 @@ Each night:
    was loaded that the notifications index no longer shows.
 5. Draft the rule summary (regex_job.summary) of each covered product's topics that has none, and
    redraft an AI-drafted one that is out of date because a paragraph it cites has changed, a few a
-   night, into summaries/<product>.toml. A hand-written or corrected topic that is out of date is
+   night, into summaries/<product>.toml; then, with what the night's limit leaves, an AI-drafted one
+   written with an older prompt version. A hand-written or corrected topic that is out of date is
    reported, never overwritten.
 6. Write seen.json, raw/nightly-report.json and raw/nightly-new-files.txt (originals for R2).
    Exit 1 if anything needs a person: a list that changed shape, a draft that failed, a version that
@@ -586,7 +587,7 @@ class Run:
         on = reader.today_in_india()
         con = sqlite3.connect(self.inst.db)
         try:
-            files, order, todo = {}, {}, []
+            files, order, todo, older = {}, {}, [], []
             for doc_id, src, number, title in con.execute(
                     "SELECT d.id, s.name, d.circular_number, d.title FROM document d JOIN source s ON s.id = d.source_id "
                     "WHERE d.type = 'baseline' AND EXISTS (SELECT 1 FROM topic_map m WHERE m.document_id = d.id)").fetchall():
@@ -613,6 +614,9 @@ class Run:
                             todo.append((doc, product, name, "out of date"))
                         elif stale:
                             rep["by_hand_out_of_date"].append({"product": product, "topic": name, "paragraphs": sorted(set(stale))})
+                        elif t["review_state"] == "ai_drafted" and t["prompt_version"] != summary.PROMPT_VERSION:
+                            older.append((doc, product, name, "older prompt"))
+            todo += older                       # a newer prompt redrafts last, a few topics a night
             changed = set()
             for doc, product, name, why in todo[:limit]:
                 try:

@@ -520,6 +520,16 @@ class SummaryDraftTest(unittest.TestCase):
         self.assertNotEqual(set(again["penalties"]["against"].values()), {"000000000000"})
         self.assertEqual(again["interest rates"]["review_state"], "corrected")
 
+        # A topic drafted with an older prompt is redrafted, after anything new or out of date.
+        s = summary.read(path)
+        for t in s["topics"]:
+            if t["name"] == "penalties":
+                t["prompt_version"] = "rule-summary-v1"
+        path.write_text(summary.to_toml(s), encoding="utf-8")
+        code, _, report = self.run_reader(no_draft=False, summaries=True)
+        self.assertEqual([(d["topic"], d["why"]) for d in report["summaries"]["drafted"]], [("penalties", "older prompt")])
+        self.assertEqual({t["name"]: t for t in summary.read(path)["topics"]}["penalties"]["prompt_version"], summary.PROMPT_VERSION)
+
     def test_a_quiet_night_drafts_a_few(self):
         code, _, report = self.run_reader(no_draft=False)            # the circulars' drafts fail: Echo only writes summaries
         self.assertEqual(len(report["summaries"]["drafted"]), nightly.LIMITS["summaries_per_night"])

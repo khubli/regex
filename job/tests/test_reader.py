@@ -17,7 +17,7 @@ import tempfile
 import unittest
 import urllib.error
 
-from regex_job import amend, draft, entry, llm, load, rbi_html, reader, sources
+from regex_job import amend, draft, entry, llm, load, rbi_html, reader, sources, structure
 from tests.util import ENTRIES, SAMPLES, SCHEMAS, rbi_versions
 
 LISTINGS = SAMPLES / "listings"
@@ -189,8 +189,10 @@ ANSWER = {
     "relevance": "amends_baseline", "relevance_reason": "amends paragraph 4(2) of the Directions", "baseline": "CBM/DOR/2031-32/41",
     "circular": {"number": "CBM/2031-32/91", "title": "Lantern Banks (Interest on Savings Jars) Fourth Amendment Directions, 2031",
                  "issued": "2031-08-14", "type": "amendment", "restricted": False},
-    "entry": {"title": "Jar rates shown on the first screen", "what_changed": "The jar rate must be on the first screen of the website (4(2), replaced).",
-              "system_impact": "The rate page moves to the landing screen.", "who_must_act": ["Lantern Banks"],
+    "entry": {"title": "Jar rates shown on the first screen",
+              "what_changed": {"lead": "The jar rate must be on the first screen of the website (4(2), replaced).",
+                               "themes": [], "key_numbers": []},
+              "system_impact": ["Move the rate page to the landing screen."], "who_must_act": ["Lantern Banks"],
               "products": [{"product": "term deposits", "topic": "Disclosures"}],
               "timeline": {"draft": None, "comments_until": None, "effective": "2031-10-01", "comply_by": "2031-10-01", "expires": None},
               "paragraphs": [{"id": "4(2)", "operation": "substitute", "scope": "paragraph", "clause": "2", "effective": None}],
@@ -262,6 +264,26 @@ class DraftTest(unittest.TestCase):
         prompt = p.calls[0][0]
         self.assertIn("5(2)(ii)", prompt)                 # the baseline's ids are given
         self.assertIn("the circular text", prompt)
+
+    def test_the_parts_are_joined_into_the_page_shape(self):
+        a = copy.deepcopy(ANSWER)
+        a["entry"]["what_changed"] = {
+            "lead": "Jar rates move to the first screen from 1 Oct 2031 (4(2), replaced).",
+            "themes": [{"heading": "Screens", "points": ["The rate shows before sign-in.", "Old rates stay in a history page."]}],
+            "key_numbers": [{"what": "Days to update a rate", "before": None, "now": "1 working day"}]}
+        a["entry"]["system_impact"] = ["Move the rate page.", "Keep a rate history."]
+        out = draft.check(a, ITEM, context())
+        e = out["entry"]
+        self.assertEqual(out["flags"], [])
+        self.assertEqual(e["what_changed"].split("\n\n")[1], "Screens:\n- The rate shows before sign-in.\n- Old rates stay in a history page.")
+        self.assertIn("| Days to update a rate | none | 1 working day |", e["what_changed"])
+        self.assertEqual(e["system_impact"], "- Move the rate page.\n- Keep a rate history.")
+        self.assertEqual([b["kind"] for b in structure.parse(e["what_changed"])], ["p", "h", "ul", "h", "table"])
+        a["entry"]["what_changed"]["lead"] = "word " * 60 + "(4(2))"
+        a["entry"]["system_impact"] = []
+        out = draft.check(a, ITEM, context())
+        self.assertEqual(out["flags"], ["the lead runs to 62 words"])
+        self.assertIsNone(out["entry"]["system_impact"])
 
     def test_unknown_paragraphs_are_refused(self):
         bad = copy.deepcopy(ANSWER)

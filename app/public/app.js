@@ -88,5 +88,18 @@ if (toggle) {
   });
 }
 
+// Copy as Markdown on a change page: the entry's text from its <template>, then the page's own link.
+for (const button of document.querySelectorAll("[data-copy]")) {
+  const source = document.getElementById(button.dataset.copy);
+  if (!source || !navigator.clipboard) continue;
+  button.hidden = false;
+  const label = button.textContent;
+  button.addEventListener("click", async () => {
+    const text = `${source.content.textContent.trim()}\n\n[Open in Regex](${location.href.split("#")[0]})\n`;
+    try { await navigator.clipboard.writeText(text); button.textContent = "Copied"; } catch { button.textContent = "Could not copy"; }
+    setTimeout(() => { button.textContent = label; }, 2000);
+  });
+}
+
 // Registers the service worker, so the app installs and the last pages read open offline.
 if ("serviceWorker" in navigator && !document.documentElement.dataset.demo) navigator.serviceWorker.register("/sw.js");
