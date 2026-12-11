@@ -112,7 +112,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "search", title: "Search rules and changes",
-    description: "Find paragraphs in force today whose text contains every word of the query (case is ignored), and change entries whose title or summary does. Optionally only one product. Returns excerpts; use get_paragraph or get_change for the full text.",
+    description: "Find paragraphs in force today whose text contains every word of the query (case is ignored), and change entries whose title, summary or circular (number or title) does. Optionally only one product. Returns excerpts; use get_paragraph or get_change for the full text.",
     inputSchema: { type: "object", properties: {
       query: { type: "string", description: "Words that must all appear, e.g. \"premature withdrawal penalty\"" },
       product: { type: "string", description: "Optional product name from list_products, e.g. \"term deposits\"" },

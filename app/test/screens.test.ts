@@ -309,3 +309,67 @@ test("without a corrections address no correction link is shown", async () => {
 test("the footer says it is not legal advice", async () => {
   assert.match((await get("/")).body, /Not legal or compliance advice/);
 });
+
+test("every page's header has a search box that opens /search", async () => {
+  for (const path of ["/", "/products", "/changes/tidepay-oc-12"]) {
+    const { body } = await get(path);
+    const form = body.split('<form class="nav__search"')[1]?.split("</form>")[0] ?? "";
+    assert.match(form, /action="\/search" role="search"/, path);
+    assert.match(form, /<input id="nav-q" type="search" name="q"/, path);
+    assert.match(form, /<button type="submit" aria-label="Search"/, path);
+  }
+});
+
+test("search with no words shows the box, focused, and no results", async () => {
+  for (const path of ["/search", "/search?q=", "/search?q=%20%20"]) {
+    const { status, body } = await get(path);
+    assert.equal(status, 200);
+    assert.match(body, /<title>Search · Regex<\/title>/);
+    assert.match(body, /<input id="q" type="search" name="q" value="" [^>]*autofocus>/);
+    assert.doesNotMatch(body, /id="changes-h"|id="rules-h"|class="empty"/);
+  }
+});
+
+test("search finds change entries and the paragraphs in force today, with the words marked", async () => {
+  const { status, body } = await get("/search?q=Website");
+  assert.equal(status, 200);
+  assert.match(body, /<title>Website · Search · Regex<\/title>/);
+  assert.match(body, /value="Website"/);
+  assert.match(body, /2 change entries · 1 paragraph for "Website"/);
+  const changes = section(body, "Change entries");
+  assert.ok(changes.indexOf("fourth-amendment") < changes.indexOf("second-amendment"), "newest first");
+  assert.match(changes, /first screen of the <mark>website<\/mark><\/a>/);
+  assert.match(changes, /<p class="hit-text">Rates must be shown on the bank&#39;s <mark>website<\/mark>/);
+  const rules = section(body, "Rules in force today");
+  assert.match(rules, /CBM\/DOR\/2031-32\/41/);
+  assert.match(rules, /<a class="pid" href="\/paragraphs\/\d+"[^>]*>2<\/a>/);
+  assert.match(rules, /href="\/products\/casa\/general#p-\d+">CASA · General</);
+  assert.doesNotMatch(rules, />4\(2\)</);                        // its website wording starts 1 Sep 2031, not in force yet
+  const later = await get("/search?q=website", "2031-09-02");
+  assert.match(section(later.body, "Rules in force today"), />4\(2\)</);
+});
+
+test("search matches every word, a circular's number, and product and topic names", async () => {
+  const both = section((await get("/search?q=branch%20rate")).body, "Change entries");
+  assert.match(both, /second-amendment/);
+  assert.doesNotMatch(both, /fourth-amendment/);                 // has "rate" but not "branch"
+  const number = (await get("/search?q=CBM%2FDOR%2F2031-32%2F77")).body;
+  assert.match(number, /1 change entry for/);
+  assert.match(number, /<mark>CBM\/DOR\/2031-32\/77<\/mark>/);
+  const places = section((await get("/search?q=interest%20rates")).body, "Products and topics");
+  assert.match(places, /href="\/products\/casa\/interest-rates">CASA <span>·<\/span> <mark>Interest<\/mark> <mark>rates<\/mark>/);
+  assert.match(places, /href="\/products\/term-deposits\/interest-rates"/);
+  const upi = section((await get("/search?q=upi")).body, "Products and topics");
+  assert.match(upi, /href="\/products\/upi"><mark>UPI<\/mark><\/a>/);
+});
+
+test("search with no match says so, and the words are escaped", async () => {
+  const { body } = await get("/search?q=%3Cscript%3Ezzz");
+  assert.match(body, /<p class="empty">Nothing holds every word of "&lt;script&gt;zzz"/);
+  assert.doesNotMatch(body, /<script>zzz/);
+});
+
+test("search never quotes a restricted circular", async () => {
+  const { body } = await get("/search?q=Operating%20circular%2013");
+  assert.doesNotMatch(body, /Operating circular 13<\/a>|OC-13/);
+});

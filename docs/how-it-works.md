@@ -89,6 +89,7 @@ The Worker renders the screens from D1 as plain HTML, with no frontend framework
 - **Products:** the map of sectors, suites and products; the ones not covered yet in grey.
 - **Product page:** where a product's rules stand today. It opens with Regex's rule summary, topic by topic: a few lines in Regex's words, each citing the paragraphs it rests on, labelled with who wrote it, and marked out of date when a cited paragraph has changed since. Then a count of the changes still to come, linking to its circulars, and each topic as a page of the regulator's text in force today, with what changed and what is on the way.
 - **Change detail:** the entry, its timeline, each paragraph before and after with the changed words marked, and the interpretation, labelled.
+- **Search**, in the header: change entries, products, topics and the paragraphs in force today that hold every word you type, with the words marked.
 
 Each paragraph has its own page with every version. The site installs as an app on a phone and keeps pages you have read for offline use.
 
