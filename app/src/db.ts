@@ -223,12 +223,25 @@ export function searchParagraphs(db: Db, words: string[], on: string) {
     WHERE d.access = 'public' ${where} ORDER BY p.document_id, p.position LIMIT 200`, on, on, ...words.map(like));
 }
 
-/** Change ids whose title or summary contains every word. */
+/** Change ids whose title, summary or circular (its number or title) contains every word. */
 export async function searchChanges(db: Db, words: string[]): Promise<Set<number>> {
-  const where = words.map(() => "AND lower(c.title || ' ' || c.what_changed || ' ' || COALESCE(c.system_impact, '')) LIKE ? ESCAPE '\\'").join(" ");
-  const rows = await all<{ id: number }>(db, `SELECT c.id FROM change c WHERE 1 = 1 ${where}`, ...words.map(like));
+  const where = words.map(() => `AND lower(c.title || ' ' || c.what_changed || ' ' || COALESCE(c.system_impact, '') || ' '
+    || d.circular_number || ' ' || COALESCE(d.title, '')) LIKE ? ESCAPE '\\'`).join(" ");
+  const rows = await all<{ id: number }>(db, `SELECT c.id FROM change c JOIN document d ON d.id = c.document_id WHERE 1 = 1 ${where}`, ...words.map(like));
   return new Set(rows.map((r) => r.id));
 }
+
+/** The summary and interpretation of every change entry, for search results to quote. */
+export const changeTexts = (db: Db) =>
+  all<{ id: number; what_changed: string; system_impact: string | null }>(db, "SELECT id, what_changed, system_impact FROM change");
+
+/** Every topic a hand-written map names, with each product it is mapped for. */
+export const mapTopics = (db: Db) =>
+  all<{ product: string; topic: string }>(db, `SELECT DISTINCT p.name AS product, t.name AS topic FROM topic_map m
+      JOIN topic t ON t.id = m.topic_id JOIN product p ON p.id = m.product_id
+    UNION SELECT DISTINCT p.name, t.name FROM topic_map m JOIN topic t ON t.id = m.topic_id
+      JOIN topic_map_also a ON a.document_id = m.document_id AND a.para_id = m.para_id JOIN product p ON p.id = a.product_id
+    ORDER BY 1, 2`);
 
 export type SummaryCite = { summary_id: number; paragraph_id: number; para_id: string };
 export type SummaryLine = { id: number; topic: string; document_id: number; position: number; text: string; review_state: string;

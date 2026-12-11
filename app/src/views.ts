@@ -27,6 +27,7 @@ const ICON: Record<string, string> = {
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
 };
 export const icon = (name: string) =>
   raw(`<svg class="i" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`);
@@ -59,7 +60,9 @@ export function layout(ctx: Ctx, title: string, body: Html, active: Section = nu
 <body><header class="nav"><div class="wrap nav__bar"><a class="skip-link" href="#top">Skip to content</a>
 <a class="nav__logo" href="/"><span class="mark" aria-hidden="true"></span>Regex</a>
 <nav class="nav__links" aria-label="Sections">${nav("circulars", "/", "Circulars")}${nav("products", "/products", "Products")}</nav>
-<button class="theme-toggle" type="button" data-theme-toggle hidden aria-label="Switch to dark mode" title="Switch to dark mode"><span class="theme-toggle__dark">${icon("moon")}</span><span class="theme-toggle__light">${icon("sun")}</span></button>
+<div class="nav__end"><form class="nav__search" action="/search" role="search"><label class="visually-hidden" for="nav-q">Search circulars and rules</label>
+<input id="nav-q" type="search" name="q" placeholder="Search" autocomplete="off" enterkeyhint="search"><button type="submit" aria-label="Search" title="Search circulars and rules">${icon("search")}</button></form>
+<button class="theme-toggle" type="button" data-theme-toggle hidden aria-label="Switch to dark mode" title="Switch to dark mode"><span class="theme-toggle__dark">${icon("moon")}</span><span class="theme-toggle__light">${icon("sun")}</span></button></div>
 </div></header>
 <main id="top">${bare ? body : html`<div class="wrap page">${body}</div>`}</main>
 <footer class="footer closing"><div class="wrap footer__in">
@@ -557,6 +560,87 @@ ${inForce(v) ? chip("in force", "in-force") : v.valid_from > ctx.today ? chip("n
 <span>${v.slug ? html`Introduced by <a href="${`/changes/${v.slug}`}">${v.title}</a>` : `As issued in ${v.introduced_number}`}</span></p>
 ${text(v.text)}${tables(v.tables)}${footnotes(v.footnotes)}${verifyNote(v.verify_state)}</article>`)}</div></section>`;
   return layout(ctx, `Paragraph ${p.para_id}`, body);
+}
+
+// ---- search
+
+export type ChangeHit = { row: Q.ChangeRow; status: Status; products: string[]; text: string };
+export type PlaceHit = { product: string; topic?: string };
+export type ParaHit = { row: Q.MatchRow; products: string[]; topic: string | null };
+
+/** The words of the search marked wherever they appear, the rest escaped. */
+export function marked(s: string, words: string[]): Html {
+  if (!words.length) return html`${s}`;
+  const alt = [...words].sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  let out = "", last = 0;
+  for (const m of s.matchAll(new RegExp(alt, "gi"))) {
+    out += esc(s.slice(last, m.index)) + `<mark>${esc(m[0])}</mark>`;
+    last = m.index + m[0].length;
+  }
+  return raw(out + esc(s.slice(last)));
+}
+
+/** A stretch of text around the first word found, about `n` characters, with the words marked. */
+export function snippet(t: string, words: string[], n = 240): Html {
+  const flat = t.replace(/\s+/g, " ").trim();
+  const low = flat.toLowerCase();
+  const at = Math.min(...words.map((w) => low.indexOf(w)).filter((i) => i >= 0));
+  const start = !isFinite(at) || at < 80 ? 0 : flat.lastIndexOf(" ", at - 60) + 1;
+  let cut = flat.slice(start, start + n);
+  if (start + n < flat.length) cut = cut.replace(/\s+\S*$/, "") + " …";
+  return marked(start > 0 ? "… " + cut : cut, words);
+}
+
+const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+
+/** What a paragraph says, as one string to quote from: its text, its tables' cells and its footnotes. */
+function paraText(r: Q.MatchRow): string {
+  const cells = (JSON.parse(r.tables || "[]") as string[][][]).flat(2).join(" · ");
+  const notes = (JSON.parse(r.footnotes || "[]") as { text: string }[]).map((f) => f.text).join(" ");
+  return [r.text, cells, notes].filter(Boolean).join(" ");
+}
+
+export function searchPage(ctx: Ctx, d: { query: string; words: string[]; changes?: ChangeHit[]; places?: PlaceHit[];
+  paragraphs?: ParaHit[]; total?: number }): string {
+  const changes = d.changes ?? [], places = d.places ?? [], paragraphs = d.paragraphs ?? [], total = d.total ?? 0;
+  const searched = d.words.length > 0;
+  const form = html`<form class="search-form" action="/search" role="search"><label class="visually-hidden" for="q">Search circulars and rules</label>
+<input id="q" type="search" name="q" value="${d.query}" placeholder="A term, a phrase or a circular number" autocomplete="off" enterkeyhint="search"${searched ? "" : raw(" autofocus")}>
+<button class="btn btn--primary" type="submit">Search</button></form>`;
+  const placeHref = (h: PlaceHit) => `/products/${productSlug(h.product)}${h.topic ? `/${topicSlug(h.topic)}` : ""}`;
+  const placeList = html`<ul class="hit-places">${places.map((h) => html`<li><a href="${placeHref(h)}">${
+    h.topic ? html`${productName(h.product)} <span>·</span> ${marked(sentence(h.topic), d.words)}` : marked(productName(h.product), d.words)}</a></li>`)}</ul>`;
+  const changeList = html`<ul class="rows lines hits-changes">${changes.map((c) => html`<li class="row line">
+<p class="row-top">${chip(regulator(c.row.source), "reg")}${statusBadge(c.status)}</p>
+<h3><a class="stretch" href="${`/changes/${c.row.slug}`}">${marked(c.row.title, d.words)}</a></h3>
+<p class="meta">${marked(c.row.circular_number, d.words)}${c.products.length ? ` · ${list(c.products)}` : ""}${c.row.issued ? html` · Issued ${showDate(c.row.issued)}` : ""}</p>
+<p class="hit-text">${snippet(c.text, d.words)}</p></li>`)}</ul>`;
+  // Paragraphs come in document order, so each baseline's are together
+  const docs: { head: Q.MatchRow; hits: ParaHit[] }[] = [];
+  for (const p of paragraphs) {
+    const last = docs[docs.length - 1];
+    if (last && last.head.document_id === p.row.document_id) last.hits.push(p); else docs.push({ head: p.row, hits: [p] });
+  }
+  const where = (p: ParaHit) => p.products.map((x) => html`<a href="${`/products/${productSlug(x)}${p.topic ? `/${topicSlug(p.topic)}#p-${p.row.id}` : ""}`}">${productName(x)}${p.topic ? ` · ${sentence(p.topic)}` : ""}</a>`);
+  const paraList = html`${docs.map((g) => html`<div class="hit-doc"><h3>${regulator(g.head.source)}: ${g.head.doc_title} <span class="small">(${g.head.circular_number})</span></h3>
+<ul class="hits">${g.hits.map((p) => html`<li><a class="pid" href="${`/paragraphs/${p.row.id}`}" title="This paragraph and its history">${p.row.para_id}</a>
+<div>${p.products.length || p.row.heading ? html`<p class="hit-where">${p.row.heading ? html`<span>${p.row.heading}</span>` : ""}${where(p)}</p>` : ""}
+<p class="hit-text">${snippet(paraText(p.row), d.words)}</p></div></li>`)}</ul></div>`)}`;
+  const found = changes.length + places.length + paragraphs.length;
+  const counts = [changes.length ? plural(changes.length, "change entry", "change entries") : "",
+    places.length ? plural(places.length, "product or topic", "products and topics") : "",
+    total ? (total > paragraphs.length ? `${total >= 200 ? "200 or more" : total} paragraphs` : plural(total, "paragraph")) : ""].filter(Boolean);
+  const body = html`<div class="page-head"><h1>Search</h1>
+<p class="page-lead">Find words in change entries and in the rules in force today. Every word must appear; capitals do not matter.</p>
+${form}</div>
+${!searched ? html`<p class="label">Try a term such as a product, a process or an acronym, or a circular's number.</p>`
+    : !found ? html`<p class="empty">Nothing holds every word of "${d.query}". Try fewer words, or another spelling (recognised, recognized).</p>`
+    : html`<p class="meta search-count">${counts.join(" · ")} for "${d.query}"</p>
+${places.length ? html`<section aria-labelledby="places-h"><h2 id="places-h">Products and topics</h2>${placeList}</section>` : ""}
+${changes.length ? html`<section aria-labelledby="changes-h"><h2 id="changes-h">Change entries</h2><p class="label">Regex's summaries of what each circular changed, newest first.</p>${changeList}</section>` : ""}
+${paragraphs.length ? html`<section aria-labelledby="rules-h"><h2 id="rules-h">Rules in force today</h2><p class="label">The regulator's text, as in force on ${showDate(ctx.today)}.</p>${paraList}
+${total > paragraphs.length ? html`<p class="label">Showing the first ${paragraphs.length}. Add a word to narrow the search.</p>` : ""}</section>` : ""}`}`;
+  return layout(ctx, searched ? `${d.query} · Search` : "Search", body);
 }
 
 export function notFound(ctx: Ctx, what: string): string {

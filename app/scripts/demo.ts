@@ -4,7 +4,7 @@
 //
 // It starts at the landing page and follows every link inside the site, so a screen nobody links to is
 // left out, as it would be unreachable anyway. "Today" is fixed inside the samples' 2031, between their
-// amendments. The demo has no service worker, no sign-in and no MCP server: it is pages only.
+// amendments. The demo has no service worker, no sign-in, no search and no MCP server: it is pages only.
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { handle } from "../src/index.ts";
@@ -55,6 +55,8 @@ writeFileSync(join(out, "styles.css"), css + `
 .demo-banner { position: relative; z-index: 60; padding: 8px 16px; text-align: center; font: 500 13px/1.4 var(--font-text);
   background: var(--p-action); color: var(--p-action-ink); }
 .demo-banner a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+/* Search needs the Worker; static pages cannot answer it */
+.nav__search { display: none; }
 `);
 const manifest = JSON.parse(readFileSync(join(app, "public", "manifest.webmanifest"), "utf8"));
 manifest.start_url = base;

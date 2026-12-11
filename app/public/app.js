@@ -1,4 +1,4 @@
-// Filters on the circulars and products pages, then the service worker. Without script both pages show everything.
+// Filters on the circulars and products pages, the search key, then the service worker. Without script both pages show everything.
 
 // Circulars: the selects hide rows and dates that do not match. Each choice is kept in the address (?product=upi&status=upcoming),
 // so a refresh or a shared link shows the same list. On a phone the filters fold behind one button.
@@ -100,6 +100,14 @@ for (const button of document.querySelectorAll("[data-copy]")) {
     setTimeout(() => { button.textContent = label; }, 2000);
   });
 }
+
+// "/" anywhere but a form field goes to search: the header's box where it shows, else the search page.
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "/" || document.documentElement.dataset.demo || e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, textarea, select, [contenteditable]")) return;
+  const box = document.querySelector("#q") ?? document.querySelector("#nav-q");
+  e.preventDefault();
+  if (box && box.offsetParent !== null) box.focus(); else location.href = "/search";
+});
 
 // Registers the service worker, so the app installs and the last pages read open offline.
 if ("serviceWorker" in navigator && !document.documentElement.dataset.demo) navigator.serviceWorker.register("/sw.js");
