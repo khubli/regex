@@ -13,11 +13,13 @@ are tested against):
 
     Key numbers:
     | What | Before | Now |
+    | --- | --- | --- |
     | Report a third-party breach | 3 working days | 5 calendar days (76M) |
 
 - A blank line ends a block.
 - A line starting "- " is a point of a list. In System impact the page shows the points as a checklist.
 - A line starting "|" is a row of a table; the first row is the header, and a row of dashes is skipped.
+  Write one under the header anyway, so the text is a Markdown table wherever it is shown (MCP answers).
 - A short line ending ":" (at most six words) is a subheading.
 - Any other run of lines is a paragraph. The first block, when it is a paragraph, is the lead.
 
@@ -126,7 +128,7 @@ def compose(lead: str, themes=(), key_numbers=()) -> str:
         head = _one_line(t.get("heading") or "").rstrip(":")
         parts.append(("%s:\n" % head if head else "") + points)
     if key_numbers:
-        rows = ["| What | Before | Now |"] + ["| %s | %s | %s |" % (_cell(k["what"]), _cell(k.get("before")), _cell(k["now"]))
+        rows = ["| What | Before | Now |", "| --- | --- | --- |"] + ["| %s | %s | %s |" % (_cell(k["what"]), _cell(k.get("before")), _cell(k["now"]))
                                             for k in key_numbers]
         parts.append("Key numbers:\n" + "\n".join(rows))
     return "\n\n".join(p for p in parts if p)
