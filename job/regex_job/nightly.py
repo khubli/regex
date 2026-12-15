@@ -328,7 +328,8 @@ class Run:
             rec["attempts"] = rec.get("attempts", 0) + 1
             rec["note"] = "draft failed: %s" % str(e)[:300]
             self.report["failed"].append({"key": it.key, "error": rec["note"]})
-            self.alert("%s: %s" % (it.key, rec["note"]))
+            if rec["attempts"] >= self.limits["attempts"]:    # earlier nights are in the run summary only
+                self.alert("%s: %s (the last of %d nights; enter it by hand)" % (it.key, rec["note"], rec["attempts"]))
             return
         if out["decision"] == "not relevant":
             self.record(it, "not relevant", reason=out["reason"][:300], number=item["number"])

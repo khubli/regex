@@ -554,6 +554,22 @@ class SummaryDraftTest(unittest.TestCase):
         self.assertEqual([(d["topic"], d["why"]) for d in report["summaries"]["drafted"]], [("penalties", "older prompt")])
         self.assertEqual({t["name"]: t for t in summary.read(path)["topics"]}["penalties"]["prompt_version"], summary.PROMPT_VERSION)
 
+    def test_a_draft_that_fails_alerts_only_on_its_last_night(self):
+        # Echo cannot draft a circular, so each night's draft fails: the run summary says so, and only the third
+        # night, the last attempt, alerts and fails the run.
+        last = nightly.LIMITS["attempts"]
+        for night in range(1, last + 1):
+            code, items, report = self.run_reader(no_draft=False)
+            self.assertTrue(report["failed"], night)
+            failed = [a for a in report["alerts"] if "draft failed" in a]
+            if night < last:
+                self.assertEqual((code, failed), (0, []), night)
+            else:
+                self.assertEqual((code, len(failed)), (1, len(report["failed"])))
+        self.assertIn("enter it by hand", failed[0])
+        code, items, report = self.run_reader(no_draft=False)              # not tried a fourth time
+        self.assertEqual(report["failed"], [])
+
     def test_a_quiet_night_drafts_a_few(self):
         code, _, report = self.run_reader(no_draft=False)            # the circulars' drafts fail: Echo only writes summaries
         self.assertEqual(len(report["summaries"]["drafted"]), nightly.LIMITS["summaries_per_night"])

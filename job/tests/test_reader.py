@@ -312,6 +312,23 @@ class DraftTest(unittest.TestCase):
         out = draft.check(ok, ITEM, context())
         self.assertEqual(out["flags"], ["what_changed does not cite 4(9)"])
 
+    def test_a_draft_that_fails_the_check_is_asked_for_once_more(self):
+        # 15 Dec 2026: a circular rewrote a paragraph with more sub-paragraphs than before, and the model called
+        # the new ones substitutes. It is now told why once, in the same run, instead of failing three nights.
+        bad = copy.deepcopy(ANSWER)
+        bad["entry"]["paragraphs"][0].update(id="4(9)", operation="substitute")
+        good = copy.deepcopy(ANSWER)
+        good["entry"]["paragraphs"][0].update(id="4(9)", operation="insert")
+        good["entry"]["what_changed"]["lead"] += " (4(9))"
+        p = llm.Fake([bad, good])
+        out = draft.draft(p, ITEM, "the circular text", context())
+        self.assertEqual(out["entry"]["awaiting"][0]["id"], "4(9)")
+        self.assertEqual(len(p.calls), 2)
+        self.assertIn("substitute of 4(9), which is not a paragraph", p.calls[1][0])
+        p = llm.Fake([bad, bad])
+        with self.assertRaisesRegex(draft.DraftError, "substitute of 4\\(9\\)"):
+            draft.draft(p, ITEM, "the circular text", context())
+
     def test_a_topic_not_in_the_map_is_flagged(self):
         a = copy.deepcopy(ANSWER)
         a["entry"]["products"].append({"product": "term deposits", "topic": "Rate Cards"})
