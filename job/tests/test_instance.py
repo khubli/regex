@@ -20,7 +20,7 @@ import urllib.error
 from unittest import mock
 
 from regex_job import instance, llm, nightly, reader, sources, summary
-from tests.util import ENTRIES, SAMPLES, npci_sample, rbi_pdf_samples, rbi_versions
+from tests.util import ENTRIES, SAMPLES, npci_sample, rbi_pdf_samples, rbi_versions, sebi_sample
 
 LISTINGS = SAMPLES / "listings"
 CHAIN = (("meridia-jars-amendment-2031", "June 01, 2031"),
@@ -253,6 +253,30 @@ class NightlyTest(unittest.TestCase):
         kept = (self.inst.raw / "nightly-new-files.txt").read_text().split()
         self.assertEqual(kept[0], "circulars/rbi/rbi-9102.html")
         self.assertTrue(all((self.inst.raw / k).exists() for k in kept))
+
+
+class SebiFileTest(unittest.TestCase):
+    """A SEBI circular listed straight as a PDF (9 Dec 2026): read from the PDF, with no page asked for."""
+
+    def test_the_pdf_is_read_with_no_page(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        inst = make_instance(tmp.name)
+        instance.build(inst)
+        asked = []
+        pdf = "https://www.sebi.gov.in/sebi_data/commondocs/mar-2031/Tide%20tables_p.pdf"
+
+        def site(req, timeout):
+            asked.append(req.full_url)
+            return FakeResponse(sebi_sample().read_bytes())
+        run = nightly.Run(inst, types.SimpleNamespace(seed=False, no_draft=True, try_=None))
+        run.fetch = sources.Fetcher(opener=site, sleep=lambda s: None, log=lambda line: None)
+        it = sources.Item(source="sebi", key="sebi:file-mar-2031-tide-tables-p", title="Tide tables", url=pdf, doc_url=pdf,
+                          listed="2031-03-28", extra={"kind": "circulars", "file": True})
+        got = run.read(it)
+        self.assertEqual(asked, [pdf])
+        self.assertTrue(got["text"])
+        self.assertEqual(run.new_files, ["circulars/sebi/file-mar-2031-tide-tables-p.pdf"])
 
 
 class InboxTest(unittest.TestCase):
@@ -628,6 +652,28 @@ class TwoBaselinesTest(unittest.TestCase):
         for f in self.inst.summaries.glob("*.toml"):
             f.write_text(f.read_text().replace('baseline = "rbi"', 'baseline = "CBM/DOR/2031-32/41"'), encoding="utf-8")
         with mock.patch.object(reader, "today_in_india", lambda: "2031-08-01"):
+            out = instance.build(self.inst)
+        self.assertEqual([d for s in out["summaries"] for d in s["dropped"]], [])
+
+    def test_a_topic_two_baselines_give_one_product_has_a_summary_for_each(self):
+        # 15 Dec 2026: a topic name mapped to one product from two baselines was redrafted every night, from
+        # each baseline in turn, because the file held it once. Each baseline now keeps its own.
+        (self.inst.root / "topics" / "meridia-customer.toml").write_text(KYC_MAP.replace('"5", "6"]', '"5"]') + """
+[[rules]]
+paragraphs = ["6"]
+products = ["kyc and aml", "casa"]
+topic = "who may open an account"
+""", encoding="utf-8")
+        instance.build(self.inst)
+        with mock.patch.object(reader, "today_in_india", lambda: "2031-08-01"), \
+                mock.patch.object(llm, "from_env", lambda env=None: Echo("echo-1")):
+            code, _, report = self.run_reader(no_draft=False, summaries=True)
+            self.assertEqual(code, 0, report["alerts"])
+            mine = [t["baseline"] for t in summary.read(self.inst.summaries / "casa.toml")["topics"]
+                    if t["name"] == "who may open an account"]
+            self.assertEqual(sorted(mine), ["CBM/DOR/2031-32/41", "CBM/DOR/2031-32/64"])
+            code, _, report = self.run_reader(no_draft=False, summaries=True)
+            self.assertEqual(report["summaries"]["drafted"], [])                # nothing flips back and forth
             out = instance.build(self.inst)
         self.assertEqual([d for s in out["summaries"] for d in s["dropped"]], [])
 

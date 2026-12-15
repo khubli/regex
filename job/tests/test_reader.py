@@ -62,6 +62,20 @@ class ListTest(unittest.TestCase):
         with self.assertRaises(sources.SourceError):         # a circular row with no date
             sources.parse_sebi_list('<table><tr><td><a href="/legal/circulars/mar-2031/x_1.html">X</a></td></tr></table>')
 
+    def test_sebi_row_that_links_straight_to_a_pdf(self):
+        # 9 Dec 2026: a row linked to the PDF itself, with no circular page and no id. The parser used to
+        # skip such a row without a word; now it is read, keyed on the file, and any other link fails the list.
+        page = (LISTINGS / "harbourline-circulars.html").read_text().replace("<tbody>", """<tbody>
+<tr role="row" class="odd"><td>Mar 28, 2031</td><td><a href="https://www.sebi.gov.in/sebi_data/commondocs/mar-2031/Extension%20of%20tide%20table%20deadlines_p.pdf" target="_blank" class="points"> Extension of tide table deadlines for harbour pilots</a></td></tr>""")
+        items = sources.parse_sebi_list(page)
+        self.assertEqual([i.key for i in items][:2], ["sebi:file-mar-2031-extension-of-tide-table-deadlines-p", "sebi:9203"])
+        self.assertEqual(items[0].doc_url, "https://www.sebi.gov.in/sebi_data/commondocs/mar-2031/Extension%20of%20tide%20table%20deadlines_p.pdf")
+        self.assertEqual((items[0].listed, items[0].title), ("2031-03-28", "Extension of tide table deadlines for harbour pilots"))
+        self.assertEqual(items[0].extra, {"kind": "circulars", "file": True})
+        odd = page.replace("/sebi_data/commondocs/mar-2031/Extension%20of%20tide%20table%20deadlines_p.pdf", "/tides/newest")
+        with self.assertRaisesRegex(sources.SourceError, "the row dated Mar 28, 2031 links to no circular page"):
+            sources.parse_sebi_list(odd)
+
     def test_sebi_page_gives_the_pdf_not_the_viewer(self):
         url = sources.sebi_pdf_url((LISTINGS / "harbourline-circular-page.html").read_bytes())
         self.assertEqual(url, "https://www.sebi.gov.in/sebi_data/attachdocs/mar-2031/1931234567890.pdf")

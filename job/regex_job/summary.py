@@ -21,6 +21,10 @@ term-deposits.toml). The build loads them all; the nightly reader drafts and red
     text = "Banks set their own savings rates under a board-approved policy."
     cites = ["7(3)"]
 
+A topic that two baselines map to the same product (RBI's deposits Directions and its Responsible
+Business Conduct Directions both give term deposits "deceased depositors") has a [[topic]] for
+each baseline, and the page shows each under its own baseline.
+
 `against` holds the start of each cited paragraph's content hash when the topic was written;
 the drafter fills it in. Whoever corrects a line by hand leaves it alone, or deletes an entry to
 say "checked against the version in force now" (`python -m regex_job.summary --stamp` writes it
@@ -90,9 +94,9 @@ def parse(raw: dict, name="summary") -> dict:
         tname = (t.get("name") or "").strip()          # as the map writes it: "NRE and NRO deposits"
         if not tname or not t.get("baseline"):
             raise SummaryError("%s: each [[topic]] needs name and baseline" % name)
-        if tname in seen:
-            raise SummaryError("%s: topic %r is named twice" % (name, tname))
-        seen.add(tname)
+        if (tname, str(t["baseline"])) in seen:              # one topic name may come from two baselines
+            raise SummaryError("%s: topic %r is named twice for baseline %s" % (name, tname, t["baseline"]))
+        seen.add((tname, str(t["baseline"])))
         state = t.get("review_state", "hand_written")
         if state not in REVIEW_STATES:
             raise SummaryError("%s: review_state must be one of %s" % (name, ", ".join(REVIEW_STATES)))
