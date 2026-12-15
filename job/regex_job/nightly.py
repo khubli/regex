@@ -780,7 +780,13 @@ def try_one(inst, args):
     answer = run.provider.complete(prompt, draft.schema_for(ctx), files=files)
     (dest / "answer.json").write_text(json.dumps(answer, indent=1, ensure_ascii=False), encoding="utf-8")
     try:
-        out = draft.check(answer, item, ctx)
+        try:
+            out = draft.check(answer, item, ctx)
+        except draft.DraftError as e:          # asked once more, told why, as the nightly run does
+            print("asked once more: %s" % e)
+            answer = run.provider.complete(draft.again(prompt, e), draft.schema_for(ctx), files=files)
+            (dest / "answer-2.json").write_text(json.dumps(answer, indent=1, ensure_ascii=False), encoding="utf-8")
+            out = draft.check(answer, item, ctx)
     except draft.DraftError as e:
         e2 = answer.get("entry") or {}           # ids and dates only: logs carry no document text
         print(json.dumps({"relevance": answer.get("relevance"), "timeline": e2.get("timeline"),

@@ -313,15 +313,19 @@ def _squash(s):
     return re.sub(r"[^a-z0-9]", "", (s or "").lower())
 
 
+def again(prompt: str, err) -> str:
+    """The prompt once more, with why the last answer was refused: ids and rules only, never document text."""
+    return (prompt + "\n\nYour last answer failed Regex's check: %s. Answer again, keeping to the rules. Substitute or "
+            "delete only paragraphs the baseline has; a paragraph it does not have yet is an insert." % err)
+
+
 def draft(provider, item: dict, document_text: str, ctx: dict, *, files=()) -> dict:
     prompt = build_prompt(item, document_text, ctx, file_names=[pathlib.Path(f).name for f in files])
     answer = provider.complete(prompt, schema_for(ctx), files=files)
     try:
         out = check(answer, item, ctx)
-    except DraftError as err:          # asked once more, told why (ids and rules only, never text)
-        answer = provider.complete(prompt + "\n\nYour last answer failed Regex's check: %s. Answer again, keeping to the "
-                                   "rules. Substitute or delete only paragraphs the baseline has; a paragraph it does not "
-                                   "have yet is an insert." % err, schema_for(ctx), files=files)
+    except DraftError as err:          # asked once more, told why
+        answer = provider.complete(again(prompt, err), schema_for(ctx), files=files)
         out = check(answer, item, ctx)
     if out["entry"] is not None:
         out["entry"].update(provider=provider.name, model=provider.model, prompt_version=PROMPT_VERSION)
