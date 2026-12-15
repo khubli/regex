@@ -328,7 +328,8 @@ class Run:
             rec["attempts"] = rec.get("attempts", 0) + 1
             rec["note"] = "draft failed: %s" % str(e)[:300]
             self.report["failed"].append({"key": it.key, "error": rec["note"]})
-            self.alert("%s: %s" % (it.key, rec["note"]))
+            if rec["attempts"] >= self.limits["attempts"]:    # earlier nights are in the run summary only
+                self.alert("%s: %s (the last of %d nights; enter it by hand)" % (it.key, rec["note"], rec["attempts"]))
             return
         if out["decision"] == "not relevant":
             self.record(it, "not relevant", reason=out["reason"][:300], number=item["number"])
@@ -779,7 +780,13 @@ def try_one(inst, args):
     answer = run.provider.complete(prompt, draft.schema_for(ctx), files=files)
     (dest / "answer.json").write_text(json.dumps(answer, indent=1, ensure_ascii=False), encoding="utf-8")
     try:
-        out = draft.check(answer, item, ctx)
+        try:
+            out = draft.check(answer, item, ctx)
+        except draft.DraftError as e:          # asked once more, told why, as the nightly run does
+            print("asked once more: %s" % e)
+            answer = run.provider.complete(draft.again(prompt, e), draft.schema_for(ctx), files=files)
+            (dest / "answer-2.json").write_text(json.dumps(answer, indent=1, ensure_ascii=False), encoding="utf-8")
+            out = draft.check(answer, item, ctx)
     except draft.DraftError as e:
         e2 = answer.get("entry") or {}           # ids and dates only: logs carry no document text
         print(json.dumps({"relevance": answer.get("relevance"), "timeline": e2.get("timeline"),

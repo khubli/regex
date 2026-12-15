@@ -305,7 +305,7 @@ The provider is a setting, not a code change. The job makes two kinds of call (e
 Rules that keep the three interchangeable:
 
 - Two settings pick the provider and model: `REGEX_LLM_PROVIDER` and `REGEX_LLM_MODEL`.
-- Every response is validated against the schema in Regex's own code, whichever provider produced it. A failed validation retries, then fails the run.
+- Every response is validated against the schema in Regex's own code, whichever provider produced it. A failed validation retries, then fails the run. A draft that fails the code's checks (a substitute of a paragraph the baseline does not have, say) is asked for once more in the same run, told the reason in ids and rules only (15 Dec 2026); one that still fails is tried again the next night, and alerts on the third.
 - Each entry records provider, model and prompt version.
 - With `claude -p`, the runner must not have `ANTHROPIC_API_KEY` set, because the command line uses that key in preference to the subscription.
 - A parity check runs the worked examples through each configured provider before it is trusted for nightly use. So far only `claude -p` has been through it (spike 4, three models, little difference between them on the result); the Claude API and OpenRouter have not.
