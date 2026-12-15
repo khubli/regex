@@ -354,12 +354,16 @@ class Run:
             n = reader.rbi_notification(body)
             return {"number": n["number"], "issued": n["issued"], "text": n["text"], "files": []}
         if it.source == "sebi":
-            page = self.fetch.get(it.doc_url, accept="text/html")
-            pdf_url = sources.sebi_pdf_url(page)
+            if it.doc_url.lower().endswith(".pdf"):        # listed straight as a PDF, with no page
+                pdf_url = it.doc_url
+            else:
+                pdf_url = sources.sebi_pdf_url(self.fetch.get(it.doc_url, accept="text/html"))
             body = self.fetch.get(pdf_url, accept="application/pdf")
             if not body.startswith(b"%PDF"):
                 raise ValueError("SEBI file is not a PDF")
-            path = self.keep("circulars/sebi/%s-%s" % (it.key.split(":", 1)[1], pathlib.PurePosixPath(pdf_url).name), body)
+            name = "%s.pdf" % it.key.split(":", 1)[1] if it.extra.get("file") else \
+                "%s-%s" % (it.key.split(":", 1)[1], pathlib.PurePosixPath(pdf_url).name)
+            path = self.keep("circulars/sebi/" + name, body)
             text = reader.pdf_text(path)
             n = reader.sebi_circular(text)
             return {"number": n["number"], "issued": n["issued"] or it.listed, "text": text, "files": [] if text else [path]}
@@ -587,7 +591,19 @@ class Run:
         on = reader.today_in_india()
         con = sqlite3.connect(self.inst.db)
         try:
-            files, order, todo, older = {}, {}, [], []
+            files, order, todo, older, where = {}, {}, [], [], {}
+
+            def doc_of(t):
+                """The loaded baseline a file's topic was written from. A topic name can come from two baselines
+                for one product (RBI's Responsible Business Conduct Directions and its Credit Facilities Directions
+                both map "microfinance" to loans): each has its own summary, so a topic is known by name and baseline."""
+                if t["baseline"] not in where:
+                    try:
+                        found = summary.baseline(con, t["baseline"])
+                    except summary.SummaryError:
+                        found = None
+                    where[t["baseline"]] = found[0] if found else None
+                return where[t["baseline"]]
             for doc_id, src, number, title in con.execute(
                     "SELECT d.id, s.name, d.circular_number, d.title FROM document d JOIN source s ON s.id = d.source_id "
                     "WHERE d.type = 'baseline' AND EXISTS (SELECT 1 FROM topic_map m WHERE m.document_id = d.id)").fetchall():
@@ -601,9 +617,9 @@ class Run:
                     if product not in files:
                         path = self.inst.summaries / (summary.slug(product) + ".toml")
                         files[product] = summary.read(path) if path.exists() else {"product": product, "topics": []}
-                    have = {t["name"]: t for t in files[product]["topics"]}
+                    have = {t["name"]: t for t in files[product]["topics"] if doc_of(t) == doc_id}
                     names = summary.topics_for(con, doc_id, product, on)
-                    order.setdefault(product, []).extend(names)
+                    order.setdefault(product, []).extend((name, doc_id) for name in names)
                     for name in names:
                         t = have.get(name)
                         gone = [c for line in t["lines"] for c in line["cites"] if c not in force] if t else []
@@ -625,9 +641,9 @@ class Run:
                     rep["failed"].append({"product": product, "topic": name, "error": str(e)[:300]})
                     self.alert("rule summary %s / %s: %s" % (product, name, str(e)[:300]))
                     continue
-                topics = [x for x in files[product]["topics"] if x["name"] != name] + [t]
-                rank = {n: i for i, n in enumerate(order[product])}
-                files[product]["topics"] = sorted(topics, key=lambda x: rank.get(x["name"], len(rank)))
+                topics = [x for x in files[product]["topics"] if (x["name"], doc_of(x)) != (name, doc["id"])] + [t]
+                rank = {k: i for i, k in enumerate(order[product])}
+                files[product]["topics"] = sorted(topics, key=lambda x: rank.get((x["name"], doc_of(x)), len(rank)))
                 changed.add(product)
                 rep["drafted"].append({"product": product, "topic": name, "why": why, "lines": len(t["lines"]), "flags": flags})
             rep["waiting"] = max(0, len(todo) - limit)
@@ -743,7 +759,8 @@ def try_one(inst, args):
         key = "rbi:%s" % re.search(r"Id=(\d+)", url).group(1)
         it = sources.Item(source="rbi", key=key, title="", url=url, doc_url=url)
     elif src == "sebi":
-        key = "sebi:%s" % re.search(r"_(\d+)\.html", url).group(1)
+        m = re.search(r"_(\d+)\.html", url)
+        key = "sebi:%s" % (m.group(1) if m else "try")
         it = sources.Item(source="sebi", key=key, title="", url=url, doc_url=url)
     else:
         it = sources.Item(source="npci", key="npci:try", title=pathlib.PurePosixPath(url).name, url=url, doc_url=url)

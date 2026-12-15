@@ -15,7 +15,9 @@ the run instead of reading as "nothing new".
     SEBI  the circulars and master circulars listings (HTML, 25 newest a page): one row per
           circular with its date and a link to its page (/legal/<kind>/<mon-yyyy>/<slug>_<id>.html).
           Keyed on the id at the end of the link. The page embeds the PDF; its number is read
-          from the PDF. The RSS feed was empty when spike 6 looked (20 Nov 2026).
+          from the PDF. The RSS feed was empty when spike 6 looked (20 Nov 2026). Since 9 Dec 2026
+          a row can link straight to the PDF (/sebi_data/commondocs/<mon-yyyy>/<name>.pdf), with
+          no page and no id: keyed on that path. A dated row with any other link fails the list.
 
 The Fetcher is polite: one attempt per URL, a fixed delay between requests, an honest
 user agent, and status and timing logged for every request. The one retry allowed is
@@ -281,6 +283,8 @@ def _npci_path(f) -> str | None:
 
 RE_SEBI_LINK = re.compile(r"""href=["'](https?://www\.sebi\.gov\.in)?(/legal/(circulars|master-circulars)/[a-z]{3}-\d{4}/[^"'#?]+_(\d+)\.html)["'][^>]*>(.*?)</a>""",
                           re.S | re.I)
+RE_SEBI_FILE = re.compile(r"""href=["'](https?://www\.sebi\.gov\.in)?(/sebi_data/(?:commondocs|attachdocs)/([a-z]{3}-\d{4})/([^"'#?/]+)\.pdf)["'][^>]*>(.*?)</a>""",
+                          re.S | re.I)
 RE_SEBI_DATE = re.compile(r"\b([A-Z][a-z]{2} \d{1,2}, \d{4})\b")
 RE_SEBI_PDF = re.compile(r"""(https?://www\.sebi\.gov\.in)?(/sebi_data/attachdocs/[a-z]{3}-\d{4}/[\w.-]+\.pdf)""", re.I)
 SEBI_SITE = "https://www.sebi.gov.in"
@@ -291,18 +295,28 @@ def parse_sebi_list(page: bytes | str, kind: str = "circulars") -> list[Item]:
     text = page.decode("utf-8", "replace") if isinstance(page, bytes) else page
     items = []
     for row in RE_ROW.findall(text):
-        m = RE_SEBI_LINK.search(row)
-        if not m:
-            continue
         d = RE_SEBI_DATE.search(_text(row))
+        m = RE_SEBI_LINK.search(row)
+        if m:
+            key, path, title, extra = m.group(4), m.group(2), m.group(5), {"kind": m.group(3).lower()}
+        else:
+            f = RE_SEBI_FILE.search(row)
+            if not f:
+                if d:                       # a dated row the reader cannot follow: never skipped in silence
+                    raise SourceError("SEBI list (%s): the row dated %s links to no circular page or PDF the reader knows; "
+                                      "the page layout may have changed" % (kind, d.group(1)))
+                continue                    # the header row
+            # Listed straight as a PDF (9 Dec 2026), with no page and no id: keyed on the file's month and name.
+            name = re.sub(r"[^a-z0-9]+", "-", urllib.parse.unquote(f.group(4)).lower()).strip("-")
+            key, path, title, extra = "file-%s-%s" % (f.group(3).lower(), name), f.group(2), f.group(5), {"kind": kind, "file": True}
         listed = _us_date(d.group(1)) if d else None
         if listed is None:
-            raise SourceError("SEBI list: circular %s has no date in its row" % m.group(4))
-        title = _text(m.group(5))
+            raise SourceError("SEBI list: circular %s has no date in its row" % key)
+        title = _text(title)
         if not title:
-            raise SourceError("SEBI list: circular %s has no title" % m.group(4))
-        items.append(Item(source="sebi", key="sebi:%s" % m.group(4), title=title, url=SEBI_SITE + m.group(2),
-                          doc_url=SEBI_SITE + m.group(2), listed=listed, extra={"kind": m.group(3).lower()}))
+            raise SourceError("SEBI list: circular %s has no title" % key)
+        items.append(Item(source="sebi", key="sebi:%s" % key, title=title, url=SEBI_SITE + path,
+                          doc_url=SEBI_SITE + path, listed=listed, extra=extra))
     if not items:
         raise SourceError("SEBI list (%s): no dated circular rows found; the page layout may have changed" % kind)
     return dedupe(items)
