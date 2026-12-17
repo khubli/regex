@@ -76,7 +76,8 @@ Each source table present is read every night; leave one out to skip that regula
 | `worker_name` | no, `regex` | The Worker's name |
 | `r2_bucket` | no, `regex-raw` | The private bucket that holds the originals |
 | `corrections_url` | no | Where "Report a correction" on an entry goes; `{slug}` and `{title}` are filled in. Without it, no link is shown |
-| `requests_repo` | no | `owner/name`: each access request at `/request-access` opens an issue there, with the `REQUESTS_GITHUB_TOKEN` secret. Without it, requests are only stored |
+| `requests_email_from`, `requests_email_to` | no | Set both, and each access request at `/request-access` is emailed from the first address to the second, Reply-To the visitor, through a Cloudflare `send_email` binding. `from` must be on a domain with Cloudflare Email Routing turned on, and `to` a verified destination address of that account (the free plan sends only to those) |
+| `requests_repo` | no | `owner/name`: each access request opens an issue there, with the `REQUESTS_GITHUB_TOKEN` secret. Use a token of another account than yours: GitHub emails nobody about an issue they opened themselves. Without this or the email settings, requests are only stored |
 | `access_admins` | no | Emails that may read access requests at `/access-requests`. With `visits_kv`, their own page views are counted as "own", apart from everyone else's |
 | `visits_kv` | no | A Workers KV namespace id. When set, the Worker counts page views into it: page kind, referring site, country, day, kind of visitor and network, with no cookie, IP or email (technical design, "Page-view counter"). Without it, nothing is counted |
 | `visits_site` | no, `regex` | The site's name in each counter's key, so the namespace can be shared with your other sites |
@@ -140,6 +141,6 @@ Set by the deploy from `[site]`; for reference when running the app yourself.
 |---|---|
 | `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` | With both set, every request must carry a valid Access token for that application. With only one set, the Worker refuses everything. With neither (local runs), it is open |
 | `CORRECTIONS_URL` | "Report a correction" link, with `{slug}` and `{title}` |
-| `REQUESTS_REPO`, `REQUESTS_GITHUB_TOKEN`, `ACCESS_ADMINS` | Access requests: where an issue is opened for each, and who may read them (`app/src/requests.ts`) |
+| `REQUESTS_EMAIL` (binding), `REQUESTS_EMAIL_FROM`, `REQUESTS_EMAIL_TO`, `REQUESTS_REPO`, `REQUESTS_GITHUB_TOKEN`, `ACCESS_ADMINS` | Access requests: how the owner is told of each (an email, an issue, or both), and who may read them (`app/src/requests.ts`) |
 | `ACCESS_API_TOKEN`, `ACCESS_ACCOUNT_ID` | With both set (and `ACCESS_AUD`), approving a request adds its email to the Access application's Allow policy and declining takes it off (`app/src/grant.ts`) |
 | `DEMO_TODAY` | Fixes "today" for local runs of the invented samples, which are dated 2031 |

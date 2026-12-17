@@ -74,7 +74,9 @@ r2_bucket = "regex-raw"                                   # from `npx wrangler r
 # "Report a correction" on every entry opens an issue in your private repository; leave out for no link.
 # corrections_url = "https://github.com/YOU/my-regex/issues/new?title=Correction:%20{slug}"
 # Optional: let people ask for access at /request-access (docs/setup.md, step 11).
-# requests_repo = "YOU/my-regex"                          # each request opens an issue here (secret REQUESTS_GITHUB_TOKEN)
+# requests_email_from = "regex@example.com"               # each request is emailed to you: a domain with Cloudflare Email Routing
+# requests_email_to = "you@example.com"                   # a verified destination address of that Email Routing
+# requests_repo = "YOU/my-regex"                          # or each request opens an issue here (secret REQUESTS_GITHUB_TOKEN of another account)
 # access_admins = ["you@example.com"]                     # who may read the requests at /access-requests
 # Optional: count page views (no cookie, IP or email) into a Workers KV namespace you read yourself.
 # visits_kv = "0123456789abcdef0123456789abcdef"            # the namespace id; visits_site names the site in each key
