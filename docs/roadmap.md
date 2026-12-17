@@ -25,7 +25,7 @@ What is built, where things stand, and what comes next. The decisions behind eac
 
 ### Products covered
 
-Eighteen products from twenty-one baselines (seventeen RBI, one NPCI, three SEBI):
+Nineteen products from twenty-three baselines (nineteen RBI, one NPCI, three SEBI):
 
 | Sector | Product | Baselines |
 | --- | --- | --- |
@@ -40,9 +40,10 @@ Eighteen products from twenty-one baselines (seventeen RBI, one NPCI, three SEBI
 | Broking | Depository participants | SEBI Master Circular for Depositories, 2024 (2 Dec) |
 | Wealth and asset management | Mutual funds | SEBI Master Circular for Mutual Funds, 2026 (2 Dec) |
 | Across all sectors | KYC and AML | RBI Know Your Customer Directions, 2025 (2 Dec) |
-| Across all sectors | Cyber and IT | RBI Cybersecurity, Technology: Risk, Resilience and Assurance Framework Directions, 2026; RBI Digital Payment Security Controls Directions, 2026; RBI Managing Risks in Outsourcing Directions, 2025: outsourcing of IT services (5 Dec) |
-| Across all sectors | Outsourcing | RBI Managing Risks in Outsourcing Directions, 2025 (5 Dec) |
-| Across all sectors | Customer service and grievances | RBI Responsible Business Conduct Directions, 2025; RBI Internal Ombudsman Directions, 2026; Reserve Bank - Integrated Ombudsman Scheme, 2026 (8 Dec) |
+| Across all sectors | Cyber and IT | RBI Cybersecurity, Technology: Risk, Resilience and Assurance Framework Directions, 2026; RBI Digital Payment Security Controls Directions, 2026; RBI Managing Risks in Outsourcing Directions, 2025: outsourcing of IT services (5 Dec); RBI Responsible Adoption of AI Guidance, 2026: AI security (17 Dec) |
+| Across all sectors | Outsourcing | RBI Managing Risks in Outsourcing Directions, 2025 (5 Dec); RBI Responsible Adoption of AI Guidance, 2026: third-party AI (17 Dec) |
+| Across all sectors | Customer service and grievances | RBI Responsible Business Conduct Directions, 2025; RBI Internal Ombudsman Directions, 2026; Reserve Bank - Integrated Ombudsman Scheme, 2026 (8 Dec); RBI Responsible Adoption of AI Guidance, 2026: customer protection (17 Dec) |
+| Across all sectors | AI and model risk | RBI Guidance on Regulatory Principles for Model Risk Management, 2026; RBI Guidance on Responsible Adoption of Artificial Intelligence (RAAI) in the Financial Sector, 2026 (17 Dec) |
 
 The rest of the map shows greyed out on the Products screen.
 

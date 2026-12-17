@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **RBI's guidance papers.** The RBI parser reads RBI's Guidance on Regulatory Principles for Model Risk Management, 2026 and its Guidance on Responsible Adoption of Artificial Intelligence in the Financial Sector, 2026, which are laid out like an as-issued Direction with a few more shapes: a glossary before paragraph 1 (unit Glossary), a "Guidance" heading over its summary box (unit Guidance II), part headings, a first item on the number's own line ("50. (i)", "(1) (i)"), an annex below a rule (A1), numbered footnotes at the foot, a "Name (Designation)" signature, and a department reference as the number when there is no RBI/ one. Directions already loaded parse as before.
+- **AI and model risk**, a product of its own under Across all sectors (`schema/0012_ai_product.sql`), for those two papers.
+
 - **A request page that shows what Regex is.** `/request-access` leads with what Regex does, shows a change entry from the public demo with a link to it, lists what the site covers from its own data (regulators, covered products, how many change entries) instead of fixed text, says what happens after a request, and mentions the MCP server. On phones the form comes straight after the opening paragraph; signing in is a link under the form and in the header.
 - **Structured entries.** What changed can open with a lead line, then points under short themes ("Alerts:", "Reporting:") and a "Key numbers:" table of before and now, written as plain-text line conventions in the entry (`job/regex_job/structure.py`); the change page shows them as a lead, headings, bullets and a table, and System impact's points as a checklist. Older entries show as before. `regex_job.entry` refuses a malformed table, an empty point or a subheading with nothing under it.
 - **Copy as Markdown** on every change page copies the entry, with its link, for a ticket or a document.

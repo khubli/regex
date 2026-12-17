@@ -60,7 +60,8 @@ export function deadlines(changes: { slug: string; timeline: Timeline }[], today
 export type Product = { id: number; name: string; suite: string; sector: string; covered: number };
 
 const NAMES: Record<string, string> = { upi: "UPI", casa: "CASA", neft: "NEFT", rtgs: "RTGS", imps: "IMPS", nach: "NACH",
-  bbps: "BBPS", fx: "FX", "kyc and aml": "KYC and AML", "cyber and it": "Cyber and IT" };
+  bbps: "BBPS", fx: "FX", "kyc and aml": "KYC and AML", "cyber and it": "Cyber and IT",
+  "ai and model risk": "AI and model risk" };
 /** How a product, suite or sector is named on screen. */
 export const productName = (name: string) => NAMES[name] ?? name.charAt(0).toUpperCase() + name.slice(1);
 
