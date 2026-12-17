@@ -50,6 +50,21 @@ under their paragraph (or, in a headed document, at the foot), and are kept with
 Roman endnotes after the rule at the foot record amendment history (numbered ones too, where the
 amendments are numbered); they are kept apart and their numbers are never used as ids, because they
 are renumbered in every version.
+
+RBI's guidance papers (its Model Risk Management and Responsible Adoption of AI guidance, December 2026)
+are laid out like an as-issued Direction, with a few more shapes:
+
+    <p class=head>Glossary ...        before paragraph 1: unit Glossary, its "(1)" terms Glossary(1)
+    <p class=head>Guidance II – ...   a "Guidance" heading over its summary box (a table): unit Guidance II
+    <p class=head>Part B: ...         a part heading starts a chapter, as a "Chapter" heading does
+    ( 1)                              a space inside the brackets
+    50. (i)  /  (1) (i)               a first item on the number's own line: the number is left empty
+    Name (Designation)                a signature printed that way round
+    <hr> <p class=head>Annex ...      an annex after the body is a unit, A1, its lines kept whole
+    DoR.ORG.REC.271/26-01-001/2026-27 a department reference is the number when there is no RBI/ one
+
+Footnotes at the foot of an as-issued paper ("<p class=footnote><sup>4</sup> ...") are the regulator's
+text, as in a headed document, and go with the unit that carries their marker.
 """
 import datetime
 import re
@@ -63,7 +78,7 @@ from .normalise import key, squash
 # "5A." and "219ZA." are paragraphs inserted by amendment; "4." may stand alone on its line
 RE_PARA = re.compile(r"^(\d{1,3}(?:[A-Z]{1,2})?)\.(?:\s+|$)")
 RE_PARA_TIGHT = re.compile(r"^(\d{1,3})\.(?=[A-Z])")    # "13.The bank shall": no space after the number
-RE_SUB = re.compile(r"^\((\d{1,2})\)\]?\s*")
+RE_SUB = re.compile(r"^\(\s?(\d{1,2})\)\]?\s*")      # "( 1)" in one paper
 RE_ITEM = re.compile(r"^\(([ivx]+[a-z]?)\)\]?\s*")      # "(iva)" is an item inserted after (iv)
 RE_BARE_ITEM = re.compile(r"^([ivx]+)\.\s+")
 RE_UPPER_ITEM = re.compile(r"^([IVX]+)\.\s+")
@@ -81,8 +96,12 @@ RE_LETTER_LINE = re.compile(r"^\([a-z]\)\s")
 RE_EXPLAIN_INLINE = re.compile(r"^Explanations?\s*[:.\-\u2013\u2014]?\s*\(i\)\s")
 # "(1) Example - 1: (i) Some ...": a sub-paragraph's short lead-in, then its first item on the same line
 RE_LEAD_ITEM = re.compile(r"^([^()\n]{1,40}?:)\s*\((i)\)\s+")
-RE_SIGNATURE = re.compile(r"^\([^()\d]{3,}\)\s*\S")
+RE_SIGNATURE = re.compile(r"^\([^()\d]{3,}\)\s*\S|^[A-Z][A-Za-z.]*(?: [A-Z][A-Za-z.]*){1,4} \([A-Z][^()\d]{2,}\)$")
 RE_NUMBER = re.compile(r"\b[A-Z]{2,5}/[A-Za-z()./-]*\d{4}-\d{2}/\d+")
+# a department reference, the number of a paper that has no RBI/ one: "DoR.ORG.REC.271/26-01-001/2026-27"
+RE_REFERENCE = re.compile(r"\b[A-Z][A-Za-z]{1,4}(?:\.[A-Za-z]+)+\.(?:No\.\s?)?[A-Z]?\d+/[\d.-]+/\d{4}-\d{2,4}\b")
+RE_GUIDANCE = re.compile(r"^Guidance ([IVX]+)\s*[\u2013\u2014-]")
+RE_PART = re.compile(r"^Part [A-Z]\b", re.I)
 RE_UPDATED = re.compile(r"\(\s*Updated as on ([^)]+)\)", re.I)
 
 
@@ -217,6 +236,8 @@ def parse(html: bytes | str) -> ParsedDocument:
     lettered = None               # the unit whose last lines are lettered "(a)" lines: a bare "i." under them is text
     last_letter = None            # and the letter of the last of those lines: "(i)" after "(h)" is a letter too
     explain_alone = None          # the unit under an "Explanation" line of its own
+    ruled = False                 # a rule after the body began: an "Annex" heading below it is an annex
+    reference = None              # a department reference, the number when there is no RBI/ one
     ids = set()
 
     cover = _cover_end(children)
@@ -234,6 +255,8 @@ def parse(html: bytes | str) -> ParsedDocument:
                 doc.number = RE_NUMBER.search(text).group(0)
             elif doc.issued is None and _date(text):
                 doc.issued = _date(text)
+            if reference is None and RE_REFERENCE.search(text):
+                reference = RE_REFERENCE.search(text).group(0)
         doc.excluded.append(["covering letter", "%d paragraphs" % lines])
         children = children[cover:]
     # a headed document: its first numbered paragraph is a heading line ("1. Short Title")
@@ -299,6 +322,7 @@ def parse(html: bytes | str) -> ParsedDocument:
                 captured.append(squash(str(el)))
             continue
         if name == "hr":
+            ruled = ruled or para is not None
             continue
         cls = el.get("class") or []
         if _is_head(el):
@@ -315,6 +339,29 @@ def parse(html: bytes | str) -> ParsedDocument:
             if not text:
                 continue
             if not headed and seen_title and schedule is None:
+                # a guidance paper's glossary before paragraph 1, its "Guidance" headings over their summary
+                # boxes, and an annex below a rule after the body
+                if para is None and text.lower().startswith("glossary"):
+                    para = cur = add("Glossary", None, 1, text, "")
+                    cur._marks = hmarks
+                    sub = explaining = None
+                    continue
+                m = RE_GUIDANCE.match(text)
+                if m:
+                    section = None
+                    para = cur = add("Guidance %s" % m.group(1), None, 1, text, "")
+                    cur._marks = hmarks
+                    chapter = text
+                    sub = explaining = None
+                    last_plain = None
+                    continue
+                if ruled and para is not None and text.lower().startswith("annex"):
+                    annexes += 1
+                    chapter = section = None
+                    annex = para = cur = add("A%d" % annexes, None, 1, text, "")
+                    cur._marks = hmarks
+                    sub = None
+                    continue            # last_plain stays: the signature above the rule is still the body's last line
                 # a numbered paragraph printed as a heading line ("10. Loan disbursal"), or a sub-paragraph
                 # heading whose items follow ("(1) Exposures ...", then "(i)"); a "(1)" heading over numbered
                 # paragraphs is a section heading
@@ -360,7 +407,7 @@ def parse(html: bytes | str) -> ParsedDocument:
                 m = RE_UPDATED.search(text)
                 doc.title = squash(RE_UPDATED.sub("", text))
                 doc.version_label = squash(m.group(1)) if m else "as issued"
-            elif text.lower().startswith("chapter"):
+            elif text.lower().startswith("chapter") or (not headed and RE_PART.match(text)):
                 chapter, section, schedule = text, None, None
                 after_chapter = True
             elif text.lower().startswith("schedule"):
@@ -442,6 +489,8 @@ def parse(html: bytes | str) -> ParsedDocument:
                 doc.number = RE_NUMBER.search(text).group(0)
             elif doc.issued is None and _date(text):
                 doc.issued = _date(text)
+            if reference is None and RE_REFERENCE.search(text):
+                reference = RE_REFERENCE.search(text).group(0)
             m = RE_PARA.match(text) if seen_title else None
             if not m:
                 doc.preamble.append(text)
@@ -474,11 +523,18 @@ def parse(html: bytes | str) -> ParsedDocument:
         if m:
             rest = t[m.end():]
             first = RE_SUB.match(rest)
+            item = RE_ITEM.match(rest) if not headed else None
             if first and first.group(1) == "1" and not headed:
                 # "45. (1) In a group ...": the paragraph's first sub-paragraph on the number's own line
                 para = add(m.group(1), None, 1, "", text[:off + m.end()])
                 para._marks = marks
                 sub = cur = add("%s(1)" % para.id, para, 2, rest[first.end():], rest[:first.end()])
+            elif item and item.group(1) == "i":
+                # "50. (i) The model ...": the paragraph's first item on the number's own line
+                para = add(m.group(1), None, 1, "", text[:off + m.end()])
+                sub = None
+                cur = add("%s(i)" % para.id, para, 2, rest[item.end():], rest[:item.end()])
+                cur._marks = marks      # a marker on the line is in the item's text
             else:
                 para = cur = add(m.group(1), None, 1, rest, text[:off + m.end()])
                 cur._marks = marks
@@ -490,9 +546,16 @@ def parse(html: bytes | str) -> ParsedDocument:
         if m and not (explain_alone is cur and "%s(%s)" % (para.id, m.group(1)) in ids):
             rest = t[m.end():]
             lead = RE_LEAD_ITEM.match(rest) if not headed else None
-            sub = cur = add("%s(%s)" % (para.id, m.group(1)), para, 2, lead.group(1) if lead else rest,
-                            text[:off + m.end()])
+            item = RE_ITEM.match(rest) if not headed and not lead else None
+            item = item if item and item.group(1) == "i" else None
+            sub = cur = add("%s(%s)" % (para.id, m.group(1)), para, 2,
+                            lead.group(1) if lead else "" if item else rest, text[:off + m.end()])
             cur._marks = marks
+            if item:
+                # "(1) (i) The explainability ...": the sub-paragraph's first item on its own line
+                sub._marks = []
+                cur = add("%s(i)" % sub.id, sub, 3, rest[item.end():], rest[:item.end()])
+                cur._marks = marks
             if lead:
                 # "(1) Example - 1: (i) Some ...": the lead-in is the sub-paragraph, (i) its first item
                 cur = add("%s(i)" % sub.id, sub, 3, rest[lead.end():], rest[len(lead.group(1)):lead.end()].lstrip())
@@ -558,14 +621,18 @@ def parse(html: bytes | str) -> ParsedDocument:
     for note in doc.endnotes:
         mark = note[0]
         note[0] = by_mark.get(mark)
-        if headed and mark and mark.isdigit() and note[0] is not None:
-            # a headed document's numbered footnotes are the regulator's text: they go with their unit
+        if (headed or doc.version_label == "as issued") and mark and mark.isdigit() and note[0] is not None:
+            # a headed document's numbered footnotes are the regulator's text, as are an as-issued
+            # document's (it has no amendments to record yet): they go with their unit
             doc.unit(note[0]).footnotes.append(Footnote(mark=mark, text=note[1]))
             continue
         if note[0] is None:
             doc.notes.append("endnote not referenced from any paragraph")
         kept.append(note)
     doc.endnotes = kept
+
+    if doc.number is None and reference:
+        doc.number = reference
 
     doc.stats = {
         "source_key_chars": source_chars - left_out,
