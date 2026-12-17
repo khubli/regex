@@ -39,7 +39,7 @@ Regex turns regulatory circulars into change entries a developer can act on. The
 | Banking | CASA (savings, current), Deposits (term deposits), Loans, Cards, Payments (UPI, NEFT, RTGS, IMPS, NACH, BBPS, Money transfer, E-mandates), Trade finance, FX, Third-party products |
 | Broking | Stock broking, Depository participants, Commodity broking |
 | Wealth and asset management | Mutual funds, Portfolio management, Investment advisers, Alternative investment funds, Distribution; insurance and NPS later |
-| Across all sectors | KYC and AML, Cyber and IT, Outsourcing, Customer service and grievances, Regulatory reporting |
+| Across all sectors | KYC and AML, Cyber and IT, Outsourcing, Customer service and grievances, Regulatory reporting, AI and model risk (17 Dec 2026) |
 
 Rules that apply to every sector live once, under Across all sectors, rather than being copied into each suite.
 
@@ -55,6 +55,8 @@ A suite that holds one product shows on the Products screen as a single card wit
 6. Depository participants: SEBI's Master Circular for Depositories.
 
 **Next after these (decided 4 Dec 2026, built 5 Dec):** Cyber and IT, then Outsourcing, under Across all sectors, from RBI's own Directions; they apply to every bank product. Cyber and IT draws on the Cybersecurity, Technology: Risk, Resilience and Assurance Framework Directions, 2026, the Digital Payment Security Controls Directions, 2026 (whose card payment controls also show on Cards) and the IT chapter of the Managing Risks in Outsourcing Directions, 2025, which is Outsourcing's baseline. The options weighed are in the [roadmap](roadmap.md). Investment advisers and portfolio managers (SEBI) follow. NPCI's own circulars beyond UPI wait: NPCI has no consolidated circular for IMPS or NACH. A regulator can now have several baselines (technical design, "The nightly reader"), so each new product is a baseline, its topic map and its title words in an instance's settings, with no engine change.
+
+**AI and model risk (17 Dec 2026).** RBI's Guidance on Regulatory Principles for Model Risk Management, 2026 (3 Dec) and its Guidance on Responsible Adoption of Artificial Intelligence in the Financial Sector, 2026 (10 Dec) are the product's two baselines. Both are guidance rather than Directions: the model risk paper sets RBI's expectations of every regulated entity's models, AI ones included, and the AI paper calls itself voluntary and non-prescriptive. The AI paper's third-party AI part also shows on Outsourcing, its customer protection on Customer service and grievances, and its security part on Cyber and IT.
 
 Products are peers: no product is the parent of another. One regulator document can feed several products, and a product can draw on several documents and regulators. The RBI deposit-rate directions feed both CASA and term deposits; paragraphs that apply to both (the interest rate framework, definitions) show on both pages. Covered as of 5 Dec 2026: fifteen products, listed in the [roadmap](roadmap.md); Cyber and IT and Outsourcing were added on 5 Dec. The rest of the map is shown greyed out as not covered yet, so the Products screen also reads as the roadmap.
 

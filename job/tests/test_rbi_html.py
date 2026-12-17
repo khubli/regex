@@ -250,6 +250,66 @@ class CoveringLetterTest(unittest.TestCase):
         self.assertIsNone(rbi_html.parse(skipped).unit("7"))
 
 
+GUIDANCE_IDS = [
+    "Glossary", "Glossary(1)", "Glossary(2)", "1", "2", "Guidance I", "3", "3(1)", "3(2)", "3(3)", "4",
+    "Guidance II", "5", "5(1)", "5(1)(i)", "5(1)(ii)", "5(2)", "6", "6(i)", "6(ii)", "A1",
+]
+
+
+class GuidancePaperTest(unittest.TestCase):
+    """A guidance paper laid out like RBI's December 2026 ones on model risk and AI: a department reference
+    and no CBM/ number, a glossary before paragraph 1, part headings, "Guidance" headings over a summary box,
+    "( 1)" with a space, a first item on the number's line ("6. (i)", "(1) (i)"), a "Name (Designation)"
+    signature, an annex below a rule and numbered footnotes at the foot."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = rbi_html.parse((SAMPLES / "meridia-lantern-guidance.html").read_bytes())
+
+    def u(self, uid):
+        unit = self.doc.unit(uid)
+        self.assertIsNotNone(unit, uid)
+        return unit
+
+    def test_ids_in_order_and_checks_pass(self):
+        self.assertEqual([u.id for u in self.doc.units], GUIDANCE_IDS)
+        checks.run(self.doc)
+
+    def test_metadata(self):
+        self.assertEqual((self.doc.number, self.doc.issued, self.doc.version_label),
+                         ("DoL.AUT.REC.12/31-02-004/2031-32", "2031-12-04", "as issued"))
+
+    def test_glossary_is_a_unit_with_its_terms(self):
+        self.assertEqual(self.u("Glossary").text.split("\n")[0], "Glossary of Key Terms")
+        self.assertEqual(self.u("Glossary(2)").parent, "Glossary")
+        self.assertNotIn("In this Guidance, unless the context requires otherwise:", self.doc.preamble)
+
+    def test_guidance_box_is_its_own_unit(self):
+        box = self.u("Guidance II")
+        self.assertEqual(box.text, "Guidance II – Testing and Oversight")
+        self.assertEqual(len(box.tables), 1)
+        self.assertEqual(self.u("4").tables, [])
+        self.assertEqual(self.u("5").heading, "Guidance II – Testing and Oversight / A. Testing")
+        self.assertEqual(self.u("4").heading, "PART B: AUTOMATA IN USE")
+
+    def test_first_item_on_the_number_line(self):
+        self.assertEqual((self.u("6").text, self.u("6(i)").parent, self.u("6(ii)").parent), ("", "6", "6"))
+        self.assertEqual((self.u("5(1)").text, self.u("5(1)(ii)").parent), ("", "5(1)"))
+        self.assertEqual(self.u("3(1)").marker, "( 1) ")
+
+    def test_signature_annex_and_footnotes(self):
+        self.assertEqual([e[0] for e in self.doc.excluded], ["table of contents", "signature"])
+        self.assertNotIn("Varga", self.u("6(ii)").text)
+        self.assertEqual(self.u("A1").text.count("\n"), 3)
+        self.assertIsNone(self.u("A1").heading)
+        self.assertEqual([f.mark for f in self.u("1").footnotes], ["1"])
+        self.assertEqual([f.mark for f in self.u("6(i)").footnotes], ["2"])
+        self.assertEqual(self.doc.endnotes, [])
+
+    def test_nothing_is_dropped(self):
+        self.assertEqual(self.doc.stats["source_key_chars"], self.doc.stats["captured_key_chars"])
+
+
 if __name__ == "__main__":
     unittest.main()
 
