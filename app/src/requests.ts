@@ -50,7 +50,6 @@ export function validate(f: Form): Errors {
   if (!f.name) e.name = "Your name, please.";
   if (!f.email) e.email = "The email you will sign in with.";
   else if (!EMAIL.test(f.email)) e.email = "That does not look like an email address.";
-  if (!f.organisation) e.organisation = "Where you work, or “independent”.";
   if (!f.reason) e.reason = "A line or two on what you would use Regex for.";
   for (const k of Object.keys(LIMITS) as (keyof Form)[]) {
     if (f[k].length > LIMITS[k]) e[k] = `Please keep this under ${LIMITS[k]} characters.`;
@@ -130,8 +129,8 @@ export async function notify(env: RequestEnv, id: number, f: Form, origin: strin
   const fence = (s: string) => "~~~text\n" + s.replace(/~{3,}/g, "~~") + "\n~~~";
   const body = [
     `Someone asked to read ${origin}.`, "",
-    "**Name**", fence(f.name), "**Email**", fence(f.email), "**Organisation**", fence(f.organisation),
-    ...(f.role ? ["**Role**", fence(f.role)] : []), "**What they would use it for**", fence(f.reason), "",
+    "**Name**", fence(f.name), "**Email**", fence(f.email),
+    ...(f.organisation ? ["**Organisation**", fence(f.organisation)] : []), ...(f.role ? ["**Role**", fence(f.role)] : []), "**What they would use it for**", fence(f.reason), "",
     ...(canGrant(env)
       ? [`To let them in, approve it at ${origin}/access-requests (that adds the email to Access), then close this issue.`]
       : ["To let them in: Cloudflare Zero Trust, Access, Applications, the site's application, its Allow policy, add the email above.",
@@ -224,7 +223,7 @@ ${notice ? html`<p class="${notice.ok ? "ask__banner ask__banner--ok" : "ask__ba
 ${rows.length ? html`<ul class="rows requests">${rows.map((r) => html`<li class="row request request-${r.state}">
 <div class="row-top"><span class="status status-${r.state === "new" ? "upcoming" : r.state === "approved" ? "in-force" : "expired"}">${STATE[r.state] ?? r.state}</span>
 <span class="meta">${r.created_at.slice(0, 16).replace("T", " ")} UTC${r.notified ? "" : " · no issue opened"}</span></div>
-<h3>${r.name} <span class="meta">${r.organisation}${r.role ? html` · ${r.role}` : ""}</span></h3>
+<h3>${r.name} <span class="meta">${[r.organisation, r.role].filter(Boolean).join(" · ")}</span></h3>
 <p class="mono request-email">${r.email}</p>
 <p class="text">${r.reason}</p>
 <div class="btn-row">${r.state !== "approved" ? button(r, "approved", auto ? "Approve and let in" : "Mark approved", "btn--primary") : ""}${r.state !== "declined" ? button(r, "declined", "Decline", "btn--secondary") : ""}${r.state !== "new" ? button(r, "new", "Back to waiting", "btn--secondary") : ""}</div>
@@ -340,7 +339,7 @@ export function formPage(f: Form, e: Errors, banner?: string, by: Html = html``,
 ${banner ? html`<p class="ask__banner" role="alert">${banner}</p>` : failed ? html`<p class="ask__banner" role="alert">Please check the fields marked below.</p>` : ""}
 ${field(f, e, "name", "Name", { auto: "name" })}
 ${field(f, e, "email", "Email", { type: "email", auto: "email", hint: "The one you will sign in with. If you already tried to sign in, use that same address." })}
-${field(f, e, "organisation", "Organisation", { auto: "organization" })}
+${field(f, e, "organisation", "Organisation", { optional: true, auto: "organization" })}
 ${field(f, e, "role", "Role", { optional: true, auto: "organization-title" })}
 ${field(f, e, "reason", "What would you use Regex for?", { area: true })}
 <div class="ask__trap" aria-hidden="true"><label for="f-website">Website</label><input id="f-website" name="website" tabindex="-1" autocomplete="off"></div>

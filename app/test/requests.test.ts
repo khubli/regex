@@ -147,6 +147,19 @@ test("missing or bad fields come back with the form and what the visitor typed",
   assert.equal(long.status, 400);
 });
 
+test("organisation and role are optional: the form says so, and a request without them is stored and sent", async () => {
+  const form = await (await worker.fetch(new Request(ORIGIN + "/request-access"), guarded(), ctx)).text();
+  assert.match(form, /<label for="[^"]*organisation">Organisation <span class="optional">optional<\/span><\/label>/);
+  assert.doesNotMatch(form, /name="organisation"[^>]*required/);
+  const res = await worker.fetch(post({ ...good, organisation: "", role: "" }), guarded(), ctx);
+  assert.equal(res.status, 303);
+  assert.equal(rows()[0].organisation, "");
+  let sent = { title: "", body: "" };
+  const fetcher = (async (_u: string, init: RequestInit) => { sent = JSON.parse(String(init.body)); return new Response("{}", { status: 201 }); }) as typeof fetch;
+  await notify({ DB: db, REQUESTS_REPO: "o/r", REQUESTS_GITHUB_TOKEN: "t" }, 8, { ...good, organisation: "", role: "" }, ORIGIN, fetcher);
+  assert.doesNotMatch(sent.body, /Organisation|Role/);
+});
+
 test("bots, other sites and repeats store nothing new", async () => {
   assert.equal((await worker.fetch(post({ ...good, website: "http://spam.test" }), guarded(), ctx)).status, 303, "the hidden field looks sent");
   assert.equal(rows().length, 0);
