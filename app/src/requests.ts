@@ -10,15 +10,24 @@ import { productName } from "./model.ts";
 import { layout, regulator, type Ctx } from "./views.ts";
 import { canGrant, setAccess, type GrantEnv } from "./grant.ts";
 
-// REQUESTS_REPO ("owner/name") and REQUESTS_GITHUB_TOKEN (a secret with Issues write on that repo):
-// each new request opens an issue there, so the owner hears of it. Unset, requests are only stored.
+// How the owner hears of a new request (either, both or neither; with neither, requests are only stored):
+// - REQUESTS_EMAIL (a Cloudflare send_email binding), REQUESTS_EMAIL_FROM and REQUESTS_EMAIL_TO: the Worker emails
+//   the owner, Reply-To the visitor. On Cloudflare's free plan the "to" address must be a verified destination address
+//   of the account's Email Routing, and the "from" address on a domain that has Email Routing.
+// - REQUESTS_REPO ("owner/name") and REQUESTS_GITHUB_TOKEN (a secret with Issues write on that repo): each new request
+//   opens an issue there. GitHub does not email anyone about an issue they opened themselves, so a token of the owner's
+//   own account opens issues the owner is never emailed about.
 // ACCESS_ADMINS: comma-separated emails that may read the requests at /access-requests.
 // ACCESS_ACCOUNT_ID, ACCESS_API_TOKEN: see grant.ts.
 // OWNER_NAME and OWNER_URL (optional): a "By <name> · <site>" line in the request page's footer, so a visitor
 // who cannot sign in can see whose Regex this is. OWNER_URL is shown only with OWNER_NAME, and only if it is https.
 export type RequestEnv = GrantEnv & { DB: Db; ASSETS?: { fetch(r: Request): Promise<Response> };
-  REQUESTS_REPO?: string; REQUESTS_GITHUB_TOKEN?: string; ACCESS_ADMINS?: string; OWNER_NAME?: string; OWNER_URL?: string };
+  REQUESTS_REPO?: string; REQUESTS_GITHUB_TOKEN?: string;
+  REQUESTS_EMAIL?: SendEmail; REQUESTS_EMAIL_FROM?: string; REQUESTS_EMAIL_TO?: string; ACCESS_ADMINS?: string; OWNER_NAME?: string; OWNER_URL?: string };
 type Wait = { waitUntil(p: Promise<unknown>): void };
+/** The part of Cloudflare's send_email binding used here: the structured send() of Email Service. */
+export type Mail = { from: { email: string; name: string }; to: string; replyTo: string; subject: string; text: string };
+export type SendEmail = { send(message: Mail): Promise<unknown> };
 
 export const PUBLIC_PATH = "/request-access";
 const ASSET_PREFIX = PUBLIC_PATH + "/assets";
@@ -107,6 +116,7 @@ async function store(env: RequestEnv, wait: Wait, url: URL, f: Form, now: Date, 
   const row = await env.DB.prepare(`INSERT INTO access_request (created_at, name, email, organisation, role, reason)
     VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING id`).bind(at, f.name, f.email, f.organisation, f.role || null, f.reason).first<{ id: number }>();
   console.log("access request stored", row?.id);
+  if (row && canMail(env)) wait.waitUntil(mail(env, row.id, f, url.origin));
   if (row && env.REQUESTS_REPO && env.REQUESTS_GITHUB_TOKEN) wait.waitUntil(notify(env, row.id, f, url.origin));
   return sent(url);
 }
@@ -124,7 +134,36 @@ function sameOrigin(request: Request, url: URL): boolean {
   return !origin || origin === url.origin;
 }
 
-/** Opens an issue in the owner's repo, which GitHub emails to them. What the visitor wrote goes in a fenced block, so it cannot mention anyone. */
+const canMail = (env: RequestEnv) => !!(env.REQUESTS_EMAIL && env.REQUESTS_EMAIL_FROM && env.REQUESTS_EMAIL_TO);
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+
+/** Emails the owner, Reply-To the visitor, so answering the email writes to them. Plain text only: nothing the visitor wrote is markup. */
+export async function mail(env: RequestEnv, id: number, f: Form, origin: string): Promise<void> {
+  if (!canMail(env)) return;
+  const text = [
+    `Someone asked to read ${origin}.`, "",
+    `Name: ${oneLine(f.name)}`, `Email: ${f.email}`,
+    ...(f.organisation ? [`Organisation: ${oneLine(f.organisation)}`] : []), ...(f.role ? [`Role: ${oneLine(f.role)}`] : []),
+    "", "What they would use it for:", f.reason, "",
+    ...(canGrant(env)
+      ? [`To let them in, approve it at ${origin}/access-requests (that adds the email to Access).`]
+      : ["To let them in: Cloudflare Zero Trust, Access, Applications, the site's application, its Allow policy, add the email above.",
+        `Then mark it approved at ${origin}/access-requests.`]),
+    "Reply to this email to write to them.", "", `Request ${id}.`,
+  ].join("\n");
+  try {
+    await env.REQUESTS_EMAIL!.send({ from: { email: env.REQUESTS_EMAIL_FROM!, name: "Regex" }, to: env.REQUESTS_EMAIL_TO!,
+      replyTo: f.email, subject: `Regex access request ${id}: ${oneLine(f.name).slice(0, 60)}`, text });
+    await env.DB.prepare("UPDATE access_request SET notified = 1 WHERE id = ?1").bind(id).run();
+    console.log("access request emailed", id);
+  } catch (err) {
+    // Email Service errors carry a code (E_RECIPIENT_NOT_ALLOWED, E_SENDER_DOMAIN_NOT_AVAILABLE, ...): log that, never the text.
+    const code = err && typeof err === "object" && "code" in err ? String((err as { code: unknown }).code) : err instanceof Error ? err.name : "error";
+    console.error("access request email failed", id, code);
+  }
+}
+
+/** Opens an issue in the owner's repo, which GitHub emails to them unless the token is their own. What the visitor wrote goes in a fenced block, so it cannot mention anyone. */
 export async function notify(env: RequestEnv, id: number, f: Form, origin: string, fetcher: typeof fetch = fetch): Promise<void> {
   const fence = (s: string) => "~~~text\n" + s.replace(/~{3,}/g, "~~") + "\n~~~";
   const body = [
@@ -222,7 +261,7 @@ function adminPage(ctx: Ctx, rows: Row[], auto: boolean, notice?: { ok: boolean;
 ${notice ? html`<p class="${notice.ok ? "ask__banner ask__banner--ok" : "ask__banner"}" role="status">${notice.text}</p>` : ""}</div>
 ${rows.length ? html`<ul class="rows requests">${rows.map((r) => html`<li class="row request request-${r.state}">
 <div class="row-top"><span class="status status-${r.state === "new" ? "upcoming" : r.state === "approved" ? "in-force" : "expired"}">${STATE[r.state] ?? r.state}</span>
-<span class="meta">${r.created_at.slice(0, 16).replace("T", " ")} UTC${r.notified ? "" : " · no issue opened"}</span></div>
+<span class="meta">${r.created_at.slice(0, 16).replace("T", " ")} UTC${r.notified ? "" : " · owner not notified"}</span></div>
 <h3>${r.name} <span class="meta">${[r.organisation, r.role].filter(Boolean).join(" · ")}</span></h3>
 <p class="mono request-email">${r.email}</p>
 <p class="text">${r.reason}</p>

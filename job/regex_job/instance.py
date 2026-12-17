@@ -414,6 +414,15 @@ def site_config(inst):
         if not re.fullmatch(r"https://[^\s\"<>]+", str(s["owner_url"])):
             raise InstanceError("[site] owner_url should be an https:// address")
         lines.append('OWNER_URL = %s' % json.dumps(str(s["owner_url"])))
+    mail_from, mail_to = s.get("requests_email_from"), s.get("requests_email_to")
+    if bool(mail_from) != bool(mail_to):
+        raise InstanceError("[site] requests_email_from and requests_email_to go together")
+    if mail_from:
+        for key, v in (("requests_email_from", mail_from), ("requests_email_to", mail_to)):
+            if not re.fullmatch(r"[^\s@<>\"]+@[^\s@<>\"]+\.[^\s@<>\"]{2,}", str(v)):
+                raise InstanceError("[site] %s should be one email address" % key)
+        lines.append('REQUESTS_EMAIL_FROM = %s' % json.dumps(str(mail_from)))
+        lines.append('REQUESTS_EMAIL_TO = %s' % json.dumps(str(mail_to)))
     visits = s.get("visits_kv")
     if visits is not None:
         if not re.fullmatch(r"[0-9a-f]{32}", str(visits)):
@@ -429,6 +438,9 @@ def site_config(inst):
     if visits is not None:
         lines += ["", "[[kv_namespaces]]", 'binding = "VISITS"      # the page-view counter (app/src/visits.ts)',
                   'id = %s' % json.dumps(str(visits))]
+    if mail_from:
+        # Cloudflare's send_email binding, locked to the one address: the Worker emails the owner each new access request.
+        lines += ["", "[[send_email]]", 'name = "REQUESTS_EMAIL"', 'destination_address = %s' % json.dumps(str(mail_to))]
     return "\n".join(lines) + "\n"
 
 

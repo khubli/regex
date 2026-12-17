@@ -15,6 +15,7 @@ import shutil
 import sqlite3
 import tempfile
 import types
+import tomllib
 import unittest
 import urllib.error
 from unittest import mock
@@ -162,6 +163,22 @@ class SiteTest(unittest.TestCase):
             instance.site_config(self.inst(CONFIG + 'visits_kv = "my-namespace"\n'))
         with self.assertRaisesRegex(instance.InstanceError, "visits_site"):
             instance.site_config(self.inst(CONFIG + 'visits_kv = "%s"\nvisits_site = "a:b"\n' % kv))
+
+    def test_requests_email(self):
+        cfg = instance.site_config(self.inst(CONFIG))
+        self.assertNotIn("REQUESTS_EMAIL", cfg)
+        self.assertNotIn("send_email", cfg)
+        more = CONFIG + 'requests_email_from = "regex@example.com"\nrequests_email_to = "me@example.org"\n'
+        cfg = instance.site_config(self.inst(more))
+        self.assertIn('REQUESTS_EMAIL_FROM = "regex@example.com"', cfg)
+        self.assertIn('REQUESTS_EMAIL_TO = "me@example.org"', cfg)
+        self.assertLess(cfg.index("REQUESTS_EMAIL_TO"), cfg.index("[[d1_databases]]"), "a var, inside [vars]")
+        self.assertIn('[[send_email]]\nname = "REQUESTS_EMAIL"\ndestination_address = "me@example.org"', cfg)
+        tomllib.loads(cfg)
+        with self.assertRaisesRegex(instance.InstanceError, "go together"):
+            instance.site_config(self.inst(CONFIG + 'requests_email_to = "me@example.org"\n'))
+        with self.assertRaisesRegex(instance.InstanceError, "requests_email_from should be one email"):
+            instance.site_config(self.inst(CONFIG + 'requests_email_from = "Regex"\nrequests_email_to = "me@example.org"\n'))
 
     def test_owner_byline(self):
         cfg = instance.site_config(self.inst(CONFIG))

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
-import { notify } from "../src/requests.ts";
+import { mail, notify, type Mail } from "../src/requests.ts";
 import { signedIn } from "../src/index.ts";
 import worker, { type Env } from "../src/index.ts";
 import { demoDb, requestsDb } from "./sqlite-d1.ts";
@@ -158,6 +158,44 @@ test("organisation and role are optional: the form says so, and a request withou
   const fetcher = (async (_u: string, init: RequestInit) => { sent = JSON.parse(String(init.body)); return new Response("{}", { status: 201 }); }) as typeof fetch;
   await notify({ DB: db, REQUESTS_REPO: "o/r", REQUESTS_GITHUB_TOKEN: "t" }, 8, { ...good, organisation: "", role: "" }, ORIGIN, fetcher);
   assert.doesNotMatch(sent.body, /Organisation|Role/);
+});
+
+test("with an email binding, each new request emails the owner, Reply-To the visitor, and is marked notified", async () => {
+  const sent: Mail[] = [];
+  const REQUESTS_EMAIL = { send: async (m: Mail) => { sent.push(m); return { messageId: "m1" }; } };
+  const env = guarded({ REQUESTS_EMAIL, REQUESTS_EMAIL_FROM: "regex@example.test", REQUESTS_EMAIL_TO: "owner@example.test" });
+  const res = await worker.fetch(post({ ...good, name: "Asha\nBcc: x@evil.test Rao" }), env, ctx);
+  assert.equal(res.status, 303);
+  await Promise.all(waits);
+  assert.equal(sent.length, 1);
+  const [m] = sent;
+  assert.deepEqual(m.from, { email: "regex@example.test", name: "Regex" });
+  assert.equal(m.to, "owner@example.test");
+  assert.equal(m.replyTo, "asha@example.test");
+  assert.equal(m.subject, "Regex access request 1: Asha Bcc: x@evil.test Rao", "the visitor's text stays on one line in the subject");
+  assert.match(m.text, /Name: Asha Bcc: x@evil.test Rao\nEmail: asha@example.test\nOrganisation: Sample Bank\nRole: Architect\n/);
+  assert.match(m.text, /What they would use it for:\nTracking deposit rule changes/);
+  assert.match(m.text, /https:\/\/regex.test\/access-requests/);
+  assert.equal(rows()[0].notified, 1);
+});
+
+test("an email that Cloudflare refuses leaves the request stored and not notified, and logs only the code", async () => {
+  const logged: unknown[][] = [];
+  const realError = console.error;
+  console.error = (...a: unknown[]) => { logged.push(a); };
+  try {
+    const REQUESTS_EMAIL = { send: async () => { throw Object.assign(new Error("recipient Asha"), { code: "E_RECIPIENT_NOT_ALLOWED" }); } };
+    const res = await worker.fetch(post(good), guarded({ REQUESTS_EMAIL, REQUESTS_EMAIL_FROM: "r@example.test", REQUESTS_EMAIL_TO: "o@example.test" }), ctx);
+    assert.equal(res.status, 303);
+    await Promise.all(waits);
+  } finally { console.error = realError; }
+  assert.equal(rows().length, 1);
+  assert.equal(rows()[0].notified, 0);
+  assert.deepEqual(logged, [["access request email failed", 1, "E_RECIPIENT_NOT_ALLOWED"]]);
+  // Without a from or to address, the binding alone sends nothing.
+  let calls = 0;
+  await mail({ DB: db, REQUESTS_EMAIL: { send: async () => { calls++; return {}; } } }, 1, good, ORIGIN).catch(() => {});
+  assert.equal(calls, 0);
 });
 
 test("bots, other sites and repeats store nothing new", async () => {
