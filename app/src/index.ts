@@ -12,12 +12,14 @@ import { countVisit, type VisitEnv } from "./visits.ts";
 // ACCESS_TEAM_DOMAIN and ACCESS_AUD are set by a deployment behind Cloudflare Access; local runs leave both unset.
 // DEMO_TODAY (YYYY-MM-DD) fixes "today" for local runs of the demo data, which is dated 2031; deployments leave it unset.
 // CORRECTIONS_URL is where "report a correction" goes, with {slug} and {title} filled in; unset, no link is shown.
+// DISCLAIMER (optional) is the instance's own words on whose views these are, such as "personal views, not my
+// employer's"; every page's footer and the About page show it, and the public request page's footer too.
 // Signed-out visitors: a deployment puts Access in front of /signin and /mcp only. Every other path reaches the
 // Worker, which checks the Access token itself and sends a browser without one to /request-access, the public
 // page where they can sign in (/signin, which Access guards, then back here) or ask to be let in.
 // REQUESTS_REPO, REQUESTS_GITHUB_TOKEN and ACCESS_ADMINS are described in requests.ts; VISITS and VISITS_SITE
 // (the optional page-view counter) in visits.ts.
-export type Env = RequestEnv & VisitEnv & { DB: Db; ACCESS_TEAM_DOMAIN?: string; ACCESS_AUD?: string; CORRECTIONS_URL?: string; DEMO_TODAY?: string };
+export type Env = RequestEnv & VisitEnv & { DB: Db; ACCESS_TEAM_DOMAIN?: string; ACCESS_AUD?: string; CORRECTIONS_URL?: string; DISCLAIMER?: string; DEMO_TODAY?: string };
 
 /** Product slugs that no longer exist. */
 const RETIRED = ["deposits"];
@@ -32,11 +34,11 @@ const HEADERS = {
   "referrer-policy": "no-referrer",
 };
 
-export async function handle(request: Request, db: Db, today = todayInIndia(), corrections?: string): Promise<Response> {
+export async function handle(request: Request, db: Db, today = todayInIndia(), corrections?: string, disclaimer?: string): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname === "/mcp") return handleMcp(request, db, today);
   if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
-  const ctx: Ctx = { today, corrections, origin: url.origin };
+  const ctx: Ctx = { today, corrections, origin: url.origin, disclaimer };
   const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
   // Feeds and calendars: every product (all) or one, by its slug
   const file = parts.length === 2 ? parts[1].match(/^([a-z0-9-]+)\.(xml|ics)$/) : null;
@@ -109,9 +111,9 @@ async function respond(request: Request, env: Env, ctx: WaitCtx, who: { email: s
     if (path === "/signin") return signedIn(new URL(request.url));
     const today = isIsoDate(env.DEMO_TODAY ?? null) ? env.DEMO_TODAY! : todayInIndia();
     if (path === "/access-requests" || path.startsWith("/access-requests/")) {
-      return await adminRequests(request, env, { today, corrections: env.CORRECTIONS_URL }, email, !guarded);
+      return await adminRequests(request, env, { today, corrections: env.CORRECTIONS_URL, disclaimer: env.DISCLAIMER }, email, !guarded);
     }
-    return await handle(request, env.DB, today, env.CORRECTIONS_URL);
+    return await handle(request, env.DB, today, env.CORRECTIONS_URL, env.DISCLAIMER);
   } catch (err) {
     // The message says what broke (a D1 error, say); it carries no document text. Cut short all the same.
     console.error("request failed", new URL(request.url).pathname, err instanceof Error ? `${err.name}: ${err.message.slice(0, 200)}` : "error");

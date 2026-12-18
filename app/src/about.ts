@@ -1,9 +1,29 @@
-// The About and coverage page: what Regex covers, how fresh each regulator's circulars are, how to keep up, and
-// how to ask an AI assistant. Also the freshness line the Circulars page shows under its title.
+// The About and coverage page: the instance's disclaimer, how fresh each regulator's circulars are, what Regex
+// covers, its sources and citations (all public), how to keep up, and how to ask an AI assistant. Also the freshness line the Circulars page shows under its title.
 import * as Q from "./db.ts";
 import { Html, html } from "./html.ts";
 import { productName, productSlug, showDate } from "./model.ts";
 import { type Ctx, layout, regulator } from "./views.ts";
+
+/** Each regulator's full name and website. Listed under Sources and citations only when one of its documents here
+ * links to that website, so an instance (or the demo) with documents from elsewhere does not claim it. */
+const SITES: Record<string, { name: string; url: string; host: string }> = {
+  rbi: { name: "Reserve Bank of India", url: "https://www.rbi.org.in", host: "rbi.org.in" },
+  npci: { name: "National Payments Corporation of India", url: "https://www.npci.org.in", host: "npci.org.in" },
+  sebi: { name: "Securities and Exchange Board of India", url: "https://www.sebi.gov.in", host: "sebi.gov.in" },
+};
+
+/** True when a URL is on the given site or one of its subdomains (rbidocs.rbi.org.in is RBI's). */
+function onSite(url: string | null, host: string): boolean {
+  try { const h = new URL(url ?? "").hostname; return h === host || h.endsWith("." + host); } catch { return false; }
+}
+
+/** "Reserve Bank of India. Title (number), 1 Dec 2025. https://..." for the citations list. */
+function citation(b: Q.DocRow): Html {
+  const by = SITES[b.source]?.name ?? regulator(b.source);
+  return html`<li>${by}. <cite>${b.title}</cite> (${b.circular_number})${b.issued_date ? `, ${showDate(b.issued_date)}` : ""}.${
+    b.source_url ? html` <a href="${b.source_url}" rel="noopener">${b.source_url}</a>` : " No public address recorded."}</li>`;
+}
 
 /** How one regulator's circulars arrive, in a few words. */
 export function howRead(f: Q.FreshRow): string {
@@ -24,11 +44,16 @@ export function aboutPage(ctx: Ctx, d: { fresh: Q.FreshRow[]; baselines: (Q.DocR
   covered: string[]; origin: string }): string {
   const covered = new Set(d.covered);
   const built = d.fresh.find((f) => f.built)?.built;
+  const sources = new Set([...d.fresh.map((f) => f.source), ...d.baselines.map((b) => b.source)]);
+  const sites = Object.entries(SITES).filter(([key, s]) => sources.has(key) && d.baselines.some((b) => b.source === key && onSite(b.source_url, s.host)));
   const productLinks = (names: string[]) => html`${names.filter((n) => covered.has(n)).map((n, i) => html`${i ? ", " : ""}<a href="${`/products/${productSlug(n)}`}">${productName(n)}</a>`)}`;
   const body = html`<div class="page-head"><h1>About and coverage</h1>
 <p class="page-lead">Regex reads what financial regulators publish and turns each circular into a change entry: what it amends, what changed, who must act and by when. The regulator's own text is the authority; Regex links every statement to the paragraph it rests on.</p></div>
 <div class="narrow about">
-<section aria-labelledby="sources-h"><h2 id="sources-h">Sources</h2>
+${ctx.disclaimer?.trim() ? html`<section aria-labelledby="disclaimer-h" id="disclaimer"><h2 id="disclaimer-h">Disclaimer</h2>
+<p class="disclaimer">${ctx.disclaimer.trim()}</p></section>` : ""}
+
+<section aria-labelledby="sources-h"><h2 id="sources-h">How circulars arrive</h2>
 <p class="label">How each regulator's circulars reach Regex${built ? `, as of ${showDate(built)}` : ""}.</p>
 <div class="table-wrap"><table><thead><tr><th>Regulator</th><th>How circulars arrive</th><th>Newest circular</th></tr></thead>
 <tbody>${d.fresh.filter((f) => f.newest || f.how).map((f) => html`<tr><td>${regulator(f.source)}</td><td>${f.how ? howRead(f) : "Not recorded"}</td><td>${f.newest ? showDate(f.newest) : "None yet"}</td></tr>`)}</tbody></table></div>
@@ -39,6 +64,18 @@ export function aboutPage(ctx: Ctx, d: { fresh: Q.FreshRow[]; baselines: (Q.DocR
 <div class="table-wrap"><table><thead><tr><th>Regulator</th><th>Document</th><th>Issued</th><th>Products</th></tr></thead>
 <tbody>${d.baselines.map((b) => html`<tr><td>${regulator(b.source)}</td><td>${b.source_url ? html`<a href="${b.source_url}" rel="noopener">${b.title}</a>` : b.title} <span class="small">(${b.circular_number})</span></td><td>${showDate(b.issued_date)}</td><td>${productLinks(b.products)}</td></tr>`)}</tbody></table></div>
 <p>Circulars are covered from each document's issue onwards, when they touch a product on the map. Circulars that touch none of them, products shown in grey on <a href="/products">Products</a>, and other regulators are not covered. Circulars a regulator has not made public are listed by number, with no content.</p></section>
+
+<section aria-labelledby="cite-h" id="sources"><h2 id="cite-h">Sources and citations</h2>
+<p>Everything Regex shows comes from documents the regulators publish openly on their own websites, free for anyone to read. Regex uses no confidential, paid or otherwise non-public information. A circular a regulator has not made public is listed by its number only, with none of its content.</p>
+${sites.length ? html`<h3>Regulators' websites</h3>
+<ul class="plain sites">${sites.map(([key, s]) => html`<li>${s.name} (${regulator(key)}): <a href="${s.url}" rel="noopener">${s.url.replace("https://", "")}</a></li>`)}</ul>` : ""}
+<h3>Rulebooks</h3>
+<p class="label">Each document Regex holds paragraph by paragraph, at the address where the regulator publishes it.</p>
+<ol class="refs">${d.baselines.map(citation)}</ol>
+<h3>Circulars and paragraphs</h3>
+<p>Each change entry names the circular it comes from and links to it on the regulator's website, and links every statement to the paragraph it rests on. A paragraph's page shows the regulator's text as published, with the date each version took effect. The regulator's text belongs to the regulator and is shown for reference; the regulator's own published version is the authority.</p>
+<h3>Regex's own words</h3>
+<p>Summaries, rule summaries and the interpretation of what a system must do are Regex's own, and labelled as such. An AI-drafted entry names the model and prompt version that wrote it until a person checks it. Regex's code is open source: <a href="https://github.com/khubli/regex" rel="noopener">github.com/khubli/regex</a>.</p></section>
 
 <section aria-labelledby="follow-h"><h2 id="follow-h">Keep up</h2>
 <ul class="plain follow">

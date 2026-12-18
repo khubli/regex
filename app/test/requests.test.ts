@@ -67,6 +67,13 @@ test("request page: when the coverage cannot be read the page still serves, sayi
   assert.match(sent, /What happens next[^]*\/mcp/);
 });
 
+test("request page: DISCLAIMER goes in the footer, under the by-line", async () => {
+  const page = async (extra: Partial<Env>) => (await worker.fetch(new Request(ORIGIN + "/request-access"), guarded(extra), ctx)).text();
+  assert.doesNotMatch(await page({}), /footer__disclaimer/);
+  assert.match(await page({ OWNER_NAME: "Asha Rao", DISCLAIMER: "My own views." }),
+    /<p class="footer__by">By Asha Rao<\/p><p class="footer__disclaimer">My own views.<\/p>/);
+});
+
 test("request page: OWNER_NAME and OWNER_URL put a by-line with a link in the footer; unset, there is none", async () => {
   const page = async (extra: Partial<Env>, path = "/request-access") => (await worker.fetch(new Request(ORIGIN + path), guarded(extra), ctx)).text();
   const by = /<p class="footer__by">.*?<\/p>/;

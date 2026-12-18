@@ -30,6 +30,25 @@ test("About and coverage lists sources, rulebooks, feeds, the calendar and the M
   assert.match(body, /<code class="mono">https:\/\/regex.test\/mcp<\/code>/);
 });
 
+test("About cites every rulebook at its public address and says only public documents are used", async () => {
+  const { body } = await get("/about");
+  assert.match(body, /<h2 id="cite-h">Sources and citations<\/h2>/);
+  assert.match(body, /publish openly on their own websites/);
+  assert.match(body, /<ol class="refs"><li>[^<]+<cite>[^<]+<\/cite> \([^)]+\)[^<]*\. <a href="https:\/\/example.invalid\/cbm\/41" rel="noopener">https:\/\/example.invalid\/cbm\/41<\/a><\/li>/);
+  assert.doesNotMatch(body, /Regulators' websites|rbi\.org\.in/);   // the demo's documents are not on RBI's site, so none is claimed
+  assert.doesNotMatch(body, /Disclaimer|footer__disclaimer/);         // none set
+});
+
+test("a disclaimer, when the instance sets one, is in every footer and on About", async () => {
+  const text = "Personal views, not my employer's.";
+  for (const path of ["/", "/about", "/products"]) {
+    const body = await (await handle(new Request("https://regex.test" + path), db, TODAY, undefined, text)).text();
+    assert.match(body, /<p class="footer__disclaimer">Personal views, not my employer(&#39;|&#x27;|')s.<\/p>/, path);
+  }
+  const about = await (await handle(new Request("https://regex.test/about"), db, TODAY, undefined, text)).text();
+  assert.match(about, /<h2 id="disclaimer-h">Disclaimer<\/h2>\n<p class="disclaimer">Personal views/);
+});
+
 test("an Atom feed per product, newest first, with Regex's summary labelled", async () => {
   const { status, body, type } = await get("/feeds/term-deposits.xml");
   assert.equal(status, 200);
