@@ -106,6 +106,10 @@ Icon, colours, type and the share image: [docs/brand](docs/brand/).
 
 Krishna Tej Hubli designed and directed Regex: the problem, the requirements and constraints (paragraph-level history, the regulator's own text as the authority, no regulator content in the public code, a private site), the product and architecture decisions, and the hand-written entries the AI drafts are checked against. The code, tests and docs were written by [Claude Code](https://claude.com/claude-code), Anthropic's coding agent, working from that direction. Every change was reviewed before it was merged, and Claude is credited on every commit.
 
+## Disclaimer
+
+This is a personal project by Krishna Tej Hubli, built in his own time on his own infrastructure. The views in it are his own, expressed in a personal capacity, and do not represent the views of any employer of his, past or present, or of any organisation he is associated with. It contains no code, data or confidential information from any employer or client, and it is not professional, legal or financial advice.
+
 ## License
 
 [MIT](LICENSE). The site's fonts (Funnel Display, Funnel Sans, DM Mono) are under the SIL Open Font License; see [app/public/fonts](app/public/fonts/).
