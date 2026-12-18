@@ -83,6 +83,7 @@ Each source table present is read every night; leave one out to skip that regula
 | `visits_site` | no, `regex` | The site's name in each counter's key, so the namespace can be shared with your other sites |
 | `owner_name` | no | Your name, shown as "By <name>" in the footer of the public request page, so a visitor who cannot sign in can see whose site it is. Without it, no line is shown |
 | `owner_url` | no | An `https://` address shown as a link beside `owner_name`, such as your own site. Needs `owner_name` |
+| `disclaimer` | no | Your own words on whose views the site gives, such as "personal views, not my employer's". Shown in the footer of every page, the public request page included, and at the top of About. Plain text, at most 600 characters. Without it, nothing is shown |
 
 ## The GitHub Action
 

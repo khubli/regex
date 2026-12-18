@@ -414,6 +414,12 @@ def site_config(inst):
         if not re.fullmatch(r"https://[^\s\"<>]+", str(s["owner_url"])):
             raise InstanceError("[site] owner_url should be an https:// address")
         lines.append('OWNER_URL = %s' % json.dumps(str(s["owner_url"])))
+    disclaimer = s.get("disclaimer")
+    if disclaimer is not None:
+        text = " ".join(str(disclaimer).split())
+        if not text or len(text) > 600:
+            raise InstanceError("[site] disclaimer should be plain text of at most 600 characters")
+        lines.append('DISCLAIMER = %s' % json.dumps(text))
     mail_from, mail_to = s.get("requests_email_from"), s.get("requests_email_to")
     if bool(mail_from) != bool(mail_to):
         raise InstanceError("[site] requests_email_from and requests_email_to go together")

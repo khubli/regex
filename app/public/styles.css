@@ -166,6 +166,7 @@ a:hover { text-decoration-color: currentColor; transition-duration: var(--m-in);
 .footer .interp-word { border-bottom: 2px solid var(--interp); }
 .footer__by { align-self: end; color: var(--p-inv-muted); }
 .footer__by a { text-decoration: underline; text-underline-offset: 3px; }
+.footer__disclaimer { grid-column: 1 / -1; max-width: 90ch; line-height: 1.5; color: var(--p-inv-ink); }
 .footer__legal { grid-column: 1 / -1; line-height: 1.5; padding-top: var(--s-5); border-top: 1px solid color-mix(in oklab, var(--p-inv-ink) 14%, transparent); color: var(--p-inv-muted); font-size: var(--t-label); }
 .interp-word { border-bottom: 2px solid var(--interp); }
 
@@ -658,3 +659,7 @@ mark { background: color-mix(in oklab, var(--warn) 28%, transparent); color: inh
 .about .table-wrap thead + tbody tr:first-child td { font-weight: 400; background: none; }
 .about .table-wrap thead th { background: color-mix(in oklab, var(--ink) 3%, var(--window)); }
 .about td:nth-child(3) { white-space: nowrap; }
+.about h3 { font: 500 var(--t-body)/1.4 var(--font-text); letter-spacing: 0; margin: var(--s-5) 0 var(--s-2); }
+.about .refs { padding-left: 1.5em; display: grid; gap: var(--s-2); }
+.about .refs a, .about .sites a { overflow-wrap: anywhere; }
+.about .disclaimer { border-left: 3px solid var(--line-strong); padding-left: var(--s-4); }

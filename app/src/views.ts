@@ -6,7 +6,12 @@ import { type Piece, wordDiff } from "./textdiff.ts";
 import { type Block, markdown, parse, render } from "./structure.ts";
 import { type Term, defineTerms, termNotes } from "./glossary.ts";
 
-export type Ctx = { today: string; corrections?: string; origin?: string };
+// disclaimer: the instance's own words on whose views these are ([site] disclaimer), shown in every footer and on About.
+export type Ctx = { today: string; corrections?: string; origin?: string; disclaimer?: string };
+
+/** The instance's disclaimer as a footer line; nothing when it has none. */
+export const disclaimerLine = (text?: string) =>
+  text?.trim() ? html`<p class="footer__disclaimer">${text.trim()}</p>` : html``;
 
 const REGULATOR: Record<string, string> = { rbi: "RBI", npci: "NPCI", sebi: "SEBI" };
 export const regulator = (s: string) => REGULATOR[s] ?? s.toUpperCase();
@@ -70,7 +75,7 @@ export function layout(ctx: Ctx, title: string, body: Html, active: Section = nu
 <div class="footer__cols"><div><h3>Sections</h3><ul>${link("/", "Circulars")}${link("/products", "Products")}${link("/about", "About and coverage")}${link("/about#mcp", "Ask an AI assistant")}</ul></div>
 <div class="footer__note"><h3>How to read it</h3><p>Regex summarises circulars and links every statement to the regulator's paragraph. The regulator's own text is the authority.
 Anything marked <span class="interp-word">interpretation</span> is Regex's reading, not the regulator's.</p></div></div>
-<p class="footer__legal">Regex, regulator explorer · ${ctx.today.slice(0, 4)} · Not legal or compliance advice: the regulator's text is the authority.</p>
+${disclaimerLine(ctx.disclaimer)}<p class="footer__legal">Regex, regulator explorer · ${ctx.today.slice(0, 4)} · Not legal or compliance advice: the regulator's text is the authority.</p>
 </div></footer>
 </body></html>`.value;
 }

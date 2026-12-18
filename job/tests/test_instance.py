@@ -193,6 +193,14 @@ class SiteTest(unittest.TestCase):
         with self.assertRaisesRegex(instance.InstanceError, "https://"):
             instance.site_config(self.inst(CONFIG + 'owner_name = "Asha Rao"\nowner_url = "http://example.com"\n'))
 
+    def test_disclaimer(self):
+        self.assertNotIn("DISCLAIMER", instance.site_config(self.inst(CONFIG)))
+        cfg = instance.site_config(self.inst(CONFIG + "disclaimer = \"\"\"My own views,\n  not my employer's.\"\"\"\n"))
+        self.assertIn('DISCLAIMER = "My own views, not my employer\'s."', cfg)
+        self.assertLess(cfg.index("DISCLAIMER"), cfg.index("[[d1_databases]]"), "a var, inside [vars]")
+        with self.assertRaisesRegex(instance.InstanceError, "disclaimer should be plain text"):
+            instance.site_config(self.inst(CONFIG + 'disclaimer = "  "\n'))
+
     def test_incomplete(self):
         with self.assertRaisesRegex(instance.InstanceError, "access_aud, d1_database_id"):
             instance.site_config(self.inst('[site]\ndomain = "x.example.com"\naccess_team_domain = "t.cloudflareaccess.com"\n'))

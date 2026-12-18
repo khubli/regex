@@ -7,7 +7,7 @@
 import { type Db, products } from "./db.ts";
 import { Html, html, raw } from "./html.ts";
 import { productName } from "./model.ts";
-import { layout, regulator, type Ctx } from "./views.ts";
+import { disclaimerLine, layout, regulator, type Ctx } from "./views.ts";
 import { canGrant, setAccess, type GrantEnv } from "./grant.ts";
 
 // How the owner hears of a new request (either, both or neither; with neither, requests are only stored):
@@ -21,9 +21,10 @@ import { canGrant, setAccess, type GrantEnv } from "./grant.ts";
 // ACCESS_ACCOUNT_ID, ACCESS_API_TOKEN: see grant.ts.
 // OWNER_NAME and OWNER_URL (optional): a "By <name> · <site>" line in the request page's footer, so a visitor
 // who cannot sign in can see whose Regex this is. OWNER_URL is shown only with OWNER_NAME, and only if it is https.
+// DISCLAIMER (optional): shown under the by-line, as in every other page's footer.
 export type RequestEnv = GrantEnv & { DB: Db; ASSETS?: { fetch(r: Request): Promise<Response> };
   REQUESTS_REPO?: string; REQUESTS_GITHUB_TOKEN?: string;
-  REQUESTS_EMAIL?: SendEmail; REQUESTS_EMAIL_FROM?: string; REQUESTS_EMAIL_TO?: string; ACCESS_ADMINS?: string; OWNER_NAME?: string; OWNER_URL?: string };
+  REQUESTS_EMAIL?: SendEmail; REQUESTS_EMAIL_FROM?: string; REQUESTS_EMAIL_TO?: string; ACCESS_ADMINS?: string; OWNER_NAME?: string; OWNER_URL?: string; DISCLAIMER?: string };
 type Wait = { waitUntil(p: Promise<unknown>): void };
 /** The part of Cloudflare's send_email binding used here: the structured send() of Email Service. */
 export type Mail = { from: { email: string; name: string }; to: string; replyTo: string; subject: string; text: string };
@@ -79,7 +80,7 @@ export async function requestAccess(request: Request, env: RequestEnv, wait: Wai
     out.headers.set("cache-control", "public, max-age=86400");
     return out;
   }
-  const by = byline(env);
+  const by = html`${byline(env)}${disclaimerLine(env.DISCLAIMER)}`;
   if (url.pathname !== PUBLIC_PATH) return page(shell("Not found", html`<h1>Not found</h1><p class="lead"><a href="${PUBLIC_PATH}">Request access</a>.</p>`, by), 404);
   if (request.method === "GET" || request.method === "HEAD") {
     return page(url.searchParams.get("sent") === "1" ? sentPage(by) : formPage(empty(), {}, undefined, by, await coverage(env.DB)));

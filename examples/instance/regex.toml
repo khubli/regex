@@ -83,3 +83,5 @@ r2_bucket = "regex-raw"                                   # from `npx wrangler r
 # Optional: "By <name> · <link>" in the request page's footer, so visitors can see whose site it is.
 # owner_name = "Your Name"
 # owner_url = "https://your.site"
+# Optional: a disclaimer in every page's footer and on About, such as one saying the views are your own.
+# disclaimer = "This is a personal project. The views expressed here are my own and do not represent those of my employer."
