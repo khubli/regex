@@ -130,6 +130,35 @@ class ChangedRowsTest(unittest.TestCase):
             self.assertEqual(a.execute("SELECT * FROM %s ORDER BY 1, 2" % t).fetchall(),
                              b.execute("SELECT * FROM %s ORDER BY 1, 2" % t).fetchall(), t)
 
+    def run_on(self, d1, lines):
+        """Run the statements one by one, as D1 does: foreign keys are checked after each."""
+        d1.isolation_level = None
+        for line in lines:
+            d1.execute(line)
+        self.assertEqual(d1.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def deploy(self, before):
+        """Diff the build against D1 holding `before`, run it there, check D1 now holds the build (with
+        D1's ids) and that a second deploy writes nothing. Returns D1 and the counts."""
+        d1 = self.d1(before)
+        lines, counts = export.changes(self.con, export.read_dump(before))
+        self.run_on(d1, lines)
+        self.same(d1, export.stick(self.con, export.read_dump(before)))
+        self.assertEqual(export.changes(self.con, export.read_dump(self.dump(d1)))[0], [], "a second deploy writes nothing")
+        return d1, counts
+
+    def shift(self, table, n):
+        """Renumber every row of `table` n higher in the build, with every column that points at it."""
+        c = self.con
+        c.execute("PRAGMA foreign_keys = OFF")
+        for t in export.TABLES:
+            for parent, col, _ in export.references(c, t):
+                if parent == table:
+                    c.execute("UPDATE %s SET %s = %s + ?" % (t, col, col), (n,))
+        c.execute("UPDATE %s SET id = id + ?" % table, (n,))
+        c.commit()
+        self.assertEqual(c.execute("PRAGMA foreign_key_check").fetchall(), [])
+
     def test_nothing_changed_writes_nothing(self):
         lines, counts = export.changes(self.con, export.read_dump(self.dump(self.con)))
         self.assertEqual((lines, counts), ([], {}))
@@ -141,13 +170,13 @@ class ChangedRowsTest(unittest.TestCase):
         self.same(d1, self.con)
         self.assertEqual(counts["paragraph"]["deleted"], 0)
 
-    def test_only_what_differs_is_rewritten_and_the_result_matches_the_build(self):
+    def test_only_what_differs_is_written_and_the_result_matches_the_build(self):
         before = self.dump(self.con)
         d1 = self.d1(before)
         d1.execute("INSERT INTO access_request (created_at, name, email, organisation, reason) VALUES ('t', 'n', 'e@x.test', 'o', 'r')")
         d1.commit()
-        # The build moves on: one paragraph's text changes, two changes swap slugs (a unique column
-        # moving between rows), a change is dropped with its rows, and a topic map row is added.
+        # The build moves on: one paragraph's text changes, two changes swap slugs, a change is dropped
+        # with its rows, and a topic map row is added.
         c = self.con
         c.execute("PRAGMA foreign_keys = OFF")
         c.execute("UPDATE paragraph_version SET text = text || ' (amended)' WHERE id = (SELECT min(id) FROM paragraph_version)")
@@ -168,93 +197,109 @@ class ChangedRowsTest(unittest.TestCase):
 
         lines, counts = export.changes(c, export.read_dump(before))
         self.assertLess(len(lines), 40, "a handful of rows, not the whole database")
-        self.assertEqual(counts["change"], {"deleted": 3, "inserted": 2})
-        self.assertEqual(counts["topic_map"], {"deleted": 0, "inserted": 1})
+        # A change is known by its slug, so the two that swapped slugs keep D1's ids and are updated.
+        self.assertEqual(counts["change"], {"inserted": 0, "updated": 2, "deleted": 1})
+        self.assertEqual(counts["paragraph_version"], {"inserted": 0, "updated": 1, "deleted": 0})
+        self.assertEqual(counts["topic_map"], {"inserted": 1, "updated": 0, "deleted": 0})
         self.assertNotIn("paragraph", counts)
-        d1.isolation_level = None                       # D1 checks foreign keys after each statement
-        for line in lines:
-            d1.execute(line)
-        self.assertEqual(d1.execute("PRAGMA foreign_key_check").fetchall(), [])
-        self.same(d1, c)
+        self.assertIn("UPDATE paragraph_version SET text = ", "\n".join(lines), "only the changed column is set")
+        self.run_on(d1, lines)
+        self.same(d1, export.stick(c, export.read_dump(before)))
         self.assertEqual(d1.execute("SELECT count(*) FROM access_request").fetchone()[0], 1, "requests are never touched")
         again, _ = export.changes(c, export.read_dump(self.dump(d1)))
         self.assertEqual(again, [], "a second deploy writes nothing")
 
-    def test_renumbered_parents_never_leave_a_row_pointing_at_nothing(self):
-        # A new topic early in the build shifts the ids of every topic after it. D1 checks foreign keys
-        # after each statement, so rows pointing at a renumbered topic must be rewritten with it, even
-        # when they are unchanged themselves (change_product, which has no key, among them).
+    def test_renumbered_rows_keep_d1s_ids_and_write_nothing(self):
+        # The build numbers rows in load order, so a baseline or topic loaded early shifts every id after
+        # it. Matched by natural key, every row keeps the id D1 gave it, and nothing is written.
         before = self.dump(self.con)
-        d1 = self.d1(before)
-        c = self.con
-        c.execute("PRAGMA foreign_keys = OFF")
-        names = [r[0] for r in c.execute("SELECT name FROM topic ORDER BY id")]
-        shift = {old: new for (old,), new in zip(c.execute("SELECT id FROM topic ORDER BY id").fetchall(), range(2, len(names) + 2))}
-        c.execute("DELETE FROM topic")
-        c.executemany("INSERT INTO topic (id, name) VALUES (?, ?)", [(1, "a new first topic")] + [(shift[o], n) for o, n in zip(sorted(shift), names)])
-        for t in ("topic_map", "change_product", "rule_summary"):
-            for o in sorted(shift, reverse=True):
-                c.execute("UPDATE %s SET topic_id = ? WHERE topic_id = ?" % t, (shift[o], o))
-        c.commit()
-        lines, counts = export.changes(c, export.read_dump(before))
-        self.assertIn("change_product", counts)
-        self.assertNotIn("PRAGMA defer_foreign_keys", "\n".join(lines))
-        d1.isolation_level = None                       # every statement on its own, foreign keys on
-        for line in lines:
-            d1.execute(line)
-        self.same(d1, c)
-        self.assertEqual(export.changes(c, export.read_dump(self.dump(d1)))[0], [])
+        for t in ("document", "paragraph", "paragraph_version", "topic", "change", "rule_summary"):
+            self.shift(t, 1000)
+        self.assertEqual(export.changes(self.con, export.read_dump(before)), ([], {}))
 
-    def test_renumbered_paragraphs_are_deleted_children_first(self):
-        # A new baseline loaded before an old one renumbers every paragraph after it. Deletes go in
-        # chunks of ids, and each chunk is checked on its own, so a parent paragraph may not go in an
-        # earlier chunk than a child that points at it (the deploy of 29 Nov 2026 stopped there).
+    def test_a_baseline_loaded_first_inserts_only_its_own_rows(self):
+        # 17 Dec 2026: two new RBI baselines shifted the ids after them and rewrote 16k rows.
         before = self.dump(self.con)
-        d1 = self.d1(before)
         c = self.con
-        self.assertTrue(c.execute("SELECT count(*) FROM paragraph WHERE parent_id IS NOT NULL").fetchone()[0])
-        c.execute("PRAGMA foreign_keys = OFF")
-        n = c.execute("SELECT max(id) FROM paragraph").fetchone()[0]
-        c.execute("UPDATE paragraph SET id = id + ?, parent_id = parent_id + ?", (n, n))
-        for t, col in (("paragraph_version", "paragraph_id"), ("change_paragraph", "paragraph_id"),
-                       ("rule_summary_cite", "paragraph_id")):
-            c.execute("UPDATE %s SET %s = %s + ?" % (t, col, col), (n,))
+        self.shift("document", 100)
+        self.shift("paragraph", 100)
+        self.shift("topic", 100)
+        c.execute("INSERT INTO document (id, source_id, circular_number, title, type, content_hash) VALUES (1, 1, 'NEW/1', 'New', 'baseline', 'h')")
+        c.execute("INSERT INTO paragraph (id, document_id, para_id, level, position, marker_source) VALUES (1, 1, '1', 1, 0, 'printed')")
+        c.execute("INSERT INTO paragraph (id, document_id, para_id, parent_id, level, position, marker_source) VALUES (2, 1, '1(1)', 1, 2, 1, 'printed')")
+        c.execute("INSERT INTO paragraph_version (paragraph_id, text, content_hash, valid_from, introduced_by, origin, verify_state) "
+                  "VALUES (1, 'a', 'a', '2031-01-01', 1, 'regulator', 'verified'), (2, 'b', 'b', '2031-01-01', 1, 'regulator', 'verified')")
+        c.execute("INSERT INTO topic (id, name) VALUES (1, 'a new topic')")
+        c.execute("INSERT INTO topic_map (document_id, para_id, product_id, topic_id) VALUES (1, '1', (SELECT min(id) FROM product), 1)")
         c.commit()
-        self.assertEqual(c.execute("PRAGMA foreign_key_check").fetchall(), [])
+        d1, counts = self.deploy(before)
+        ins = {"inserted": 1, "updated": 0, "deleted": 0}
+        two = {"inserted": 2, "updated": 0, "deleted": 0}
+        self.assertEqual(counts, {"document": ins, "paragraph": two, "paragraph_version": two, "topic": ins, "topic_map": ins})
+        old_max = export.read_dump(before).execute("SELECT max(id) FROM paragraph").fetchone()[0]
+        self.assertEqual(d1.execute("SELECT min(p.id) FROM paragraph p JOIN document d ON d.id = p.document_id "
+                                    "WHERE d.circular_number = 'NEW/1'").fetchone()[0], old_max + 1, "new rows get ids above D1's")
+
+    def test_gone_paragraphs_are_deleted_children_first(self):
+        # Every paragraph is renamed, so every one is new and every old one goes. Deletes go in chunks of
+        # ids, and each chunk is checked on its own, so a parent paragraph may not go in an earlier chunk
+        # than a child that points at it (the deploy of 29 Nov 2026 stopped there).
+        before = self.dump(self.con)
+        c = self.con
+        n = c.execute("SELECT count(*) FROM paragraph").fetchone()[0]
+        self.assertTrue(c.execute("SELECT count(*) FROM paragraph WHERE parent_id IS NOT NULL").fetchone()[0])
+        c.execute("UPDATE paragraph SET para_id = para_id || '+'")
+        c.commit()
         chunk, export.CHUNK = export.CHUNK, 2
         try:
-            lines, counts = export.changes(c, export.read_dump(before))
+            _, counts = self.deploy(before)
         finally:
             export.CHUNK = chunk
-        self.assertEqual(counts["paragraph"]["deleted"], n)
-        d1.isolation_level = None                       # every statement on its own, foreign keys on
-        for line in lines:
-            d1.execute(line)
+        self.assertEqual(counts["paragraph"], {"inserted": n, "updated": 0, "deleted": n})
+        versions = c.execute("SELECT count(*) FROM paragraph_version").fetchone()[0]
+        self.assertEqual(counts["paragraph_version"], {"inserted": versions, "updated": 0, "deleted": versions})
+
+    def test_a_unique_value_moving_between_rows_falls_back_to_rewriting(self):
+        # Updated in place, a slug moving from one row to another would collide; without D1's ids the
+        # two swapped changes are such a case, and `update` refuses it so `changes` can rewrite instead.
+        before = self.dump(self.con)
+        c = self.con
+        a, b = [r[0] for r in c.execute("SELECT id FROM change ORDER BY id LIMIT 2")]
+        sa, sb = (c.execute("SELECT slug FROM change WHERE id = ?", (i,)).fetchone()[0] for i in (a, b))
+        c.execute("UPDATE change SET slug = 'swap-tmp' WHERE id = ?", (a,))
+        c.execute("UPDATE change SET slug = ? WHERE id = ?", (sa, b))
+        c.execute("UPDATE change SET slug = ? WHERE id = ?", (sb, a))
+        c.commit()
+        self.assertIsNone(export.update(c, export.read_dump(before)))
+        d1 = self.d1(before)
+        lines, counts = export.rewrite(c, export.read_dump(before))
+        self.assertEqual(counts["change"]["updated"], 0)
+        self.run_on(d1, lines)
         self.same(d1, c)
 
     def test_a_row_too_long_for_one_d1_statement_goes_in_pieces(self):
         # D1 refuses a statement over 100 KB; a long annexure table can be four times that.
         before = self.dump(self.con)
-        d1 = self.d1(before)
         long = ("Lamp register: it's 'brass' \u2013 \u20b9 2,000 \u0915\u0902\u0926\u0940\u0932. " * 6000).strip()
         self.assertGreater(len(long.encode("utf-8")), 3 * export.MAX_STATEMENT)
         c = self.con
         vid = c.execute("SELECT min(id) FROM paragraph_version").fetchone()[0]
         c.execute("UPDATE paragraph_version SET text = ?, tables = ? WHERE id = ?", (long, '[[["' + long + '"]]]', vid))
         c.commit()
-        lines, counts = export.changes(c, export.read_dump(before))
+        lines, _ = export.changes(c, export.read_dump(before))
         self.assertTrue(all(len(s.encode("utf-8")) <= export.MAX_STATEMENT for s in lines))
         self.assertTrue(any(s.startswith("UPDATE paragraph_version SET text = text || ") for s in lines))
-        self.assertEqual(counts["paragraph_version"], {"deleted": 1, "inserted": 1})
-        d1.isolation_level = None
-        for line in lines:
-            d1.execute(line)
-        self.same(d1, c)
-        again, _ = export.changes(c, export.read_dump(self.dump(d1)))
-        self.assertEqual(again, [], "a second deploy writes nothing")
+        _, counts = self.deploy(before)
+        self.assertEqual(counts, {"paragraph_version": {"inserted": 0, "updated": 1, "deleted": 0}})
         whole = self.d1("")
         whole.executescript("\n".join(export.statements(c)))
         self.same(whole, c)
+        # A new row that long goes in pieces too.
+        empty = self.d1("")
+        lines, _ = export.changes(c, export.read_dump(""))
+        self.assertTrue(all(len(s.encode("utf-8")) <= export.MAX_STATEMENT for s in lines))
+        self.run_on(empty, lines)
+        self.same(empty, c)
 
     def test_pieces_join_back_to_the_text(self):
         text = "a'\u20b9" * 50000
@@ -267,11 +312,16 @@ class ChangedRowsTest(unittest.TestCase):
         before = self.dump(self.con)
         self.con.execute("INSERT INTO change_product SELECT * FROM change_product LIMIT 1")
         self.con.commit()
-        d1 = self.d1(before)
-        lines, counts = export.changes(self.con, export.read_dump(before))
-        self.assertEqual(counts, {"change_product": {"deleted": 1, "inserted": 2}})
-        d1.executescript("\n".join(lines))
-        self.same(d1, self.con)
+        _, counts = self.deploy(before)
+        self.assertEqual(counts, {"change_product": {"inserted": 2, "updated": 0, "deleted": 1}})
+
+    def test_every_table_with_an_id_has_a_natural_key(self):
+        for t in export.TABLES:
+            cols, key = export.columns(self.con, t)
+            if key == ["id"]:
+                self.assertIn(t, export.NATURAL)
+                for cand in export.NATURAL[t]:
+                    self.assertTrue(set(cand) <= set(cols), t)
 
     def test_main_writes_an_empty_file_when_nothing_changed(self):
         now = pathlib.Path(self.dir.name) / "now.sql"

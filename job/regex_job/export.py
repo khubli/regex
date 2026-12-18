@@ -9,10 +9,13 @@ only. Without --current it deletes every row, children first, then inserts every
 row, parents first, so D1's foreign key checks pass. D1 runs the file as one batch.
 
 A deploy passes --current: what D1 holds now, as `wrangler d1 export --no-schema`
-wrote it for the tables below. Then only rows that differ are deleted and inserted
-again, so a deploy that changes no data writes nothing. D1's free plan counts every
-row deleted or inserted, and every index entry with it, against a daily write limit
-for the whole account; reloading everything cost about 20k rows a deploy (28 Nov 2026).
+wrote it for the tables below. The build is first given D1's ids, matching rows by
+natural key (NATURAL), so a row that only moved in the build's numbering is not
+written. Then new rows are inserted, changed rows updated in the columns that changed,
+and gone rows deleted; a deploy that changes no data writes nothing. D1's free plan
+counts every row written, and every index entry with it, against a daily write limit
+for the whole account: reloading everything cost about 20k rows a deploy (28 Nov 2026),
+and renumbered rows still cost 13k to 37k a deploy (17 Dec 2026).
 
 A table in the database that this module does not know about stops the export, so a
 new migration cannot be left out silently. Tables in D1_ONLY are written by the Worker,
@@ -31,6 +34,22 @@ TABLES = ("source", "source_status", "document", "paragraph", "paragraph_version
           "document_link", "topic_map", "topic_map_also", "change_awaiting", "rule_summary", "rule_summary_cite")
 # Written by the Worker in D1 and never rebuilt: the export must not delete them.
 D1_ONLY = ("access_request",)
+# How a row of each table with a numeric id is known again from one build to the next, so that it keeps
+# the id D1 gave it: candidate keys, tried in turn (`match`). A new table with an id needs one here.
+NATURAL = {
+    "source": [("name",)],
+    "document": [("source_id", "circular_number", "content_hash"), ("source_id", "circular_number", "type")],
+    "paragraph": [("document_id", "para_id")],
+    "paragraph_version": [("paragraph_id", "introduced_by", "valid_from"), ("paragraph_id", "content_hash")],
+    "document_version": [("document_id", "content_hash"), ("document_id", "label")],
+    "product": [("name",)],
+    "sector": [("name",)],
+    "suite": [("name",)],
+    "topic": [("name",)],
+    "change": [("slug",)],
+    "change_paragraph": [("change_id", "paragraph_id")],
+    "rule_summary": [("product_id", "topic_id", "document_id", "position")],
+}
 SCHEMA = pathlib.Path(__file__).resolve().parents[2] / "schema"
 CHUNK = 200                      # ids per DELETE ... IN (...)
 # D1 refuses a statement over 100 KB (SQLITE_TOOBIG). A row longer than MAX_STATEMENT is inserted with
@@ -157,6 +176,180 @@ def depths(rs, cols, col):
 def changes(con, now):
     """The statements that turn D1's rows (`now`) into the build's (`con`), touching only rows that differ.
 
+    The build is first given D1's ids (`stick`), so a row that is the same in both keeps its id and is not
+    written at all, wherever the build numbered it. Then a new row is inserted, a row that is gone is
+    deleted, and a row whose columns changed is updated in place, only in the columns that changed: D1
+    counts an UPDATE as one row written, plus the indexes over the columns it changes, where a delete and
+    insert would count the row and every index twice, and would take with it every row pointing at it.
+    Inserts go parents first, then updates, then deletes children first, so D1, which checks foreign keys
+    after each statement, never sees a row pointing at nothing. If an insert or update would take a unique
+    value still held by another row, the whole diff falls back to deleting and inserting again (`rewrite`).
+    Returns the statements and, per table, how many rows were inserted, updated and deleted."""
+    built = stick(con, now)
+    try:
+        out = update(built, now)
+        return out if out is not None else rewrite(built, now)
+    finally:
+        built.close()
+
+
+def match(t, cols, build, now):
+    """{build id: D1 id} for table t: a build row takes the id of the D1 row with the same natural key
+    (NATURAL, tried in turn, only where the key picks one row on each side); a row D1 lacks gets a new
+    id above any D1 holds."""
+    if t not in NATURAL:
+        raise ValueError("no natural key for %s: add it to export.NATURAL" % t)
+    ia = cols.index("id")
+    ids, left_b, left_n = {}, list(build), list(now)
+    for cand in NATURAL[t]:
+        at = [cols.index(c) for c in cand]
+        nk = lambda r: tuple(r[i] for i in at)
+        cb, cn = Counter(nk(r) for r in left_b), Counter(nk(r) for r in left_n)
+        by = {nk(r): r[ia] for r in left_n}
+        for r in left_b:
+            k = nk(r)
+            if cb[k] == 1 and cn[k] == 1:
+                ids[r[ia]] = by[k]
+        taken = set(ids.values())
+        left_b = [r for r in left_b if r[ia] not in ids]
+        left_n = [r for r in left_n if r[ia] not in taken]
+    nxt = max((r[ia] for r in now), default=0) + 1
+    for r in left_b:
+        ids[r[ia]] = nxt
+        nxt += 1
+    return ids
+
+
+def stick(con, now):
+    """The build (`con`) in a new in-memory database, renumbered with D1's ids (`now`).
+
+    The build numbers rows in load order, so a baseline or topic added early shifts the ids of every
+    row after it, though nothing in those rows changed (17 Dec 2026: two new RBI baselines rewrote 16k
+    rows). Matched by natural key instead, a row keeps the id D1 gave it, and ids on the site stay put
+    from deploy to deploy; rows that point at it are renumbered with it."""
+    out = sqlite3.connect(":memory:")
+    out.executescript(schema_sql())
+    out.executescript("".join("DELETE FROM %s;" % t for t in TABLES))
+    maps = {}
+    for t in tables(con):
+        cols, key = columns(con, t)
+        fks = references(con, t)
+        refs = [(parent, cols.index(col)) for parent, col, pcol in fks if parent != t and parent in maps]
+        own = [cols.index(col) for parent, col, pcol in fks if parent == t]
+        build = [list(r) for r in rows(con, t, cols)]
+        for r in build:
+            for parent, at in refs:
+                if r[at] is not None:
+                    if r[at] not in maps[parent]:
+                        raise ValueError("a row of %s points at a missing %s" % (t, parent))
+                    r[at] = maps[parent][r[at]]
+        if key == ["id"]:
+            ids = maps[t] = match(t, cols, build, rows(now, t, cols))
+            ia = cols.index("id")
+            for r in build:
+                r[ia] = ids[r[ia]]
+                for at in own:
+                    if r[at] is not None:
+                        r[at] = ids[r[at]]
+        out.executemany("INSERT INTO %s (%s) VALUES (%s)" % (t, ", ".join(cols), ", ".join("?" * len(cols))), build)
+    out.commit()
+    return out
+
+
+def update_statements(t, cols, old, row, key):
+    """The statements that change one row in place, setting only the columns that differ; a long text
+    column is emptied and appended piece by piece, as `insert` does."""
+    where = " AND ".join("%s = %s" % (c, literal(row[cols.index(c)])) for c in key)
+    sets = [(c, v) for c, o, v in zip(cols, old, row) if o != v]
+    whole = "UPDATE %s SET %s WHERE %s;" % (t, ", ".join("%s = %s" % (c, literal(v)) for c, v in sets), where)
+    if _size(whole) <= MAX_STATEMENT:
+        return [whole]
+    head, rest = [], []
+    for c, v in sets:
+        if isinstance(v, str) and _size(literal(v)) > PIECE:
+            head.append((c, ""))
+            rest += [(c, p) for p in pieces(v)]
+        else:
+            head.append((c, v))
+    out = ["UPDATE %s SET %s WHERE %s;" % (t, ", ".join("%s = %s" % (c, literal(v)) for c, v in head), where)]
+    out += ["UPDATE %s SET %s = %s || %s WHERE %s;" % (t, c, c, literal(p), where) for c, p in rest]
+    if max(_size(s) for s in out) > MAX_STATEMENT:
+        raise ValueError("a row of %s is too long for D1 even in pieces" % t)
+    return out
+
+
+def unique_columns(con, t, key):
+    """The column lists of t's unique indexes, other than its key."""
+    out = []
+    for r in con.execute("PRAGMA index_list(%s)" % t).fetchall():
+        if r[2]:
+            cs = [i[2] for i in con.execute("PRAGMA index_info(%s)" % literal(r[1])).fetchall()]
+            if sorted(cs) != sorted(key):
+                out.append(cs)
+    return out
+
+
+def update(con, now):
+    """`changes` by insert, update and delete, on a build that already carries D1's ids; None when
+    an insert or update would collide on a unique column."""
+    ts = tables(con)
+    early, inserts, updates, deletes, counts = [], {}, {}, {}, {}
+    for t in ts:
+        cols, key = columns(con, t)
+        new, old = rows(con, t, cols), rows(now, t, cols)
+        if not key:
+            # No key, so nothing points at these rows: a row whose number of copies differs has all its
+            # copies deleted first and inserted again with the others.
+            nc, oc = Counter(new), Counter(old)
+            redo = {r for r in set(nc) | set(oc) if nc[r] != oc[r]}
+            early += ["DELETE FROM %s WHERE %s;" % (t, " AND ".join("%s IS %s" % (c, literal(v)) for c, v in zip(cols, r)))
+                      for r in sorted(redo, key=repr) if oc[r]]
+            ins = [r for r in new if r in redo]
+            inserts[t], updates[t], deletes[t] = [s for r in ins for s in insert(t, cols, r)], [], []
+            n = {"inserted": len(ins), "updated": 0, "deleted": sum(oc[r] for r in redo)}
+            if n["inserted"] or n["deleted"]:
+                counts[t] = n
+            continue
+        at = [cols.index(k) for k in key]
+        ident = lambda r: tuple(r[i] for i in at)
+        new_by, old_by = {ident(r): r for r in new}, {ident(r): r for r in old}
+        added = [r for r in new if ident(r) not in old_by]
+        changed = [(old_by[ident(r)], r) for r in new if ident(r) in old_by and old_by[ident(r)] != r]
+        gone = [r for r in old if ident(r) not in new_by]
+        for cs in unique_columns(con, t, key):
+            ui = [cols.index(c) for c in cs]
+            holder = {tuple(r[i] for i in ui): ident(r) for r in old}
+            for r in added + [r for _, r in changed]:
+                u = tuple(r[i] for i in ui)
+                if None not in u and holder.get(u, ident(r)) != ident(r):
+                    return None
+        own = [col for parent, col, pcol in references(con, t) if parent == t and pcol == "id"] if key == ["id"] else []
+        if own:
+            ia = cols.index("id")
+            new_depth, old_depth = depths(new, cols, own[0]), depths(old, cols, own[0])
+            added.sort(key=lambda r: new_depth.get(r[ia], 0))
+            gone.sort(key=lambda r: (-old_depth.get(r[ia], 0), r[ia]))
+        inserts[t] = [s for r in added for s in insert(t, cols, r, key)]
+        updates[t] = [s for o, r in changed for s in update_statements(t, cols, o, r, key)]
+        if key == ["id"]:
+            ids = [r[cols.index("id")] for r in gone]
+            deletes[t] = ["DELETE FROM %s WHERE id IN (%s);" % (t, ", ".join(literal(v) for v in ids[n:n + CHUNK]))
+                          for n in range(0, len(ids), CHUNK)]
+        else:
+            deletes[t] = ["DELETE FROM %s WHERE %s;" % (t, " AND ".join("%s = %s" % (c, literal(v)) for c, v in zip(key, ident(r))))
+                          for r in gone]
+        if added or changed or gone:
+            counts[t] = {"inserted": len(added), "updated": len(changed), "deleted": len(gone)}
+    body = early + [s for t in ts for s in inserts[t]] + [s for t in ts for s in updates[t]] + \
+        [s for t in reversed(ts) for s in deletes[t]]
+    return body, counts
+
+
+def rewrite(con, now):
+    """The statements that turn D1's rows (`now`) into the build's (`con`), deleting and inserting again every row that differs.
+
+    Used when updating in place would collide on a unique column (see `changes`).
+
     A row that changed is deleted and inserted again rather than updated, so a unique column moving
     from one row to another never collides. Deletes go children first and inserts parents first.
     A row that points at a parent being rewritten is rewritten with it, even when the row itself is
@@ -231,9 +424,20 @@ def changes(con, now):
         inserts[t] = [s for r in ins for s in insert(t, cols, r, key)]
         gone_n = sum(len(p["old_by"][i]) for i in gone)
         if gone_n or ins:
-            counts[t] = {"deleted": gone_n, "inserted": len(ins)}
+            counts[t] = {"inserted": len(ins), "updated": 0, "deleted": gone_n}
     body = [s for t in reversed(ts) for s in deletes[t]] + [s for t in ts for s in inserts[t]]
     return body, counts
+
+
+def rows_written(con, counts):
+    """About how many rows D1 counts as written for `counts`: an insert is one row plus one per index
+    on its table, a delete one row, an update one row plus the indexes over the columns it changed
+    (taken as none). Fitted to D1's own counts of the deploys of 17 Dec 2026."""
+    try:
+        return sum(n["inserted"] * (1 + len(con.execute("PRAGMA index_list(%s)" % t).fetchall())) + n["updated"] + n["deleted"]
+                   for t, n in counts.items())
+    finally:
+        con.close()
 
 
 def main(argv=None) -> int:
@@ -261,6 +465,7 @@ def main(argv=None) -> int:
     out = {"statements": len(lines)}
     if counts is not None:
         out["tables"] = counts
+        out["rows_written_about"] = rows_written(sqlite3.connect(args.db), counts)
     print(json.dumps(out, sort_keys=True))
     return 0
 
