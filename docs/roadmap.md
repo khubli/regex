@@ -1,6 +1,6 @@
 # Regex - roadmap
 
-Last updated 11 Dec 2026.
+Last updated 19 Dec 2026.
 
 What is built, where things stand, and what comes next. The decisions behind each item are in the [PRD](prd.md) and the [technical design](technical-design.md); this page is the order. Dates are when the work was merged.
 
@@ -89,3 +89,61 @@ The aim is every regulator a bank, a broker or a wealth manager answers to (PRD,
 | E. Exchanges and depositories | NSE, BSE, NSDL and CDSL circulars that pass SEBI's rules on to members | High: several sites, a large volume of circulars, new terms | High for broking developers, since this is where SEBI's rules reach their systems; the PRD keeps it for later |
 
 **Recommendation, as put on 3 Dec: A, then B.** Cyber and IT and Outsourcing first: they serve the primary user (developers and architects in bank IT) most directly, apply across every bank product already live, and need no engine change. SEBI's investment advisers and portfolio managers next, for the same low cost. Hold D and E until the NPCI gap is closed and the terms question is settled, since each adds sites to read and terms to honour.
+
+## Path to a full product
+
+Added 19 Dec 2026. Today Regex tells a reader what changed. A full product tells a compliance team what a change means for them, what to do about it, and proves they did it. The features that close that gap are below, in priority order. Items 2 to 4 are the core: they are where Regex stops being a reader and becomes a system of record a team relies on every day. Items 1 and 5 to 7 make it credible.
+
+This is a direction, not a decision to build. Each item needs its own decision first, and the PRD's "Later, not now" list still holds until then. The PRD's primary user is developers and architects in bank IT; items 2 to 4 also serve compliance teams.
+
+Status is as of 19 Dec 2026: **done**, **partial** (some of it is built, as described) or **not started**.
+
+### 1. Trust layer
+
+| Feature | Status | What Regex has today |
+| --- | --- | --- |
+| Summaries reviewed by a person, with a visible "verified by" and a confidence level on every AI line | Partial | Every entry and rule-summary line shows who wrote it (written by a person, AI-drafted, or AI-drafted then corrected), and AI drafting is checked by code. No reviewer is named and there is no confidence level. All rule summaries are still unreviewed AI drafts (Next, item 1) |
+| Guaranteed completeness: every circular, amendment and FAQ captured, with a public "last checked" ledger per regulator | Partial | The About page shows how fresh each source is; the reader alerts when a site stops answering, and checks RBI's list of amendment Directions against the loaded baselines each night. FAQs are not captured, NPCI is added by hand, and restricted circulars have no content |
+| Each Master Direction as of any date, with a redline between any two dates | Partial | Every paragraph keeps its versions with dates and has a history page; a change shows a word-level diff of the text before and after. There is no whole-document view on a chosen date and no redline between two chosen dates. RBI amendments show their new text only once RBI publishes its updated version (Next, item 4) |
+
+### 2. Applicability engine (core)
+
+| Feature | Status | What Regex has today |
+| --- | --- | --- |
+| An entity profile: bank type, NBFC layer, products offered, size, licences | Not started | Readers can follow products, kept in their browser; there is no profile of the entity |
+| Each rule tagged for who it applies to, with thresholds and exemptions, so each user sees only their obligations | Not started | Groundwork only: each change lists who must act by role and the products it touches, and each paragraph maps to products and topics. Baselines are for commercial banks; other bank types and NBFCs are not covered |
+
+### 3. Obligations register (core)
+
+| Feature | Status | What Regex has today |
+| --- | --- | --- |
+| Each paragraph turned into discrete obligations: what to do, owner function, frequency, deadline, penalty | Not started | Rule summaries restate each topic in short cited lines, and System impact is a checklist per change, but neither is an obligation with an owner, frequency or penalty |
+| A compliance calendar with recurring returns, filings and effective dates | Partial | An iCalendar file per product (and one for all) of the comply-by, takes-effect and expiry dates, and an upcoming deadlines tool on the MCP server. Recurring returns and filings are not in it; regulatory reporting is not covered yet |
+
+### 4. Workflow and evidence (core)
+
+| Feature | Status | What Regex has today |
+| --- | --- | --- |
+| Assign an obligation to a team, track status, attach evidence, sign off | Not started | Nothing; the site is read-only, and following products is kept in the browser |
+| An audit trail and an inspection-ready export (RBI inspection or internal audit pack) | Not started | Copy as Markdown on a change is the only export |
+
+### 5. Impact analysis
+
+| Feature | Status | What Regex has today |
+| --- | --- | --- |
+| When a circular lands, show the obligations, internal policies and products it touches | Partial | Each change names the paragraphs, products and topics it touches; product pages flag what is changing and what awaits RBI's updated version, and rule-summary lines that cite a changed paragraph are marked out of date. Obligations and internal policies are not modelled |
+| Upload your own policy documents and get a gap analysis against current rules | Not started | Nothing |
+
+### 6. Intelligence on top
+
+| Feature | Status | What Regex has today |
+| --- | --- | --- |
+| Q&A with citations across all regulators | Partial | The MCP server answers any MCP client with cited paragraphs, keeping the regulator's text, Regex's summaries and its interpretation apart; search covers entries, products, topics and the rules in force. The ask bar on the site is not built |
+| Enforcement actions and penalty orders linked to each rule ("who got fined for this") | Not started | Nothing |
+| Consultation papers and drafts, so teams prepare before a rule is final | Partial | An entry can be a draft with draft and comments-until dates, and shows a Draft status. The reader does not look for consultation papers; the PRD keeps draft and consultation tracking for later |
+
+### 7. Breadth
+
+| Feature | Status | What Regex has today |
+| --- | --- | --- |
+| RBI end to end for at least one segment, plus SEBI, NPCI, IRDAI, PFRDA, FIU-IND and MCA where they overlap | Partial | Nineteen RBI baselines for commercial banks (Products covered, above), one NPCI and three SEBI. Regulatory reporting and the rest of RBI's commercial bank Directions are not loaded, so no segment is end to end yet. IRDAI, PFRDA, FIU-IND and MCA are not started (What to cover next, option D) |
