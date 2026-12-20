@@ -1,6 +1,6 @@
 # Regex - roadmap
 
-Last updated 19 Dec 2026.
+Last updated 20 Dec 2026.
 
 What is built, where things stand, and what comes next. The decisions behind each item are in the [PRD](prd.md) and the [technical design](technical-design.md); this page is the order. Dates are when the work was merged.
 
@@ -140,6 +140,7 @@ Status is as of 19 Dec 2026: **done**, **partial** (some of it is built, as desc
 | --- | --- | --- |
 | Q&A with citations across all regulators | Partial | The MCP server answers any MCP client with cited paragraphs, keeping the regulator's text, Regex's summaries and its interpretation apart; search covers entries, products, topics and the rules in force. The ask bar on the site is not built |
 | Enforcement actions and penalty orders linked to each rule ("who got fined for this") | Not started | Nothing |
+| Circular analytics: how many circulars were received over time, by regulator, department, product and topic; a heat map (for example regulator or product by month) of where change is concentrated; and related views such as the mix of amendments, new rules and restricted circulars, how comply-by deadlines bunch up, and how long RBI takes to publish its updated version after an amendment | Not started | The data is there: every circular the reader has seen, and every change entry with its regulator, dates, products and topics. The About page shows how fresh each source is; there are no counts, charts or heat map. Added 20 Dec 2026 at the owner's request |
 | Consultation papers and drafts, so teams prepare before a rule is final | Partial | An entry can be a draft with draft and comments-until dates, and shows a Draft status. The reader does not look for consultation papers; the PRD keeps draft and consultation tracking for later |
 
 ### 7. Breadth
