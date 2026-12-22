@@ -104,7 +104,7 @@ To start from an earlier date instead of today, edit `seen.json` before the firs
 
 ## 7. Read and correct entries
 
-AI-drafted entries are TOML files in `entries/rbi/`, `entries/npci/` and `entries/sebi/`, labelled `review_state = "ai_drafted"` and shown on the site as AI-drafted. To correct one, edit it on GitHub and set `review_state = "corrected"`; the push deploys. To take a circular out, delete its file: it stays in `seen.json`, so it is not drafted again. The format is in [`job/regex_job/entry.py`](../job/regex_job/entry.py), and [`samples/entries/`](../samples/entries/) has invented examples.
+AI-drafted entries are TOML files in `entries/rbi/`, `entries/npci/`, `entries/sebi/` and `entries/fiu-ind/`, labelled `review_state = "ai_drafted"` and shown on the site as AI-drafted. To correct one, edit it on GitHub and set `review_state = "corrected"`; the push deploys. To take a circular out, delete its file: it stays in `seen.json`, so it is not drafted again. The format is in [`job/regex_job/entry.py`](../job/regex_job/entry.py), and [`samples/entries/`](../samples/entries/) has invented examples.
 
 When an RBI amendment changes paragraphs of the Direction, the draft names them as **awaiting**: RBI publishes its updated Direction only when the change takes effect. The reader watches the Direction's page, and when RBI publishes the new version it checks the paragraphs that changed against the entries awaiting them. If they agree, it applies the version; if not, the run fails and tells you which paragraphs differ.
 

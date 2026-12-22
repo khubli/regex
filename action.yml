@@ -1,5 +1,5 @@
 name: Regex
-description: Read new RBI, NPCI and SEBI circulars into change entries, and deploy your private Regex site.
+description: Read new RBI, NPCI, SEBI and FIU-IND circulars into change entries, and deploy your private Regex site.
 author: Krishna Tej Hubli
 branding:
   icon: book-open
@@ -13,10 +13,10 @@ inputs:
     description: "nightly only: nightly, seed (record everything listed now as seen), no-draft, try, or summaries (draft the rule summaries that are missing or out of date, up to summaries_at_once, and read no circulars)"
     default: nightly
   try-source:
-    description: "try only: rbi, npci or sebi"
+    description: "try only: rbi, npci, sebi or fiu-ind"
     default: ""
   try-url:
-    description: "try only: the circular's page (RBI, SEBI) or PDF (NPCI)"
+    description: "try only: the circular's page (RBI, SEBI) or PDF (NPCI, FIU-IND)"
     default: ""
   dir:
     description: The instance folder (where regex.toml is), relative to the workspace

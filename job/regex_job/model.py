@@ -33,7 +33,7 @@ class Unit:
 
 @dataclass
 class ParsedDocument:
-    source: str                         # rbi | npci
+    source: str                         # rbi | npci | sebi | fiu-ind
     number: str | None = None
     title: str | None = None
     issued: str | None = None           # ISO date

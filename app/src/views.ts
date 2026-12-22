@@ -13,7 +13,7 @@ export type Ctx = { today: string; corrections?: string; origin?: string; discla
 export const disclaimerLine = (text?: string) =>
   text?.trim() ? html`<p class="footer__disclaimer">${text.trim()}</p>` : html``;
 
-const REGULATOR: Record<string, string> = { rbi: "RBI", npci: "NPCI", sebi: "SEBI" };
+const REGULATOR: Record<string, string> = { rbi: "RBI", npci: "NPCI", sebi: "SEBI", "fiu-ind": "FIU-IND" };
 export const regulator = (s: string) => REGULATOR[s] ?? s.toUpperCase();
 export const REVIEW: Record<string, string> = { hand_written: "Hand-written entry", ai_drafted: "AI-drafted entry", corrected: "Corrected entry" };
 export const VERIFY: Record<string, string> = {
@@ -56,7 +56,7 @@ export function layout(ctx: Ctx, title: string, body: Html, active: Section = nu
   return "<!doctype html>" + html`<html lang="en" data-radius="sharp" data-buttons="tonal"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${title} · Regex</title>
-<meta name="description" content="RBI, NPCI and SEBI rule changes for bank and broker tech teams: what each circular amends, who must act and by when.">
+<meta name="description" content="RBI, NPCI, SEBI and FIU-IND rule changes for bank and broker tech teams: what each circular amends, who must act and by when.">
 <link rel="preload" href="/fonts/funnel-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/funnel-display.woff2" as="font" type="font/woff2" crossorigin>
 <script src="/theme.js"></script><link rel="stylesheet" href="/styles.css"><link rel="manifest" href="/manifest.webmanifest">
@@ -156,7 +156,7 @@ export function circularsPage(ctx: Ctx, d: { deadlines: DueItem[]; until: string
   const select = (name: string, label: string, all: string, opts: [string, string][]) =>
     html`<label class="pick"><span>${label}</span><select name="${name}"><option value="">${all}</option>${opts.map(([v, t]) => html`<option value="${v}">${t}</option>`)}</select></label>`;
   const body = html`<div class="page-head"><h1>Circulars</h1>
-<p class="page-lead">What RBI, NPCI and SEBI published, newest first: what each circular changes, who must act and by when.</p>
+<p class="page-lead">What RBI, NPCI, SEBI and FIU-IND published, newest first: what each circular changes, who must act and by when.</p>
 <p class="orient">${d.recent} new ${d.recent === 1 ? "circular" : "circulars"} in the last 30 days · ${due} ${due === 1 ? "date" : "dates"} to act on by ${showDate(d.until)}<span data-new-count hidden></span></p>
 ${d.fresh}</div>
 <details class="filter-box" data-filter-box open hidden><summary class="btn btn--secondary btn--small">Filter</summary>
@@ -319,6 +319,16 @@ ${recent.length ? html`<ul class="shifts">${recent.map((x) => shiftItem(ctx, x, 
 ${tagged ? html`<p class="changing-all"><a href="${all}">All ${tagged} ${tagged === 1 ? "circular" : "circulars"} for ${name}</a></p>` : ""}`}</section>`;
 }
 
+/** A product with no rulebook loaded (NPCI has none for IMPS or NACH): its rules are its circulars, so the older ones are listed too. */
+function byCircular(ctx: Ctx, p: Product, shifts: Shift[], since: string): Html {
+  const name = productName(p.name);
+  const earlier = shifts.filter((x) => !x.coming && x.status !== "expired" && (x.row.issued ?? "") < since)
+    .sort((a, b) => (b.row.issued ?? "").localeCompare(a.row.issued ?? ""));
+  return html`<section aria-labelledby="circulars-h"><h2 id="circulars-h">Earlier circulars</h2>
+<p class="label">Regex has no consolidated rulebook for ${name}, so there are no rules by topic here: only the circulars entered, which are not every rule in force.</p>
+${earlier.length ? html`<ul class="shifts">${earlier.map((x) => shiftItem(ctx, x, () => null))}</ul>` : html`<p class="empty">No circular for ${name} issued before ${showDate(since)} is entered.</p>`}</section>`;
+}
+
 export function productPage(ctx: Ctx, d: { product: Product; baselines: BaselineRules[]; shifts: Shift[]; since: string }): string {
   const p = d.product;
   const groups = d.baselines.flatMap((b) => b.groups);
@@ -341,8 +351,8 @@ ${aiNotice(groups)}</div>
 
 ${changing(ctx, p, d.shifts, d.since, topicHref)}
 
-<section aria-labelledby="topics-h"><h2 id="topics-h">Rules by topic</h2>
-${!d.baselines.length ? html`<p class="empty">No baseline is mapped to this product yet.</p>` : html`${jump}
+${!d.baselines.length ? byCircular(ctx, p, d.shifts, d.since) : html`<section aria-labelledby="topics-h"><h2 id="topics-h">Rules by topic</h2>
+${jump}
 ${told.length ? html`<p class="label">The rules in force today, in Regex's words: a summary, not the regulator's text. Each line links to the paragraphs it rests on; open a topic for the regulator's text.</p>
 <div class="briefs">${told.map((g) => html`<article class="card brief" id="${`t-${g.slug}`}">
 <header><h3><a href="${href(g)}">${sentence(g.name)}</a></h3><span class="small">${count(g)}</span>${flag(g)}</header>
@@ -350,7 +360,7 @@ ${brief(g.summary!, true)}</article>`)}</div>
 ${rest.length ? html`<h3 class="more-h">More topics</h3><p class="label">No summary yet: open a topic for the regulator's text.</p>${cards(rest)}` : ""}`
     : html`<p class="label">The regulator's text in force today, grouped in Regex's own map. A topic named after a chapter has not been mapped yet.</p>
 ${cards(rest)}`}
-${house.length ? html`<h3 class="more-h">Scope, definitions and repeal</h3><p class="label">About the regulator's document itself: who it covers, the terms it defines, what it replaced.</p>${cards(house)}` : ""}`}</section>`;
+${house.length ? html`<h3 class="more-h">Scope, definitions and repeal</h3><p class="label">About the regulator's document itself: who it covers, the terms it defines, what it replaced.</p>${cards(house)}` : ""}</section>`}`;
   return layout(ctx, productName(p.name), body, "products");
 }
 

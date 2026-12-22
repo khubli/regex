@@ -55,6 +55,16 @@ def _inserted_folded(marks):
     return out
 
 
+def _inserted_letters(marks):
+    """Clauses an amendment inserted after (a) are printed (aa), (ab), (aag): they follow (a) and are not counted."""
+    out = []
+    for m in marks:
+        if len(m) > 1 and out and m[0] == out[-1]:
+            continue
+        out.append(m)
+    return out
+
+
 def structure_failures(doc) -> list:
     out = []
     ids = [u.id for u in doc.units]
@@ -80,7 +90,7 @@ def structure_failures(doc) -> list:
             if kind == "other":
                 continue
             if kind == "lower":
-                marks = _inserted_folded(marks)
+                marks = _inserted_letters(marks) if marks[0] == "a" else _inserted_folded(marks)
             want = _expected(marks[0], len(marks))
             if want is None or marks != want:
                 out.append("children of %s not consecutive: %s" % (parent or "top level", ", ".join(marks[:12])))

@@ -4,7 +4,7 @@ Thanks for helping. Regex is small on purpose: plain Python for the job, one Wor
 
 ## The one hard rule
 
-**No regulator content in this repository, ever.** Nothing fetched from RBI, NPCI, SEBI or any regulator is committed: no PDFs, no HTML, no paragraph text, no extracts in tests or fixtures. Tests run against invented documents in `samples/` (the Central Bank of Meridia, the Tidepay payment operator, the Harbourline securities board), which copy only the *shape* of the real sources. If a real document breaks a parser, describe the layout in your own words and add an invented sample that has it.
+**No regulator content in this repository, ever.** Nothing fetched from RBI, NPCI, SEBI, FIU-IND or any regulator is committed: no PDFs, no HTML, no paragraph text, no extracts in tests or fixtures. Tests run against invented documents in `samples/` (the Central Bank of Meridia, the Tidepay payment operator, the Harbourline securities board), which copy only the *shape* of the real sources. If a real document breaks a parser, describe the layout in your own words and add an invented sample that has it.
 
 ## Run it
 
@@ -22,7 +22,7 @@ Python 3.12 or later. Nothing calls a regulator or a model in the tests: listing
 
 | Path | What |
 |---|---|
-| `job/regex_job/rbi_html.py`, `npci_pdf.py`, `sebi_pdf.py` | Parsers: a regulator document to numbered paragraphs with tables and footnotes |
+| `job/regex_job/rbi_html.py`, `npci_pdf.py`, `sebi_pdf.py`, `fiu_pdf.py` | Parsers: a regulator document to numbered paragraphs with tables and footnotes |
 | `job/regex_job/checks.py` | The checks every parse must pass before anything is written |
 | `job/regex_job/load.py` | Load a baseline into the database |
 | `job/regex_job/entry.py` | The change entry format (TOML) and its checks |
@@ -42,7 +42,7 @@ Python 3.12 or later. Nothing calls a regulator or a model in the tests: listing
 
 ## Common changes
 
-- **A parser fix.** Add the case to the invented sample (or a new one), a test in `job/tests/test_rbi_html.py`, `test_npci_pdf.py` or `test_sebi_pdf.py` that fails without the fix, then the fix.
+- **A parser fix.** Add the case to the invented sample (or a new one), a test in `job/tests/test_rbi_html.py`, `test_npci_pdf.py`, `test_sebi_pdf.py` or `test_fiu_pdf.py` that fails without the fix, then the fix.
 - **A new source or baseline.** Read `docs/technical-design.md` first: a source needs a list adapter, a parser that returns a `ParsedDocument`, invented samples and checks. Products and roles are in `schema/`.
 - **A screen.** Change `app/src/views.ts` and `pages.ts`, with a test in `app/test/screens.test.ts` over the demo database.
 

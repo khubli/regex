@@ -18,6 +18,9 @@ the run instead of reading as "nothing new".
           from the PDF. The RSS feed was empty when spike 6 looked (20 Nov 2026). Since 9 Dec 2026
           a row can link straight to the PDF (/sebi_data/commondocs/<mon-yyyy>/<name>.pdf), with
           no page and no id: keyed on that path. A dated row with any other link fails the list.
+    FIU-IND  two pages (HTML): What's New, by month, and Downloads, which holds guidelines What's New can
+          leave out. Each document is a link straight to a PDF, keyed on its file name, which usually ends
+          in its date (VDASP15092025.pdf); a document on both pages is one item.
 
 The Fetcher is polite: one attempt per URL, a fixed delay between requests, an honest
 user agent, and status and timing logged for every request. The one retry allowed is
@@ -34,6 +37,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+
+import bs4
 
 USER_AGENT = "regex-reader/0.1 (regulator explorer; private, one low-volume read a night)"
 RBI_INDEX = "https://www.rbi.org.in/Scripts/NotificationUser.aspx"
@@ -55,7 +60,7 @@ class FetchError(RuntimeError):
 
 @dataclasses.dataclass
 class Item:
-    source: str                 # rbi | npci
+    source: str                 # rbi | npci | sebi | fiu-ind
     key: str                    # stable id for "have we seen this"
     title: str
     url: str                    # the page a reader is sent to
@@ -189,6 +194,30 @@ def npci_number(title: str, year_label: str | None = None) -> str | None:
     return "NPCI/UPI/OC-%s%s/20%s-%s" % (oc.group(1), oc.group(2) or "", fy.group(1), fy.group(2))
 
 
+RE_NPCI_OC = re.compile(r"\b(?:NPC[I1]/)?([A-Z]{2,8})/OC[\s./-]*(?:No)?[\s./-]*(\d{1,4})\s?([A-Z])?/(20\d{2})-(?:20)?(\d{2})(?!\d)", re.I)
+RE_NPCI_YEAR_FIRST = re.compile(r"\bNPC[I1]/(20\d{2})-(?:20)?(\d{2})/([A-Z]{2,8})/(?:(?:Circular|OC)[\s.-]*)?(?:No)?[\s.-]*(\d{1,4})\s?([A-Z])?(?![A-Za-z0-9])", re.I)
+OC_SYSTEMS = ("UPI", "IMPS")          # NPCI numbers these in one running series of operating circulars
+
+
+def npci_printed_number(printed: str | None) -> str | None:
+    """The one form Regex keeps for a number as an NPCI circular prints it, or None if it is not one.
+
+    NPCI writes 'NPCI/IMPS/OC No. 131/2025-2026' on some circulars and 'NPCI/2025-26/IMPS/132' on others
+    of the same series: both become NPCI/IMPS/OC-131/2025-26. NACH's restart each year and have no OC:
+    'NPCI/2020-21/NACH/Circular no. 28' becomes NPCI/2020-21/NACH/028."""
+    text = re.sub(r"[\u2010-\u2015]", "-", printed or "")
+    text = re.sub(r"\s*([/-])\s*", r"\1", text)
+    if m := RE_NPCI_OC.search(text):
+        system, n, letter, start, end = m.groups()
+    elif m := RE_NPCI_YEAR_FIRST.search(text):
+        start, end, system, n, letter = m.groups()
+        if system.upper() not in OC_SYSTEMS:
+            return "NPCI/%s-%s/%s/%03d%s" % (start, end, system.upper(), int(n), (letter or "").upper())
+    else:
+        return None
+    return "NPCI/%s/OC-%d%s/%s-%s" % (system.upper(), int(n), (letter or "").upper(), start, end)
+
+
 def _npci_title(raw: str) -> str:
     parts = [p.strip() for p in raw.split("|")]
     return parts[-1] if len(parts) > 1 and parts[-1] else raw.strip()
@@ -231,10 +260,11 @@ def financial_year(iso_date: str) -> str:
 def npci_inbox_item(obj: dict, prefix: str) -> Item:
     """An NPCI circular a person put in the R2 inbox, under the name NPCI gave the file.
 
-    NPCI keeps its circulars at /uploads/<file name>, so that is the link the entry carries. A name
-    like UPI_OC_242_..._1842428cd7.pdf gives the system and circular number; the financial year is
-    the one the file was uploaded in, since the inbox holds new circulars (the drafter flags a number
-    the document prints differently)."""
+    NPCI keeps its circulars at /uploads/<file name>, the name ending in ten hex digits, so that is the
+    link the entry carries; a file under any other name (an older circular's) links to NPCI's list for
+    its system. A name like UPI_OC_242_..._1842428cd7.pdf gives the system and circular number. Its
+    financial year is only a guess, the one the file was uploaded in, so the number the document itself
+    prints replaces it (number_guessed, draft.check)."""
     name = obj["key"][len(prefix):] if obj["key"].startswith(prefix) else obj["key"].rsplit("/", 1)[-1]
     number = None
     m = RE_INBOX_NAME.match(name)
@@ -243,9 +273,12 @@ def npci_inbox_item(obj: dict, prefix: str) -> Item:
                                         financial_year(obj["last_modified"][:10]))
     stem = re.sub(r"_[0-9a-f]{10}$", "", re.sub(r"\.pdf$", "", name, flags=re.I))
     title = " ".join(re.sub(r"^.*?OC[_ -]?(?:No[_ .-]*)?\d{1,4}[A-Z]?[_ -]", "", stem, flags=re.I).replace("_", " ").split()) or name
-    url = urllib.parse.urljoin(NPCI_FILES + "/", "uploads/" + urllib.parse.quote(name))
-    return Item(source="npci", key="npci:inbox/%s" % name, title=title, url=url, doc_url=url, number=number,
-                extra={"r2_key": obj["key"], "uploaded": obj.get("last_modified")})
+    doc_url = url = urllib.parse.urljoin(NPCI_FILES + "/", "uploads/" + urllib.parse.quote(name))
+    if stem == re.sub(r"\.pdf$", "", name, flags=re.I):          # no hash: not a name NPCI's /uploads/ gives
+        system = re.match(r"(UPI|IMPS|NACH)(?![A-Za-z])", name, re.I)
+        url = "https://www.npci.org.in/circulars" + ("/" + system.group(1).lower() if system else "")
+    return Item(source="npci", key="npci:inbox/%s" % name, title=title, url=url, doc_url=doc_url, number=number,
+                extra={"r2_key": obj["key"], "uploaded": obj.get("last_modified"), "number_guessed": number is not None})
 
 
 def _npci_path(f) -> str | None:
@@ -340,7 +373,66 @@ def dedupe(items: list[Item]) -> list[Item]:
     return out
 
 
-# ---- listing both
+# ---- FIU-IND
+
+FIU_SITE = "https://fiuindia.gov.in"
+FIU_NEWS = FIU_SITE + "/files/misc/archive.html"
+FIU_DOWNLOADS = FIU_SITE + "/files/Downloads/Downloads.html"
+RE_FIU_MONTH = re.compile(r"^(January|February|March|April|May|June|July|August|September|October|November|December) (\d{4})$")
+RE_FIU_DATE = re.compile(r"(?<!\d)(\d{2})(\d{2})(20\d{2})(?!\d)")
+
+
+def _fiu_item(a, base, month=None) -> Item | None:
+    """A link to a PDF on FIU-IND's own site, or None."""
+    url = urllib.parse.urljoin(base, urllib.parse.quote(htmllib.unescape(a["href"]).strip(), safe="/:%?=&()"))
+    parts = urllib.parse.urlsplit(url)
+    if parts.hostname not in ("fiuindia.gov.in", "www.fiuindia.gov.in") or not parts.path.lower().endswith(".pdf"):
+        return None
+    name = urllib.parse.unquote(parts.path.rsplit("/", 1)[-1])[:-4].strip()
+    # an unclosed link on the page swallows the next one: only the text before it is this link's title
+    text = "".join(str(s) for s in a.find_all(string=True) if s.find_parent("a") is a)
+    title = re.sub(r"\s*\([\d.]+\s?[KM]B\)\.?\s*$", "", " ".join(text.split()), flags=re.I) or name
+    listed = month
+    m = RE_FIU_DATE.search(name)
+    if m:
+        try:
+            listed = datetime.date(int(m.group(3)), int(m.group(2)), int(m.group(1))).isoformat()
+        except ValueError:
+            pass
+    return Item(source="fiu-ind", key="fiu-ind:%s" % re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-"), title=title,
+                url=url, doc_url=url, listed=listed)
+
+
+def parse_fiu_news(page: bytes | str) -> list[Item]:
+    """What's New: a row with a month, then a row of links. The archive tab beside it is not read."""
+    tab = bs4.BeautifulSoup(page, "html.parser").select_one("#whatsnew")
+    if tab is None:
+        raise SourceError("FIU-IND What's New: the list is not on the page; its layout may have changed")
+    items, month = [], None
+    for row in tab.find_all("tr"):
+        m = RE_FIU_MONTH.match(" ".join(row.get_text(" ").split()))
+        if m:
+            month = datetime.datetime.strptime("%s %s" % m.groups(), "%B %Y").date().isoformat()
+            continue
+        got = [i for i in (_fiu_item(a, FIU_NEWS, month) for a in row.find_all("a", href=True)) if i]
+        if got and month is None:
+            raise SourceError("FIU-IND What's New: a document came before any month row")
+        items += got
+    if not items:
+        raise SourceError("FIU-IND What's New: no documents found; the page layout may have changed")
+    return dedupe(items)
+
+
+def parse_fiu_downloads(page: bytes | str) -> list[Item]:
+    """Every PDF under Downloads: reporting formats, user guides and guidelines. It gives no dates of its own."""
+    tabs = bs4.BeautifulSoup(page, "html.parser").select(".tab-pane")
+    items = [i for t in tabs for i in (_fiu_item(a, FIU_DOWNLOADS) for a in t.find_all("a", href=True)) if i]
+    if not items:
+        raise SourceError("FIU-IND Downloads: no documents found; the page layout may have changed")
+    return dedupe(items)
+
+
+# ---- listing them
 
 def list_rbi(fetch: Fetcher) -> list[Item]:
     return parse_rbi_index(fetch.get(RBI_INDEX, accept="text/html"))
@@ -357,6 +449,12 @@ def list_sebi(fetch: Fetcher) -> list[Item]:
     for kind, url in SEBI_LISTS.items():
         out += parse_sebi_list(fetch.get(url, accept="text/html"), kind)
     return dedupe(out)
+
+
+def list_fiu(fetch: Fetcher) -> list[Item]:
+    """What's New, then the documents only Downloads has."""
+    return dedupe(parse_fiu_news(fetch.get(FIU_NEWS, accept="text/html"))
+                  + parse_fiu_downloads(fetch.get(FIU_DOWNLOADS, accept="text/html")))
 
 
 def list_npci(fetch: Fetcher, year: int) -> list[Item]:

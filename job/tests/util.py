@@ -77,3 +77,20 @@ def rbi_pdf_samples() -> tuple:
     folder = pathlib.Path(_beacon_tmp.name)
     return (folder / "beacon-settlement-regulations.pdf", folder / "lamp-transfer-guidelines.pdf",
             folder / "wick-ombudsman-scheme.pdf")
+
+
+_fiu_tmp = None
+
+
+def fiu_samples() -> dict:
+    """The invented Saltmarsh rules PDF as loaded and as amended, built once per test run."""
+    global _fiu_tmp
+    if _fiu_tmp is None:
+        _fiu_tmp = tempfile.TemporaryDirectory()
+        atexit.register(_fiu_tmp.cleanup)
+        spec = importlib.util.spec_from_file_location("make_saltmarsh_pdf", SAMPLES / "make_saltmarsh_pdf.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.make(_fiu_tmp.name)
+    root = pathlib.Path(_fiu_tmp.name)
+    return {"loaded": root / "saltmarsh-cargo-log-rules.pdf", "amended": root / "saltmarsh-cargo-log-rules-amended.pdf"}

@@ -297,7 +297,7 @@ function shell(title: string, main: Html, by: Html = html``): string {
 <a class="nav__signin" href="/signin">Sign in</a></div></header>
 <main id="top"><section class="hero ask" data-enter><div class="wrap">${main}</div></section></main>
 <footer class="footer closing"><div class="wrap footer__in"><p class="footer__name">Regex</p>
-${by}<p class="footer__legal">Regex, regulator explorer. RBI, NPCI and SEBI rule changes for bank and broker tech teams.</p></div></footer>
+${by}<p class="footer__legal">Regex, regulator explorer. RBI, NPCI, SEBI and FIU-IND rule changes for bank and broker tech teams.</p></div></footer>
 </body></html>`.value;
 }
 
@@ -335,7 +335,7 @@ const plural = (n: number, one: string, many = one + "s") => `${n.toLocaleString
 
 function intro(): Html {
   return html`<div class="ask__head"><p class="notice">Private preview</p>
-<h1 id="ask-h">What RBI, NPCI and SEBI changed, paragraph by paragraph.</h1>
+<h1 id="ask-h">What RBI, NPCI, SEBI and FIU-IND changed, paragraph by paragraph.</h1>
 <p class="hero__lead">For the people who build bank and broker systems. Each circular becomes a change entry: the paragraphs it amends, the old and new text side by side, who must act and the date to comply by.</p>
 <p class="ask__more">Regex is open to a few readers while it is built. Ask for access with the form, and once your email is added you can sign in with it.</p></div>`;
 }
