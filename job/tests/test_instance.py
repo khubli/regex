@@ -355,6 +355,21 @@ class InboxTest(unittest.TestCase):
         self.assertNotIn("npci", json.loads(self.inst.seen.read_text()).get("sources", {}))
         self.assertEqual(code, 0, report["alerts"])
 
+    def test_a_circular_already_entered_is_not_entered_again(self):
+        """Its real number is known only once it is read: the year in the file name's number is a guess."""
+        run = nightly.Run(self.inst, types.SimpleNamespace(seed=False, no_draft=True, try_=None))
+        run.provider = types.SimpleNamespace(name="fake", model="fake")
+        it = sources.Item(source="npci", key="npci:inbox/x.pdf", title="x", url="u", doc_url="u", number="NPCI/IMPS/OC-14/2031-32",
+                          extra={"r2_key": "inbox/npci/x.pdf", "number_guessed": True})
+        run.record(it, "waiting", attempts=0)
+        out = {"decision": "drafted", "flags": [], "entry": {"circular": {"number": "NPCI/IMPS/OC-14/2030-31"}}}
+        with mock.patch.object(run, "read", lambda it: {"number": it.number, "issued": None, "text": "t", "files": []}), \
+                mock.patch.object(nightly.draft, "draft", lambda *a, **kw: out):
+            run.one(it, {nightly.squash("NPCI/IMPS/OC-14/2030-31"): "entries/npci/imps-oc-14-2030.toml"})
+        rec = run.items[it.key]
+        self.assertEqual((rec["status"], rec["number"], rec["entry"]),
+                         ("entered", "NPCI/IMPS/OC-14/2030-31", "entries/npci/imps-oc-14-2030.toml"))
+
     def test_no_credentials_is_an_alert(self):
         with mock.patch.dict("os.environ", {"CLOUDFLARE_API_TOKEN": ""}), mock.patch("urllib.request.urlopen", self.r2):
             code, _, report = self.run_reader()

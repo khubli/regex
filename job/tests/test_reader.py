@@ -394,6 +394,51 @@ class DraftTest(unittest.TestCase):
         with self.assertRaisesRegex(draft.DraftError, "not covered"):
             draft.check(a, dict(ITEM, source="npci", number=None), context())
 
+    def test_the_number_an_npci_circular_prints(self):
+        for printed, kept in (("NPCI/IMPS/OC No. 131/2030-2031", "NPCI/IMPS/OC-131/2030-31"),
+                              ("NPCI/IMPS/OC No.133/2031\u20132032", "NPCI/IMPS/OC-133/2031-32"),
+                              ("NPCI/2030-31/IMPS/132", "NPCI/IMPS/OC-132/2030-31"),
+                              ("UPI/OC No. 241 A/2031-32", "NPCI/UPI/OC-241A/2031-32"),
+                              ("NPCI/UPI/OC-242/2031-32", "NPCI/UPI/OC-242/2031-32"),
+                              ("NPCI/2031-32/NACH/001", "NPCI/2031-32/NACH/001"),
+                              ("NPCI / 2025-26 / NACH / Circular no. 28", "NPCI/2025-26/NACH/028"),
+                              ("Circular No. 28", None), ("NPCI/UPI/CC/01", None), (None, None)):
+            self.assertEqual(sources.npci_printed_number(printed), kept, printed)
+
+    def test_an_inbox_files_number_is_the_one_the_document_prints(self):
+        """The year in a number read from a file name is a guess (the year of the upload), so an older circular
+        put in the inbox takes the number it prints; NACH's numbers have no OC."""
+        ctx = dict(context(), products_without_rules=["imps", "nach"])
+        a = copy.deepcopy(ANSWER)
+        a.update(relevance="relevant", baseline=None)
+        a["entry"].update(products=[{"product": "imps", "topic": None}], paragraphs=[], what_changed="Refunds within a day.",
+                          links=[{"kind": "refers to", "number": "NPCI/IMPS/OC No. 9/2029-2030"}])
+        item = dict(ITEM, source="npci", number="NPCI/IMPS/OC-14/2031-32", number_guessed=True)
+        a["circular"]["number"] = "NPCI/IMPS/OC No. 14/2030-2031"
+        out = draft.check(a, item, ctx)
+        self.assertEqual((out["entry"]["circular"]["number"], out["entry"]["slug"]), ("NPCI/IMPS/OC-14/2030-31", "npci-imps-oc-14-2030"))
+        self.assertEqual(out["entry"]["links"][0]["number"], "NPCI/IMPS/OC-9/2029-30")
+        self.assertFalse([f for f in out["flags"] if "number" in f or "file name" in f])
+        a["circular"]["number"] = "NPCI/IMPS/OC No. 15/2030-2031"
+        self.assertIn("the file name gives NPCI/IMPS/OC-14/2031-32, the document NPCI/IMPS/OC-15/2030-31", draft.check(a, item, ctx)["flags"])
+        a["circular"]["number"] = None
+        out = draft.check(a, item, ctx)
+        self.assertEqual(out["entry"]["circular"]["number"], "NPCI/IMPS/OC-14/2031-32")
+        self.assertIn("not read from the document", " ".join(out["flags"]))
+        a["circular"]["number"] = "NPCI/2031-32/NACH/001"
+        a["entry"]["products"] = [{"product": "nach", "topic": "mandates"}]
+        out = draft.check(a, dict(ITEM, source="npci", number=None), ctx)
+        self.assertEqual((out["entry"]["circular"]["number"], out["entry"]["slug"]), ("NPCI/2031-32/NACH/001", "npci-nach-001-2031"))
+
+    def test_an_inbox_file_not_named_as_npci_uploads_links_to_its_list(self):
+        def item(name):
+            return sources.npci_inbox_item({"key": "inbox/npci/" + name, "last_modified": "2031-08-02T04:00:00Z"}, "inbox/npci/")
+        self.assertEqual(item("IMPS_OC_14_Refunds_a1b2c3d4e5.pdf").url, "https://www.npci.org.in/uploads/IMPS_OC_14_Refunds_a1b2c3d4e5.pdf")
+        old = item("NACH Circular No.001.pdf")
+        self.assertEqual((old.url, old.number), ("https://www.npci.org.in/circulars/nach", None))
+        self.assertTrue(old.doc_url)
+        self.assertEqual(item("Refunds.pdf").url, "https://www.npci.org.in/circulars")
+
     def test_toml_round_trip(self):
         out = draft.draft(llm.Fake([ANSWER]), ITEM, "text", context())
         with tempfile.TemporaryDirectory() as d:
