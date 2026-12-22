@@ -17,7 +17,16 @@ holding paragraphs to five levels with no part above them, a part heading inside
 a paragraph whose text starts with a lower-case word that has a capital in it ("e-KYC"),
 footnotes only a point smaller than the body, running footers that differ between the
 chapters and the annexures, an appendix before the annexures, an index of annexures, and
-annexures numbered 1, 1A and "2 & 3".
+annexures numbered 1, 1A and "2 & 3". It carries lettered headings over groups of chapters, a
+paragraph inserted between two others ("1.2A") and a "Last updated on" line, as a circular
+updated in place does.
+
+Two more follow the same regulator's other layouts. harbourline-pilots-master-circular.pdf:
+parts whose sections are split into roman items ("(i)") where they have no dotted paragraphs,
+a section heading in a box drawn twice, annexures with letters, and an appendix whose heading is
+a row of its own table. harbourline-managers-master-circular.pdf: chapters printed "1. TITLE",
+paragraphs with a letter ("2.1A", "2.1A.1"), annexures numbered 1A, 2A, 2B with gaps after a list
+of them, a circular number broken by a space, and the regulator's letters after the appendix.
 
 The PDFs are not committed (this repo ignores every *.pdf). The tests build them into a
 temporary folder; to look at them yourself:
@@ -34,6 +43,8 @@ BODY, NOTE, MARK = 12, 10, 6.5
 LEAD = 16
 NAME = "harbourline-master-circular.pdf"
 FUNDS = "harbourline-funds-master-circular.pdf"
+PILOTS = "harbourline-pilots-master-circular.pdf"
+MANAGERS = "harbourline-managers-master-circular.pdf"
 
 
 class Maker:
@@ -215,6 +226,7 @@ def build_funds(out):
     # pages 1-2: covering letter, with numbered paragraphs of its own
     m.text("MASTER CIRCULAR", bold=True)
     m.text("HO/31/12/9(1)2031-WFD-POD-1/I/412/2031 March 20, 2031")
+    m.text("Last updated on: April 02, 2031")
     m.text("To,")
     m.text("All Harbour Funds")
     m.text("Subject: Master Circular for Harbour Funds", bold=True)
@@ -234,6 +246,8 @@ def build_funds(out):
 
     m.footer = "Master Circular for Harbour Funds as on March 20, 2031"
     m.new_page()                                    # page 4
+    m.text("A. SETTING UP A HARBOUR FUND AND OFFERING ITS", bold=True)
+    m.text("SCHEMES", bold=True)
     m.text("CHAPTER 1: SCHEME DOCUMENTS", bold=True)
     m.text("1.1. Filing of scheme documents", bold=True, mark="1")
     m.text("1.1.1. A fund shall file each scheme document with the Board.")
@@ -242,10 +256,13 @@ def build_funds(out):
     m.text("1.1.1.1.2. The final document shall be filed 2 days earlier.")
     m.text("1.2. Updating scheme documents")
     m.text("1.2.1. A fund shall update each document every year.", mark="2")
+    m.text("1.2A. Withdrawing scheme documents")
+    m.text("1.2A.1. A fund may withdraw a document before the scheme opens.")
     m.footnote("1", "Reference: Circular HSB/HFD/CIR/3/2027 dated May 2, 2027")
     m.footnote("2", "Reference: Circular HSB/HFD/CIR/8/2028 dated June 9, 2028")
 
     m.new_page()                                    # page 5
+    m.text("B. RUNNING A HARBOUR FUND", bold=True)
     m.text("CHAPTER 2: DISCLOSURES", bold=True)
     m.text("Part I - PORTFOLIO DISCLOSURES", bold=True)
     m.text("2.1. A fund shall disclose its portfolio every month.")
@@ -283,10 +300,146 @@ def build_funds(out):
     m.save()
 
 
+def build_pilots(out):
+    m = Maker(out, "Master Circular for Harbour Pilots (invented sample)")
+    m.text("MASTER CIRCULAR", bold=True)                # page 1: covering letter
+    m.text("HO/42/12/7(2)2031-WPD-POD/I/300/2031 February 06, 2031")
+    m.text("To,")
+    m.text("All Harbour Pilots")
+    m.text("Sub: Master Circular for Harbour Pilots", bold=True)
+    m.gap()
+    m.text("1. This master circular gathers the Board's circulars to harbour pilots.")
+    m.text("Yours faithfully,")
+    m.text("Quill Ashdown")
+
+    m.new_page()                                    # page 2: contents
+    m.text("TABLE OF CONTENTS", bold=True)
+    m.text("I. CONDUCT OF PILOTS")
+    m.text("1. Guidelines for harbour pilots 3")
+    m.text("2. Dealings with ships 3")
+    m.text("II. SUPERVISION")
+    m.text("3. Recognition of the Wharf Exchange as supervisory body 4")
+    m.text("III. ANNEXURES AND APPENDIX")
+    m.text("4. ANNEXURE A - Terms of the pilotage agreement 5")
+    m.text("5. ANNEXURE B - Complaints data 6")
+    m.text("6. APPENDIX - List of circulars rescinded 7")
+
+    m.new_page()                                    # page 3
+    m.text("I. CONDUCT OF PILOTS", bold=True)
+    m.text("1. Guidelines for harbour pilots", bold=True, mark="1")
+    m.text("Every harbour pilot shall follow these guidelines.")
+    m.text("(i) Agreement with the ship")
+    m.text("A pilot shall sign an agreement before boarding:")
+    m.text("a. on the terms in Annexure A; and", x=LEFT + 30)
+    m.text("b. in the ship's own language.", x=LEFT + 30)
+    m.text("(ii) Fees")
+    m.text("A pilot may charge no more than 40 crowns a day.")
+    m.text("2. Dealings with ships", bold=True)
+    m.text("2.1. A pilot shall keep a log of every ship, with:")
+    m.text("(i) its name; and", x=LEFT + 30)
+    m.text("(ii) its port of registry.", x=LEFT + 30)
+    m.footnote("1", "Reference: Circular HSB/WPD/CIR/5/2029 dated April 4, 2029")
+
+    m.new_page()                                    # page 4: a heading in a box drawn twice
+    m.text("II. SUPERVISION", bold=True)
+    m.gap()
+    m.gap()
+    top = m.y + LEAD - 2
+    m.text("3. Recognition of the Wharf Exchange as supervisory body", bold=True)
+    c, bottom = m.c, m.y + LEAD - 4
+    c.rect(LEFT - 4, bottom, RIGHT - LEFT + 8, top - bottom)
+    c.rect(LEFT + 12, bottom, RIGHT - LEFT - 8, top - bottom - 4)
+    m.gap()
+    m.text("3.1. The Wharf Exchange shall supervise harbour pilots.")
+
+    m.new_page()                                    # page 5
+    m.text("III. ANNEXURES AND APPENDIX", bold=True)
+    m.text("ANNEXURE A", bold=True)
+    m.text("Terms of the pilotage agreement")
+    m.text("1. The pilot shall board at the agreed hour.")
+
+    m.new_page()                                    # page 6
+    m.text("Annexure B - Complaints data", bold=True)
+    m.text("A pilot shall publish its complaints every month.")
+
+    m.new_page()                                    # page 7: the appendix heading is a row of its table
+    c, y = m.c, m.y
+    c.rect(LEFT, y - 6, 484, 22)
+    m.text("Appendix - List of circulars rescinded", x=LEFT + 5, bold=True)
+    m.gap(-LEAD + 6)
+    m.y = y - 6 - LEAD
+    m.table([50, 250, 184], [["S. No.", "Circular", "Subject"],
+                             ["1", "HSB/WPD/CIR/5/2029", "Guidelines"],
+                             ["2", "HSB/WPD/CIR/9/2030", "Supervision"]])
+    m.save()
+
+
+def build_managers(out):
+    m = Maker(out, "Master Circular for Cargo Managers (invented sample)")
+    m.text("MASTER CIRCULAR", bold=True)                # page 1: covering letter
+    m.text("HSB/HO/WCD/WCD-POD-1/P/CIR/ 2031/104 July 16, 2031")
+    m.text("To,")
+    m.text("All Cargo Managers")
+    m.text("Subject: Master Circular for Cargo Managers", bold=True)
+    m.gap()
+    m.text("1. This master circular gathers the Board's circulars to cargo managers.")
+    m.text("Yours faithfully,")
+    m.text("Quill Ashdown")
+
+    m.new_page()                                    # page 2: contents
+    m.text("TABLE OF CONTENTS", bold=True)
+    m.text("1. REGISTRATION ................................................. 3")
+    m.text("2. OPERATING GUIDELINES ......................................... 3")
+
+    m.new_page()                                    # page 3
+    m.text("1. REGISTRATION", bold=True)
+    m.text("1.1. Application", bold=True, mark="1")
+    m.text("1.1.1. An applicant shall apply in the form in Annexure 1A.")
+    m.text("2. OPERATING GUIDELINES", bold=True)
+    m.text("2.1. Cargo of clients")
+    m.text("2.1.1. A manager shall keep each client's cargo apart.")
+    m.text("2.1A. Agents")
+    m.text("2.1A.1. An agent shall carry the manager's letter.")
+    m.text("2.2. Valuation")
+    m.text("2.2.1. Cargo shall be valued every month.")
+    m.footnote("1", "Reference: Circular HSB/WCD/CIR/2/2028 dated June 1, 2028")
+
+    m.new_page()                                    # page 4: the annexures, listed and then printed
+    m.text("ANNEXURES", bold=True)
+    m.text("Annexure 1A: Application form ..................................... 4")
+    m.text("Annexure 2A: Valuation report ..................................... 5")
+    m.text("Annexure 2B: Agent's letter ....................................... 5")
+    m.new_page()                                    # page 5
+    m.text("Annexure 1A: Application form", bold=True)
+    m.text("Name and address of the applicant.")
+    m.text("Annexure 2A: Valuation report", bold=True)
+    m.text("Value of each client's cargo.")
+    m.text("Annexure 2B: Agent's letter", bold=True)
+    m.text("The bearer acts for the manager.")
+
+    m.new_page()                                    # page 6
+    m.text("APPENDIX: LIST OF RESCINDED CIRCULARS", bold=True)
+    m.table([50, 250, 184], [["S. No.", "Circular", "Subject"],
+                             ["1", "HSB/WCD/CIR/2/2028", "Registration"]])
+
+    m.new_page()                                    # page 7: the regulator's letters
+    m.text("POLICY RELATED LETTERS", bold=True)
+    m.text("1. Letter on valuation of tea", bold=True)
+    m.text("Reference: HSB/WCD/OW/2029/77 dated May 5, 2029")
+    m.text("1. Tea shall be valued at the port of loading.")
+    m.text("2. This applies from June 1, 2029.")
+    m.text("2. Letter on agents", bold=True)
+    m.text("Reference: HSB/WCD/OW/2030/12 dated March 3, 2030")
+    m.text("An agent's letter lasts one year.")
+    m.save()
+
+
 def make(folder) -> pathlib.Path:
     out = pathlib.Path(folder) / NAME
     build(out)
     build_funds(pathlib.Path(folder) / FUNDS)
+    build_pilots(pathlib.Path(folder) / PILOTS)
+    build_managers(pathlib.Path(folder) / MANAGERS)
     return out
 
 

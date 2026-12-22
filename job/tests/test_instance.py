@@ -514,6 +514,56 @@ class AmendmentListTest(unittest.TestCase):
         self.assertEqual(nightly.unrevised("X Amendment Directions, 2026 (Revised)"), "X Amendment Directions, 2026")
 
 
+class SebiPageTest(unittest.TestCase):
+    """A SEBI baseline with a page (22 Dec 2026): SEBI updates some master circulars in place, so a PDF on
+    the page other than the one loaded is alerted once, and forgotten when the new one is loaded."""
+    run_reader = NightlyTest.run_reader
+    PAGE = "https://www.sebi.gov.in/legal/master-circulars/mar-2031/master-circular-for-wharf-brokers_9100.html"
+    LOADED = "https://www.sebi.gov.in/sebi_data/attachdocs/mar-2031/1931234567000.pdf"
+    ON_PAGE = "https://www.sebi.gov.in/sebi_data/attachdocs/mar-2031/1931234567890.pdf"      # harbourline-circular-page.html
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.inst = make_instance(self.tmp.name)
+        shutil.copyfile(sebi_sample(), self.inst.raw / "baselines" / "harbourline.pdf")
+        self.configure(self.LOADED)
+
+        def sites(req, timeout):
+            if req.full_url == self.PAGE:
+                return FakeResponse((LISTINGS / "harbourline-circular-page.html").read_bytes())
+            return fake_sites(req, timeout)
+        real = sources.Fetcher
+        patch = mock.patch.object(sources, "Fetcher", lambda **kw: real(**dict(kw, opener=sites, sleep=lambda s: None)))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def configure(self, url):
+        base = ('\n[[baseline]]\nsource = "sebi"\nfile = "baselines/harbourline.pdf"\nurl = "%s"\npage = "%s"\n\n[reader]\n'
+                % (url, self.PAGE))
+        self.inst.config_path.write_text(CONFIG.replace("\n[reader]\n", base))
+        self.inst = instance.Instance(self.inst.root)
+        instance.build(self.inst)
+
+    def test_alerts_once_until_the_new_file_is_loaded(self):
+        code, _, report = self.run_reader()
+        self.assertEqual((code, len(report["alerts"])), (1, 1))
+        self.assertIn("in place", report["alerts"][0])
+        self.assertIn(self.ON_PAGE, report["alerts"][0])
+        self.assertEqual(json.loads(self.inst.seen.read_text())["pages"], {"HSB/HO/WBD/WBD-PoD/P/CIR/2031/44": self.ON_PAGE})
+        code, _, report = self.run_reader()
+        self.assertEqual((code, report["alerts"]), (0, []))
+        self.configure(self.ON_PAGE)
+        code, _, report = self.run_reader()
+        self.assertEqual((code, report["alerts"]), (0, []))
+        self.assertNotIn("pages", json.loads(self.inst.seen.read_text()))
+
+    def test_page_is_refused_for_npci(self):
+        self.inst.config_path.write_text(CONFIG.replace('source = "npci"', 'source = "npci"\npage = "https://example.invalid/p"'))
+        with self.assertRaisesRegex(instance.InstanceError, "page is for RBI and SEBI baselines"):
+            instance.Instance(self.inst.root)
+
+
 class Echo(llm.Provider):
     """Answers every summary prompt with one line citing the first paragraph it was given."""
     name = "fake"

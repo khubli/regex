@@ -84,8 +84,8 @@ class Instance:
                 raise InstanceError("[[baseline]] %s: unknown key %s" % (b["file"], ", ".join(sorted(unknown))))
             if pathlib.PurePath(b["file"]).suffix.lower() not in KINDS:
                 raise InstanceError("[[baseline]] %s: file must end in .html or .pdf" % b["file"])
-            if b.get("page") and b["source"] != "rbi":
-                raise InstanceError("[[baseline]] %s: page is for RBI baselines (SEBI's are watched by reissue_title)" % b["file"])
+            if b.get("page") and b["source"] == "npci":
+                raise InstanceError("[[baseline]] %s: page is for RBI and SEBI baselines" % b["file"])
         urls = [b["url"] for b in self.baselines()]
         if len(set(urls)) != len(urls):
             raise InstanceError("two [[baseline]] tables have the same url")
