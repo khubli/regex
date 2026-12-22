@@ -8,6 +8,8 @@ Invented documents for tests and the demo. Nothing here comes from a real regula
 | `meridia-lantern-customer-directions.html` | A second Master Direction from the same central bank, as issued, on knowing the customer: the tests load it beside the first, so one regulator has two baselines | Hand-written |
 | `meridia-lantern-transfer-directions.html` | A third Master Direction from the same central bank, on transfers, in the layout that numbers its sections in heading lines, behind a covering letter | Hand-written |
 | `meridia-lantern-lending-directions.html` | A fourth Master Direction, on lending, in an updated version that prints its amendments in place: brackets after numbered markers, inserted paragraphs and items (4A, (iiia)), a renumbered first item | Hand-written |
+| `meridia-lantern-exchange-directions.html` | The central bank's Master Direction under its foreign exchange law, updated in place: Parts and sections that restart their numbering, inserted and removed paragraphs, amendment and explaining notes, an annex | Hand-written |
+| `meridia-lantern-exchange-regulations.html` | Regulations under the same law, as amended, with inserted definitions and a schedule | Hand-written |
 | `make_harbourline_pdf.py` (second file) | `harbourline-funds-master-circular.pdf`: the same securities regulator's master circular in chapters, like the mutual funds and depositories ones | Run the script; the tests build it |
 | `make_beacon_pdfs.py` | Two rulebooks a central bank publishes only as PDFs, like RBI's RTGS System Regulations (chapters: `beacon-settlement-regulations.pdf`) and NEFT Procedural Guidelines (sections with (i) and (a) items: `lamp-transfer-guidelines.pdf`) | Run the script; the tests build them |
 | `make_tidepay_pdf.py` | A payment operator's consolidated circular, as a PDF | Run it to write `tidepay-consolidated-circular.pdf` here (needs reportlab). The PDF is not committed, because this repo ignores every `*.pdf`; the tests build it in a temporary folder |
@@ -18,4 +20,4 @@ Invented documents for tests and the demo. Nothing here comes from a real regula
 | `listings/` | A central bank's notifications index and notification page, and a payment operator's JSON circulars list | Hand-written; the nightly reader's tests |
 | `make_demo_db.py` | The database the app reads | Builds a SQLite file from everything above; the app's tests and local runs use it |
 
-Cases covered are listed at the top of `job/tests/test_rbi_html.py`, `test_rbi_pdf.py` and `test_npci_pdf.py`.
+Cases covered are listed at the top of `job/tests/test_rbi_html.py`, `test_rbi_fema.py`, `test_rbi_pdf.py` and `test_npci_pdf.py`.

@@ -43,9 +43,12 @@ def _expected(first: str, n: int):
 
 def _inserted_folded(marks):
     """Items an amendment inserted after (iv) are printed (iva), (ivb): they follow (iv) and are not counted.
-    Items inserted before the first are printed (ia), (ib), and stand for (i) when no (i) is left."""
+    Items inserted before the first are printed (ia), (ib), and stand for (i) when no (i) is left.
+    After a lettered item, (da) follows (d)."""
     out = []
     for m in marks:
+        if len(m) == 2 and m not in ROMAN and marks[0] == "a" and out and m[0] == out[-1]:
+            continue
         if m not in ROMAN and m[:-1] in ROMAN:
             if out and out[-1] == m[:-1]:
                 continue
@@ -53,6 +56,12 @@ def _inserted_folded(marks):
                 m = "i"
         out.append(m)
     return out
+
+
+def _series(marks):
+    """A paragraph can hold a roman list and a lettered one: (i), (ii), then (a), (b). Each is checked on its own."""
+    at = marks.index("a") if marks[0] == "i" and "a" in marks else marks.index("i") if marks[0] == "a" and "i" in marks[:8] else 0
+    return [marks[:at], marks[at:]] if at else [marks]
 
 
 def structure_failures(doc) -> list:
@@ -79,14 +88,17 @@ def structure_failures(doc) -> list:
         for kind, marks in groups.items():
             if kind == "other":
                 continue
-            if kind == "lower":
-                marks = _inserted_folded(marks)
-            want = _expected(marks[0], len(marks))
-            if want is None or marks != want:
+            for marks in _series(marks) if kind == "lower" else [marks]:
+                if kind == "lower":
+                    marks = _inserted_folded(marks)
+                want = _expected(marks[0], len(marks))
+                if want is not None and marks == want:
+                    continue
                 out.append("children of %s not consecutive: %s" % (parent or "top level", ", ".join(marks[:12])))
     for u in doc.units:
         # a paragraph number printed on a line of its own ("4.") is empty, and its sub-paragraphs are its text
-        if not u.text and not u.tables and u.marker_source != "implied" and u.id not in children:
+        # and one the regulator has emptied keeps its number and the footnote that says so
+        if not u.text and not u.tables and not u.footnotes and u.marker_source != "implied" and u.id not in children:
             out.append("%s is empty" % u.id)
     return out
 

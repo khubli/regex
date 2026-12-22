@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **RBI's foreign exchange rulebooks.** The RBI parser hands a FEMA Master Direction or a set of FEMA Regulations to a parser of its own (`regex_job.rbi_fema`): Parts and sections that restart their numbering (A.7, II.4.1), inserted and omitted paragraphs, items to four levels, annexes and schedules kept whole, and RBI's amendment notes tied to their paragraphs. Read so far: the Liberalised Remittance Scheme, Other Remittance Facilities, Deposits and Accounts, Risk Management and Inter-Bank Dealings, Money Changing Activities, the Money Transfer Service Scheme, and the Export and Import of Goods and Services Regulations, 2026. RBI's other Directions take the same path as before.
+- **Checks: more inserted shapes.** An inserted item (da) may follow (d), a roman list and a lettered list under one paragraph are each checked in turn, and a paragraph the regulator emptied may stand with only the note that says so.
 - **RBI's guidance papers.** The RBI parser reads RBI's Guidance on Regulatory Principles for Model Risk Management, 2026 and its Guidance on Responsible Adoption of Artificial Intelligence in the Financial Sector, 2026, which are laid out like an as-issued Direction with a few more shapes: a glossary before paragraph 1 (unit Glossary), a "Guidance" heading over its summary box (unit Guidance II), part headings, a first item on the number's own line ("50. (i)", "(1) (i)"), an annex below a rule (A1), numbered footnotes at the foot, a "Name (Designation)" signature, and a department reference as the number when there is no RBI/ one. Directions already loaded parse as before.
 - **AI and model risk**, a product of its own under Across all sectors (`schema/0012_ai_product.sql`), for those two papers.
 
