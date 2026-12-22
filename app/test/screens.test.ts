@@ -373,3 +373,17 @@ test("search never quotes a restricted circular", async () => {
   const { body } = await get("/search?q=Operating%20circular%2013");
   assert.doesNotMatch(body, /Operating circular 13<\/a>|OC-13/);
 });
+
+test("a product with no rulebook loaded lists its circulars instead of rules by topic", async () => {
+  const own = demoDb(`INSERT INTO change_product (change_id, product_id) SELECT c.id, p.id FROM change c, product p
+    WHERE c.slug = 'tidepay-oc-12' AND p.name = 'imps'`);
+  const page = async (path: string) => (await handle(new Request("https://regex.test" + path), own, TODAY)).text();
+  const old = await page("/products/imps?since=2031-08-01");
+  assert.match(section(old, "Earlier circulars"), /href="\/changes\/tidepay-oc-12"/);
+  assert.match(section(old, "Earlier circulars"), /no consolidated rulebook for IMPS/);
+  assert.doesNotMatch(old, /Rules by topic/);
+  const recent = await page("/products/imps?since=2026-01-01");
+  assert.match(section(recent, "What's changing"), /tidepay-oc-12/);
+  assert.doesNotMatch(section(recent, "Earlier circulars"), /tidepay-oc-12/);   // listed once
+  assert.match((await get("/products/upi")).body, /Rules by topic/);
+});

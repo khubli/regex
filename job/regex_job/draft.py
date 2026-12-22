@@ -27,7 +27,7 @@ import json
 import pathlib
 import re
 
-from . import structure
+from . import sources, structure
 
 PROMPT_VERSION = "draft-entry-v5"
 PROMPTS = pathlib.Path(__file__).resolve().parent / "prompts"
@@ -36,7 +36,7 @@ DEFAULT_ROLES = ("commercial banks", "remitter banks", "beneficiary banks", "psp
                  "acquirer banks", "issuer banks", "upi apps", "payment aggregators", "member banks",
                  "stock brokers", "trading members", "clearing members", "stock exchanges", "clearing corporations",
                  "depositories", "depository participants")
-NUMBER_FORM = {"rbi": "RBI/2026-27/214", "npci": "NPCI/UPI/OC-242/2026-27", "sebi": "SEBI/HO/MIRSD/MIRSD-PoD/P/CIR/2026/123"}
+NUMBER_FORM = {"rbi": "RBI/2026-27/214", "npci": "NPCI/UPI/OC-242/2026-27 (NACH: NPCI/2026-27/NACH/001)", "sebi": "SEBI/HO/MIRSD/MIRSD-PoD/P/CIR/2026/123"}
 REGULATOR = {"rbi": "the Reserve Bank of India (RBI)", "npci": "the National Payments Corporation of India (NPCI)",
              "sebi": "the Securities and Exchange Board of India (SEBI)"}
 
@@ -146,6 +146,9 @@ def slug_for(source: str, number: str | None, key: str) -> str:
         if source == "npci" and m:            # UPI's keep their first form; another system's carry its name
             other = system.group(1).lower() + "-" if system and system.group(1) != "UPI" else ""
             return "npci-%soc-%s-%s" % (other, m.group(1).lower(), m.group(2))
+        m = re.match(r"NPCI/(\d{4})-\d{2}/([A-Z]+)/(\w+)$", number)
+        if source == "npci" and m:            # NACH's, which have no OC: npci-nach-001-2026
+            return "npci-%s-%s-%s" % (m.group(2).lower(), m.group(3).lower(), m.group(1))
         return re.sub(r"[^a-z0-9]+", "-", number.lower()).strip("-")
     return re.sub(r"[^a-z0-9]+", "-", key.lower()).strip("-")
 
@@ -170,7 +173,8 @@ def build_prompt(item: dict, document_text: str, ctx: dict, *, file_names=()) ->
         document = document_text
     hint = "The regulator's list gives it as: %r (%s)." % (item.get("title"), item.get("url"))
     if item.get("number"):
-        hint += " Its number from the list: %s." % item["number"]
+        hint += (" Its file name suggests the number %s, but the year is a guess: give the number the circular prints." if
+                 item.get("number_guessed") else " Its number from the list: %s.") % item["number"]
     fields = {
         "regulator": REGULATOR.get(src, src), "circular_hint": hint, "coverage": coverage(ctx),
         "baselines": "; ".join('"%s" (%s)' % (b["title"], b["number"]) for b in mine) or "none",
@@ -199,9 +203,22 @@ def check(answer: dict, item: dict, ctx: dict) -> dict:
     flags = []
     if answer["relevance"] == "not_relevant":
         return {"decision": "not relevant", "reason": answer["relevance_reason"], "entry": None, "flags": []}
-    number = item.get("number") or circ.get("number")
-    if item.get("number") and circ.get("number") and _squash(circ["number"]) != _squash(item["number"]):
-        flags.append("the list gives %s, the document %s" % (item["number"], circ["number"]))
+    printed = circ.get("number")
+    if src == "npci":
+        printed = sources.npci_printed_number(printed) or printed
+    if item.get("number") and item.get("number_guessed"):      # from the name of a file in the inbox
+        if src == "npci" and sources.npci_printed_number(printed):
+            number = printed
+            if number.rsplit("/", 1)[0] != item["number"].rsplit("/", 1)[0]:
+                flags.append("the file name gives %s, the document %s" % (item["number"], number))
+        else:
+            number = item["number"]
+            flags.append("the circular's number was not read from the document; %s is from the file name and "
+                         "the year it was uploaded" % number)
+    else:
+        number = item.get("number") or printed
+        if item.get("number") and printed and _squash(printed) != _squash(item["number"]):
+            flags.append("the list gives %s, the document %s" % (item["number"], printed))
     if not number:
         raise DraftError("no circular number in the list or the document")
     issued = _iso(circ.get("issued")) or item.get("listed")
@@ -274,6 +291,8 @@ def check(answer: dict, item: dict, ctx: dict) -> dict:
     links = []
     for link in e["links"]:
         n = link["number"].strip()
+        if src == "npci":
+            n = sources.npci_printed_number(n) or n
         if _squash(n) != _squash(number):
             links.append({"kind": link["kind"], "source": src, "number": n})
     entry = {
