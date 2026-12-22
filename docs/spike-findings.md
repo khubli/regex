@@ -246,6 +246,15 @@ Run on 2026-12-17: one request per page from a GitHub-hosted runner, a few secon
 - **The as-issued layout, with more shapes.** A glossary before paragraph 1, ten "Guidance" headings each over a one-cell summary box, part headings above them, "( 1)" with a space, first items on the paragraph number's own line, an annex after a rule below the signature, and numbered footnotes at the foot that are the regulator's text rather than amendment history. The parser takes each of these (khubli/regex#66); every Direction already loaded parses exactly as before.
 - **No published updates to watch.** Neither paper has a Master Direction page with versions, so the baselines carry no `page`; a change would come as a new circular or guidance, which the reader lists.
 
+## FIU-IND's site and its copy of the rules
+
+Run on 2026-12-22 from a cloud container whose network allows the site: a handful of requests, six seconds apart, with the reader's own user agent, all answered except `robots.txt`, which returns a block page. A GitHub runner fetched the PDF the same day.
+
+- **The rules, twice.** FIU-IND publishes the Prevention of Money-laundering (Maintenance of Records) Rules, 2005 as a web page and as a PDF. The web page is typed by hand, with misspellings and a rule missing; the PDF (25 pages, a text layer) is complete and carries the July 2024 amendment, the latest one found. It prints no version or date of its own.
+- **Printed order is not number order.** One definition is printed after the next sub-rule, inserted sub-rules are numbered both (1-A) and (1A), and cross-references wrap to the start of a line looking like clauses. Position on the page settles each: 218 units, every letter and digit kept. An editor's note left in one clause is the file's own and stays.
+- **Lists.** What's New and Downloads are plain HTML, with 44 documents between them; a document can be on one and not the other. Most are tenders, hiring notices, user guides and orders; the circulars for reporting entities are a few a year, mostly scans without a text layer, and often with no number.
+- **Not covered.** The guidelines FIU-IND publishes itself are for virtual asset service providers and other non-bank entities. Neither list carries red-flag indicators for banks.
+
 ## RBI's regulatory reporting and foreign exchange documents
 
 Run on 2026-12-22 from a cloud container whose network allows RBI's site: one request per page, about six seconds apart, all answered.

@@ -1,6 +1,6 @@
 # Regex - roadmap
 
-Last updated 20 Dec 2026.
+Last updated 22 Dec 2026.
 
 What is built, where things stand, and what comes next. The decisions behind each item are in the [PRD](prd.md) and the [technical design](technical-design.md); this page is the order. Dates are when the work was merged.
 
@@ -20,12 +20,14 @@ What is built, where things stand, and what comes next. The decisions behind eac
 | Product rollout | A regulator can have several baselines. Ten baselines added to the four original products' three | 29 Nov to 2 Dec |
 | Cyber and IT, Outsourcing | Three RBI Directions as baselines under Across all sectors: Cybersecurity and Technology Risk, Digital Payment Security Controls (also on Cards) and Managing Risks in Outsourcing (its IT chapter also on Cyber and IT) | 5 Dec |
 | Customer service and grievances | Three RBI documents under Across all sectors: the Responsible Business Conduct Directions (their deposit, card liability, lending and export credit parts also on CASA, term deposits, cards, loans and trade finance), the Internal Ombudsman Directions and the Integrated Ombudsman Scheme, 2026 (a third RBI PDF layout) | 8 Dec |
+| SEBI's wealth side | Three more SEBI master circulars: investment advisers, portfolio managers and alternative investment funds, with the eleven circulars SEBI has issued since that change them. The reader also alerts when SEBI updates a master circular in place, as it does the AIF one | 22 Dec |
+| FIU-IND | A fourth regulator: a parser for the consolidated anti-money-laundering rules, its circulars in the nightly reader, and a nightly comparison of FIU-IND's copy of the rules, which it replaces in place, with the version loaded | 22 Dec |
 | Structured entries | From the UX review: entries with a lead line, themed points and a Key numbers table; System impact as a checklist; Copy as Markdown; abbreviations defined on tap; drafting prompt v5 and shorter rule-summary lines (v2) | 11 Dec |
 | Search | A search box in the header over change entries, products and topics, and the rules in force today, on the MCP server's word search (UX review, fix 4) | 11 Dec |
 
 ### Products covered
 
-Twenty-one products from thirty baselines (twenty-six RBI, one NPCI, three SEBI):
+Twenty-four products from thirty-four baselines (twenty-six RBI, one NPCI, six SEBI, one FIU-IND):
 
 | Sector | Product | Baselines |
 | --- | --- | --- |
@@ -40,12 +42,15 @@ Twenty-one products from thirty baselines (twenty-six RBI, one NPCI, three SEBI)
 | Broking | Stock broking | SEBI Master Circular for Stock Brokers, 2025 |
 | Broking | Depository participants | SEBI Master Circular for Depositories, 2024 (2 Dec) |
 | Wealth and asset management | Mutual funds | SEBI Master Circular for Mutual Funds, 2026 (2 Dec) |
-| Across all sectors | KYC and AML | RBI Know Your Customer Directions, 2025 (2 Dec) |
+| Wealth and asset management | Portfolio management | SEBI Master Circular for Portfolio Managers, 2025 (22 Dec) |
+| Wealth and asset management | Investment advisers | SEBI Master Circular for Investment Advisers, 2026 (22 Dec) |
+| Wealth and asset management | Alternative investment funds | SEBI Master Circular for Alternative Investment Funds, 2026, as updated on 5 Nov 2026 (22 Dec) |
+| Across all sectors | KYC and AML | RBI Know Your Customer Directions, 2025 (2 Dec); FIU-IND's copy of the Prevention of Money-laundering (Maintenance of Records) Rules, 2005 (22 Dec) |
+| Across all sectors | Regulatory reporting | RBI Supervisory Returns Directions, 2026; RBI Credit Information Reporting Directions, 2025; the reports in RBI's foreign exchange documents (22 Dec); the Prevention of Money-laundering (Maintenance of Records) Rules, 2005: transaction reports to FIU-IND (22 Dec) |
 | Across all sectors | Cyber and IT | RBI Cybersecurity, Technology: Risk, Resilience and Assurance Framework Directions, 2026; RBI Digital Payment Security Controls Directions, 2026; RBI Managing Risks in Outsourcing Directions, 2025: outsourcing of IT services (5 Dec); RBI Responsible Adoption of AI Guidance, 2026: AI security (17 Dec) |
 | Across all sectors | Outsourcing | RBI Managing Risks in Outsourcing Directions, 2025 (5 Dec); RBI Responsible Adoption of AI Guidance, 2026: third-party AI (17 Dec) |
 | Across all sectors | Customer service and grievances | RBI Responsible Business Conduct Directions, 2025; RBI Internal Ombudsman Directions, 2026; Reserve Bank - Integrated Ombudsman Scheme, 2026 (8 Dec); RBI Responsible Adoption of AI Guidance, 2026: customer protection (17 Dec); RBI Credit Information Reporting Directions, 2025: complaints and compensation (22 Dec) |
 | Across all sectors | AI and model risk | RBI Guidance on Regulatory Principles for Model Risk Management, 2026; RBI Guidance on Responsible Adoption of Artificial Intelligence (RAAI) in the Financial Sector, 2026 (17 Dec) |
-| Across all sectors | Regulatory reporting | RBI Supervisory Returns Directions, 2026; RBI Credit Information Reporting Directions, 2025; the reports in RBI's foreign exchange documents (22 Dec) |
 
 The rest of the map shows greyed out on the Products screen.
 
@@ -76,9 +81,20 @@ Later, unchanged: the ask bar, then the weekly digest.
 
 ## What to cover next
 
+**Decided 22 Dec 2026: SEBI, RBI, FIU-IND and NPCI first; IRDAI is parked.** The four go ahead side by side:
+
+| Regulator | What it adds |
+| --- | --- |
+| SEBI | Investment advisers, portfolio management and alternative investment funds (option B). Built 22 Dec 2026 |
+| RBI | Regulatory reporting, the last of option A, and foreign exchange. Built 22 Dec 2026 |
+| FIU-IND | A new regulator: the anti-money-laundering rules on client checks, records and transaction reports, under KYC and AML. Built 22 Dec 2026 |
+| NPCI | IMPS and NACH, from the circulars the owner adds by hand (the rest of option C) |
+
+IRDAI and the rest of option D (PFRDA) wait, as does option E.
+
 **Decided 5 Dec 2026: option C next.** NEFT and RTGS, then IMPS and UPI (Next, item 6).
 
-**Decided 4 Dec 2026: option A.** Cyber and IT and Outsourcing, under Across all sectors, come next, from RBI. Customer service and grievances and Regulatory reporting follow within option A. Option B stays the recommended follow-on; it is not decided. The options as weighed are below.
+**Decided 4 Dec 2026: option A.** Cyber and IT and Outsourcing, under Across all sectors, come next, from RBI. Customer service and grievances and Regulatory reporting follow within option A. Option B was the recommended follow-on, and was decided on 22 Dec 2026. The options as weighed are below.
 
 The aim is every regulator a bank, a broker or a wealth manager answers to (PRD, "Sectors, suites and products"). Each option is a baseline, its topic map and its title words in an instance's settings, unless it says otherwise.
 
@@ -149,4 +165,4 @@ Status is as of 19 Dec 2026: **done**, **partial** (some of it is built, as desc
 
 | Feature | Status | What Regex has today |
 | --- | --- | --- |
-| RBI end to end for at least one segment, plus SEBI, NPCI, IRDAI, PFRDA, FIU-IND and MCA where they overlap | Partial | Twenty-six RBI baselines for commercial banks (Products covered, above), one NPCI and three SEBI. The rest of RBI's commercial bank Directions, and its FEMA Directions on reporting, external borrowing and investment, are not loaded, so no segment is end to end yet. IRDAI, PFRDA, FIU-IND and MCA are not started (What to cover next, option D) |
+| RBI end to end for at least one segment, plus SEBI, NPCI, IRDAI, PFRDA, FIU-IND and MCA where they overlap | Partial | Twenty-six RBI baselines for commercial banks (Products covered, above), one NPCI, six SEBI and one FIU-IND. The rest of RBI's commercial bank Directions, and its FEMA Directions on reporting, external borrowing and investment, are not loaded, so no segment is end to end yet. IRDAI is parked, and PFRDA and MCA are not started (What to cover next) |

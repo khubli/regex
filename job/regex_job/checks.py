@@ -43,12 +43,9 @@ def _expected(first: str, n: int):
 
 def _inserted_folded(marks):
     """Items an amendment inserted after (iv) are printed (iva), (ivb): they follow (iv) and are not counted.
-    Items inserted before the first are printed (ia), (ib), and stand for (i) when no (i) is left.
-    After a lettered item, (da) follows (d)."""
+    Items inserted before the first are printed (ia), (ib), and stand for (i) when no (i) is left."""
     out = []
     for m in marks:
-        if len(m) == 2 and m not in ROMAN and marks[0] == "a" and out and m[0] == out[-1]:
-            continue
         if m not in ROMAN and m[:-1] in ROMAN:
             if out and out[-1] == m[:-1]:
                 continue
@@ -62,6 +59,16 @@ def _series(marks):
     """A paragraph can hold a roman list and a lettered one: (i), (ii), then (a), (b). Each is checked on its own."""
     at = marks.index("a") if marks[0] == "i" and "a" in marks else marks.index("i") if marks[0] == "a" and "i" in marks[:8] else 0
     return [marks[:at], marks[at:]] if at else [marks]
+
+
+def _inserted_letters(marks):
+    """Clauses an amendment inserted after (a) are printed (aa), (ab), (aag), and one after (d) (da): they follow it and are not counted."""
+    out = []
+    for m in marks:
+        if len(m) > 1 and out and m[0] == out[-1]:
+            continue
+        out.append(m)
+    return out
 
 
 def structure_failures(doc) -> list:
@@ -90,7 +97,7 @@ def structure_failures(doc) -> list:
                 continue
             for marks in _series(marks) if kind == "lower" else [marks]:
                 if kind == "lower":
-                    marks = _inserted_folded(marks)
+                    marks = _inserted_letters(marks) if marks[0] == "a" else _inserted_folded(marks)
                 want = _expected(marks[0], len(marks))
                 if want is not None and marks == want:
                     continue

@@ -11,10 +11,10 @@
 Every command takes --dir (the instance; defaults to the current folder). The instance holds:
 
     regex.toml          settings: baselines, the nightly reader, the site
-    entries/rbi|npci|sebi/*.toml   change entries, hand-written or AI-drafted (format: regex_job.entry)
+    entries/rbi|npci|sebi|fiu-ind/*.toml   change entries, hand-written or AI-drafted (format: regex_job.entry)
     topics/*.toml       topic maps, one per baseline (format: regex_job.topics)
     summaries/*.toml    Regex's rule summary of each product, by topic (format: regex_job.summary)
-    versions.toml       the RBI baselines' published versions, oldest first, with the entries each carries
+    versions.toml       the baselines' published versions (RBI, FIU-IND), oldest first, with the entries each carries
     seen.json           every circular the nightly reader has listed, and what it did with it
     originals.sha256    the originals the build needs, with their hashes (paths under raw/)
     raw/                downloaded originals and the built database; never committed
@@ -38,7 +38,7 @@ import urllib.request
 
 ENGINE = pathlib.Path(__file__).resolve().parents[2]
 SCHEMA = ENGINE / "schema"
-SOURCES = ("rbi", "npci", "sebi")
+SOURCES = ("rbi", "npci", "sebi", "fiu-ind")
 # valid_from: the date its paragraphs are in force from; scope: a line for the drafting prompt on what else
 # is in scope; page (RBI): where RBI publishes its updated versions; reissue_title and listed (SEBI): the
 # title a reissue of it is listed under, and its own listing date; by_hand: the site serves the file to a
@@ -84,8 +84,8 @@ class Instance:
                 raise InstanceError("[[baseline]] %s: unknown key %s" % (b["file"], ", ".join(sorted(unknown))))
             if pathlib.PurePath(b["file"]).suffix.lower() not in KINDS:
                 raise InstanceError("[[baseline]] %s: file must end in .html or .pdf" % b["file"])
-            if b.get("page") and b["source"] != "rbi":
-                raise InstanceError("[[baseline]] %s: page is for RBI baselines (SEBI's are watched by reissue_title)" % b["file"])
+            if b.get("page") and b["source"] == "npci":
+                raise InstanceError("[[baseline]] %s: page is for RBI and SEBI baselines" % b["file"])
         urls = [b["url"] for b in self.baselines()]
         if len(set(urls)) != len(urls):
             raise InstanceError("two [[baseline]] tables have the same url")
@@ -160,15 +160,19 @@ def build(inst):
         report["baselines"].append({"source": b["source"], "number": doc.number, "paragraphs": len(doc.units), "result": result})
     numbers = baseline_numbers(db)
     chain = inst.version_chain()
-    in_chain = {name for v in chain for name in v["entries"]}
-    for v in chain:                     # the RBI baselines' published versions, oldest first (each names its baseline by number)
-        es = [read_entry(inst.entries / "rbi" / name, numbers) for name in v["entries"]]
-        doc = load.parse_file("rbi", str(inst.raw / v["file"]))
+    in_chain = {(v.get("source", "rbi"), name) for v in chain for name in v["entries"]}
+    for v in chain:                     # the baselines' published versions, oldest first (each names its baseline by number)
+        src = v.get("source", "rbi")
+        if src not in SOURCES:
+            raise InstanceError("versions.toml: %s: unknown source %r" % (v["file"], src))
+        es = [read_entry(inst.entries / src / name, numbers) for name in v["entries"]]
+        doc = load.parse_file(src, str(inst.raw / v["file"]))
         checks.run(doc)
+        doc.version_label = doc.version_label or v.get("label")     # FIU-IND's file prints no version date
         out = amend.run(db, es, doc, version_url=v.get("url"), r2_key=v["file"])
         report["versions"].append({"file": v["file"], "result": out.get("version"), "paragraphs": out.get("paragraphs")})
     rest = [p for src in SOURCES for p in sorted((inst.entries / src).glob("*.toml"))
-            if not (src == "rbi" and p.name in in_chain)]
+            if (src, p.name) not in in_chain]
     es = [read_entry(p, numbers) for p in rest]
     unapplied = [e["slug"] for e in es if e["paragraphs"]]
     if unapplied:

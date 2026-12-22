@@ -21,7 +21,7 @@ import urllib.error
 from unittest import mock
 
 from regex_job import instance, llm, nightly, reader, sources, summary
-from tests.util import ENTRIES, SAMPLES, npci_sample, rbi_pdf_samples, rbi_versions, sebi_sample
+from tests.util import ENTRIES, SAMPLES, fiu_samples, npci_sample, rbi_pdf_samples, rbi_versions, sebi_sample
 
 LISTINGS = SAMPLES / "listings"
 CHAIN = (("meridia-jars-amendment-2031", "June 01, 2031"),
@@ -355,6 +355,21 @@ class InboxTest(unittest.TestCase):
         self.assertNotIn("npci", json.loads(self.inst.seen.read_text()).get("sources", {}))
         self.assertEqual(code, 0, report["alerts"])
 
+    def test_a_circular_already_entered_is_not_entered_again(self):
+        """Its real number is known only once it is read: the year in the file name's number is a guess."""
+        run = nightly.Run(self.inst, types.SimpleNamespace(seed=False, no_draft=True, try_=None))
+        run.provider = types.SimpleNamespace(name="fake", model="fake")
+        it = sources.Item(source="npci", key="npci:inbox/x.pdf", title="x", url="u", doc_url="u", number="NPCI/IMPS/OC-14/2031-32",
+                          extra={"r2_key": "inbox/npci/x.pdf", "number_guessed": True})
+        run.record(it, "waiting", attempts=0)
+        out = {"decision": "drafted", "flags": [], "entry": {"circular": {"number": "NPCI/IMPS/OC-14/2030-31"}}}
+        with mock.patch.object(run, "read", lambda it: {"number": it.number, "issued": None, "text": "t", "files": []}), \
+                mock.patch.object(nightly.draft, "draft", lambda *a, **kw: out):
+            run.one(it, {nightly.squash("NPCI/IMPS/OC-14/2030-31"): "entries/npci/imps-oc-14-2030.toml"})
+        rec = run.items[it.key]
+        self.assertEqual((rec["status"], rec["number"], rec["entry"]),
+                         ("entered", "NPCI/IMPS/OC-14/2030-31", "entries/npci/imps-oc-14-2030.toml"))
+
     def test_no_credentials_is_an_alert(self):
         with mock.patch.dict("os.environ", {"CLOUDFLARE_API_TOKEN": ""}), mock.patch("urllib.request.urlopen", self.r2):
             code, _, report = self.run_reader()
@@ -512,6 +527,185 @@ class AmendmentListTest(unittest.TestCase):
                                          "Directions, 2025"), "commercialbanksresponsiblebusinessconduct")
         self.assertIsNone(nightly.subject("Reserve Bank - Integrated Ombudsman Scheme, 2026"))
         self.assertEqual(nightly.unrevised("X Amendment Directions, 2026 (Revised)"), "X Amendment Directions, 2026")
+
+
+class SebiPageTest(unittest.TestCase):
+    """A SEBI baseline with a page (22 Dec 2026): SEBI updates some master circulars in place, so a PDF on
+    the page other than the one loaded is alerted once, and forgotten when the new one is loaded."""
+    run_reader = NightlyTest.run_reader
+    PAGE = "https://www.sebi.gov.in/legal/master-circulars/mar-2031/master-circular-for-wharf-brokers_9100.html"
+    LOADED = "https://www.sebi.gov.in/sebi_data/attachdocs/mar-2031/1931234567000.pdf"
+    ON_PAGE = "https://www.sebi.gov.in/sebi_data/attachdocs/mar-2031/1931234567890.pdf"      # harbourline-circular-page.html
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.inst = make_instance(self.tmp.name)
+        shutil.copyfile(sebi_sample(), self.inst.raw / "baselines" / "harbourline.pdf")
+        self.configure(self.LOADED)
+
+        def sites(req, timeout):
+            if req.full_url == self.PAGE:
+                return FakeResponse((LISTINGS / "harbourline-circular-page.html").read_bytes())
+            return fake_sites(req, timeout)
+        real = sources.Fetcher
+        patch = mock.patch.object(sources, "Fetcher", lambda **kw: real(**dict(kw, opener=sites, sleep=lambda s: None)))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def configure(self, url):
+        base = ('\n[[baseline]]\nsource = "sebi"\nfile = "baselines/harbourline.pdf"\nurl = "%s"\npage = "%s"\n\n[reader]\n'
+                % (url, self.PAGE))
+        self.inst.config_path.write_text(CONFIG.replace("\n[reader]\n", base))
+        self.inst = instance.Instance(self.inst.root)
+        instance.build(self.inst)
+
+    def test_alerts_once_until_the_new_file_is_loaded(self):
+        code, _, report = self.run_reader()
+        self.assertEqual((code, len(report["alerts"])), (1, 1))
+        self.assertIn("in place", report["alerts"][0])
+        self.assertIn(self.ON_PAGE, report["alerts"][0])
+        self.assertEqual(json.loads(self.inst.seen.read_text())["pages"], {"HSB/HO/WBD/WBD-PoD/P/CIR/2031/44": self.ON_PAGE})
+        code, _, report = self.run_reader()
+        self.assertEqual((code, report["alerts"]), (0, []))
+        self.configure(self.ON_PAGE)
+        code, _, report = self.run_reader()
+        self.assertEqual((code, report["alerts"]), (0, []))
+        self.assertNotIn("pages", json.loads(self.inst.seen.read_text()))
+
+    def test_page_is_refused_for_npci(self):
+        self.inst.config_path.write_text(CONFIG.replace('source = "npci"', 'source = "npci"\npage = "https://example.invalid/p"'))
+        with self.assertRaisesRegex(instance.InstanceError, "page is for RBI and SEBI baselines"):
+            instance.Instance(self.inst.root)
+
+
+FIU_URL = sources.FIU_SITE + "/pdfs/rules/saltmarsh.pdf"
+FIU_CONFIG = """
+[[baseline]]
+source = "fiu-ind"
+file = "baselines/saltmarsh.pdf"
+url = "%s"
+valid_from = "2024-07-19"
+
+[reader]
+[reader.fiu-ind]
+title_words = ["circular", "guidelines"]
+[reader.limits]
+delay_seconds = 0
+""" % FIU_URL
+FIU_ENTRY = """
+slug = "fiu-ind-saltmarsh-amendment-2031"
+title = "Fog landings are logged within two days"
+what_changed = "Fog landings are logged within two days (3(2)) and marked in the log (3(3))."
+system_impact = "A log form needs a second date."
+who_must_act = ["keepers"]
+products = [{ product = "kyc and aml", topic = "record keeping" }]
+
+[circular]
+source = "fiu-ind"
+number = "G.S.R. 12(E)"
+title = "Keeping of Cargo Logs (Amendment) Rules, 2031"
+issued = 2031-10-01
+url = "https://example.invalid/gazette/12"
+type = "amendment"
+
+[amends]
+baseline = "G.S.R. 71(E)"
+
+[timeline]
+effective = 2031-10-01
+
+[[paragraphs]]
+id = "3(2)"
+operation = "substitute"
+
+[[paragraphs]]
+id = "3(3)"
+operation = "insert"
+"""
+
+
+class FiuTest(unittest.TestCase):
+    """FIU-IND: its two lists, its circulars read as PDFs, and its copy of the rules, which it replaces in place:
+    a new text alerts once and is kept, and a person enters it through versions.toml."""
+    run_reader = NightlyTest.run_reader
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = pathlib.Path(self.tmp.name)
+        (root / "regex.toml").write_text(FIU_CONFIG, encoding="utf-8")
+        (root / "raw" / "baselines").mkdir(parents=True)
+        (root / "entries" / "fiu-ind").mkdir(parents=True)
+        shutil.copyfile(fiu_samples()["loaded"], root / "raw" / "baselines" / "saltmarsh.pdf")
+        self.inst = instance.Instance(root)
+        instance.build(self.inst)
+        self.rules = fiu_samples()["loaded"].read_bytes()
+        self.requests = []
+
+        def site(req, timeout):
+            self.requests.append(req.full_url)
+            pages = {sources.FIU_NEWS: (LISTINGS / "saltmarsh-news.html").read_bytes(),
+                     sources.FIU_DOWNLOADS: (LISTINGS / "saltmarsh-downloads.html").read_bytes(), FIU_URL: self.rules}
+            if self.rules is None:
+                raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, io.BytesIO(b"denied"))
+            return FakeResponse(pages.get(req.full_url) or fiu_samples()["loaded"].read_bytes())
+        real = sources.Fetcher
+        patch = mock.patch.object(sources, "Fetcher", lambda **kw: real(**dict(kw, opener=site, sleep=lambda s: None)))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_the_lists_are_read_and_title_words_pick(self):
+        code, items, report = self.run_reader()
+        self.assertEqual((code, report["alerts"]), (0, []))
+        self.assertEqual(report["listed"], {"fiu-ind": 7})
+        self.assertEqual(items["fiu-ind:lanterntender12112031"]["status"], "not relevant")
+        self.assertEqual(items["fiu-ind:wk05112031"]["status"], "waiting")            # no LLM is configured here
+        self.assertEqual(items["fiu-ind:guidelines-groups"]["status"], "waiting")
+        kept = (self.inst.raw / "nightly-new-files.txt").read_text().split()
+        self.assertEqual(sorted(kept), ["circulars/fiu-ind/guidelines-groups.pdf", "circulars/fiu-ind/wk05112031.pdf"])
+        self.assertEqual(report["versions"][0]["result"], "unchanged")
+        self.assertNotIn("rules", json.loads(self.inst.seen.read_text()))
+
+    def test_a_new_text_of_the_rules_alerts_once_and_is_kept(self):
+        self.rules = fiu_samples()["amended"].read_bytes()
+        with mock.patch.object(reader, "today_in_india", lambda: "2031-10-02"):
+            code, _, report = self.run_reader()
+        self.assertEqual((code, len(report["alerts"])), (1, 1))
+        self.assertIn("(G.S.R. 71(E)): 3(2), 3(3).", report["alerts"][0])
+        key = "fiu-ind/g-s-r-71-e-2031-10-02.pdf"
+        self.assertEqual((self.inst.raw / key).read_bytes(), self.rules)
+        self.assertIn(key, (self.inst.root / "originals.sha256").read_text())
+        self.assertIn(key, (self.inst.raw / "nightly-new-files.txt").read_text())
+        code, _, report = self.run_reader()                                           # the next night: quiet
+        self.assertEqual((code, report["alerts"], report["versions"][0]["result"]), (0, [], "changed"))
+        # a person enters the amendment and adds the kept file to the chain
+        (self.inst.entries / "fiu-ind" / "saltmarsh-amendment-2031.toml").write_text(FIU_ENTRY)
+        (self.inst.root / "versions.toml").write_text(
+            '[[version]]\nsource = "fiu-ind"\nfile = "%s"\nlabel = "October 01, 2031"\nurl = "%s"\n'
+            'entries = ["saltmarsh-amendment-2031.toml"]\n' % (key, FIU_URL))
+        self.inst = instance.Instance(self.inst.root)
+        built = instance.build(self.inst)
+        self.assertEqual(built["versions"][0]["paragraphs"], ["3(2)", "3(3)"])
+        con = sqlite3.connect(self.inst.db)
+        self.addCleanup(con.close)
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM paragraph_version WHERE valid_from = '2031-10-01'").fetchone()[0], 2)
+        code, _, report = self.run_reader()
+        self.assertEqual((code, report["versions"][0]["result"]), (0, "unchanged"))
+        self.assertNotIn("rules", json.loads(self.inst.seen.read_text()))
+
+    def test_a_file_that_is_not_the_rules_alerts(self):
+        self.rules = b"the rules have moved"
+        code, _, report = self.run_reader()
+        self.assertEqual(code, 1)
+        self.assertTrue(any("not a PDF" in a for a in report["alerts"]))
+
+    def test_refused_its_rules_are_not_asked_for(self):
+        self.rules = None
+        code, _, report = self.run_reader()
+        self.assertEqual((code, report["alerts"]), (0, []))
+        self.assertEqual(report["unreachable"][0]["source"], "fiu-ind")
+        self.assertNotIn(FIU_URL, self.requests)
 
 
 class Echo(llm.Provider):

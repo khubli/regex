@@ -9,7 +9,7 @@ import { REVIEW, SUMMARY_REVIEW, VERIFY, regulator } from "./views.ts";
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const SERVER = { name: "regex", title: "Regex", version: "0.1.0" };
 
-const INSTRUCTIONS = `Regex tracks Indian financial-regulator rules (RBI, NPCI, SEBI) by paragraph, and the change entries that say what each circular amended, who must act and by when.
+const INSTRUCTIONS = `Regex tracks Indian financial-regulator rules (RBI, NPCI, SEBI, FIU-IND) by paragraph, and the change entries that say what each circular amended, who must act and by when.
 Keep three things apart when you answer: regulator_text is what the regulator published; regex_summary is Regex's own summary of a change, and its review_state says whether a person wrote or checked it; regex_interpretation (system impact) is Regex's reading, not the regulator's words; regex_rule_summary (in get_rules) is Regex's own short summary of a product's rules on a topic, each line citing the paragraphs it rests on. Say which is which.
 Cite the paragraph and its url for every rule you state. If no paragraph supports a statement, say so rather than state it as fact.
 Restricted circulars exist but are not public; Regex has no content for them.
@@ -218,7 +218,7 @@ const TOOLS: Tool[] = [
     description: "Change entries, newest first: what each circular amended, its status today (draft, upcoming, in force, expired), dates, who must act and products. Filter by product, regulator, status or issue date. Restricted circulars are listed with no content.",
     inputSchema: { type: "object", properties: {
       product: { type: "string", description: "Optional product name from list_products" },
-      regulator: { type: "string", enum: ["rbi", "npci", "sebi"] },
+      regulator: { type: "string", enum: ["rbi", "npci", "sebi", "fiu-ind"] },
       status: { type: "string", enum: ["draft", "upcoming", "in force", "expired"] },
       issued_since: { type: "string", description: "Optional date, YYYY-MM-DD: only changes issued on or after it" },
       limit: { type: "integer", minimum: 1, maximum: 100, default: 30 },

@@ -16,7 +16,7 @@ Regex turns regulatory circulars into change entries a developer can act on. The
 
 | | In the MVP | Later |
 | --- | --- | --- |
-| Regulators | RBI, NPCI, SEBI (its own circulars) | Exchanges, depositories, CERT-In; insurance in phase two |
+| Regulators | RBI, NPCI, SEBI (its own circulars); FIU-IND since 22 Dec 2026 | Exchanges, depositories, CERT-In; insurance in phase two |
 | Products | CASA, term deposits, UPI, stock broking (see "Sectors, suites and products"); since 29 Nov 2026 also loans, trade finance, cards, money transfer, BBPS, e-mandates, KYC and AML, mutual funds and depository participants ([roadmap](roadmap.md)) | The rest of the map: NEFT, RTGS, IMPS, NACH, FX, the Across all sectors suites, other SEBI intermediaries (portfolio managers, advisers, AIFs) |
 | Baseline | RBI Commercial Banks - Interest Rate on Deposits Directions, 2025; NPCI UPI Consolidated Circular v1.0; SEBI Master Circular for Stock Brokers (17 June 2025) | Other bank types, other Master Directions, other SEBI master circulars |
 | History | Baselines plus every amendment since | Older superseded circulars |
@@ -55,6 +55,8 @@ A suite that holds one product shows on the Products screen as a single card wit
 6. Depository participants: SEBI's Master Circular for Depositories.
 
 **Next after these (decided 4 Dec 2026, built 5 Dec):** Cyber and IT, then Outsourcing, under Across all sectors, from RBI's own Directions; they apply to every bank product. Cyber and IT draws on the Cybersecurity, Technology: Risk, Resilience and Assurance Framework Directions, 2026, the Digital Payment Security Controls Directions, 2026 (whose card payment controls also show on Cards) and the IT chapter of the Managing Risks in Outsourcing Directions, 2025, which is Outsourcing's baseline. The options weighed are in the [roadmap](roadmap.md). Investment advisers and portfolio managers (SEBI) follow. NPCI's own circulars beyond UPI wait: NPCI has no consolidated circular for IMPS or NACH. A regulator can now have several baselines (technical design, "The nightly reader"), so each new product is a baseline, its topic map and its title words in an instance's settings, with no engine change.
+
+**The rest of SEBI's wealth side (decided and built 22 Dec 2026).** Investment advisers, portfolio management and alternative investment funds, each from its SEBI master circular. The AIF one is different in one way: SEBI updates it in place, so the version loaded is named by its "Last updated on" date. Next to them, decided the same day: RBI's regulatory reporting and foreign exchange, FIU-IND as a new regulator, and NPCI's IMPS and NACH. IRDAI is parked ([roadmap](roadmap.md)).
 
 **AI and model risk (17 Dec 2026).** RBI's Guidance on Regulatory Principles for Model Risk Management, 2026 (3 Dec) and its Guidance on Responsible Adoption of Artificial Intelligence in the Financial Sector, 2026 (10 Dec) are the product's two baselines. Both are guidance rather than Directions: the model risk paper sets RBI's expectations of every regulated entity's models, AI ones included, and the AI paper calls itself voluntary and non-prescriptive. The AI paper's third-party AI part also shows on Outsourcing, its customer protection on Customer service and grievances, and its security part on Cyber and IT.
 
@@ -126,11 +128,13 @@ The nightly job runs six steps. Steps 1 to 3 are mechanical. AI is used in step 
 
 For RBI, an entry is provisional until RBI publishes its own updated version of the Master Direction, which happens when the change takes effect rather than when it is issued. The job then checks the entry's before and after text against RBI's version and marks it verified or flags a mismatch. NPCI has published only one version of the Consolidated Circular so far, so NPCI entries stay provisional until it publishes another. See the technical design, "Diff and drafting".
 
+**FIU-IND (decided and built 22 Dec 2026).** The Financial Intelligence Unit takes the reports banks, brokers and other reporting entities must file under the Prevention of Money-laundering Act. Its baseline is the Prevention of Money-laundering (Maintenance of Records) Rules, 2005, as amended: the rules on what records to keep, which transactions to report, by when, and how to identify a client. They sit under KYC and AML, beside RBI's Know Your Customer Directions, which carry them out for banks. Left out for now: FIU-IND's guidelines for virtual asset service providers and other non-bank entities, red-flag indicators for banks, which its lists do not carry, and its reporting portal's user guides.
+
 ## Done means
 
 - All three baselines are loaded by paragraph, and every amendment since is an entry.
 - Generated entries for the RBI second amendment and NPCI OC-234 match the hand-written versions on amends, timeline and who must act.
-- A new circular published by RBI, NPCI or SEBI appears as an entry the next morning.
+- A new circular published by RBI, NPCI, SEBI or FIU-IND appears as an entry the next morning.
 - The CASA product page answers "what are the interest rules for savings accounts" from its rule summary, without search, each rule linked to its paragraph.
 - Every statement on screen links to its source paragraph.
 
@@ -162,5 +166,6 @@ The sites carry terms that affect how Regex fetches and shows content. This is a
 | RBI | The [disclaimer](https://rbi.org.in/commonman/English/Scripts/Disclaimer.aspx) prohibits caching and framing, asks for permission before linking to internal pages, and reserves the right to block an address. | Show Regex's own summaries with a link to the original. Keep fetched copies private, for diffing only. Fetch once a night at low volume. |
 | NPCI | The [brand centre](https://www.npci.org.in/npci-in-news/brand-centre) terms bar use of copyrighted material from the site without written permission. NPCI can also block an address. | Same approach: summaries and links, no re-hosting of circular PDFs. |
 | SEBI | Not yet read in full. Its robots.txt allows everything but scripts and stylesheets (spike 6). | Same approach until read: summaries and links, originals kept private. |
+| FIU-IND | The [website policy](https://fiuindia.gov.in/files/Footer_Links/websitepolicy.html) lets its content be reproduced without formal permission for research or private study that is not commercial, with the source named, unaltered in meaning. Commercial use needs written permission. Links to its pages are allowed, framing is not. Nothing on automated reading; `robots.txt` answers with a block page (read 22 Dec 2026). | Same approach: summaries and links, the source named, originals kept private, once a night at low volume. |
 
 Asking RBI and NPCI for permission is not an option, so the design stays conservative instead: the open-source release is the engine only. Anyone who runs it fetches the circulars themselves; the project ships no regulator content. The hosted site at regex.khubli.in stays private until the terms question is settled.
