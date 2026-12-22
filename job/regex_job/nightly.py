@@ -143,7 +143,7 @@ class Run:
             known = {r[0] for r in con.execute("SELECT name FROM product")}
         finally:
             con.close()
-        # products with no rulebook loaded (IMPS has no consolidated circular): their circulars are entered
+        # products with no rulebook loaded (the regulator has no consolidated document for them): their circulars are entered
         # as standalone changes, and a product with changes shows as covered
         loose = [str(p).strip().lower() for p in self.cfg.get("products_without_rules") or []]
         unknown = [p for p in loose if p not in known]

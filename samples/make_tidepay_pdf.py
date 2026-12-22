@@ -9,6 +9,9 @@ regulator file can be added by accident). The tests build it into a temporary
 folder; to look at it yourself:
 
     python make_tidepay_pdf.py            # writes it next to this script
+
+It also writes tidelink-consolidated-circular.pdf, a second invented circular with the
+misprints and table shapes such documents have: see build_tidelink.
 """
 import pathlib
 
@@ -21,10 +24,12 @@ BODY, SMALL, TINY = 11, 8.5, 6.5
 LEAD = 15
 HEADER = "HPC / TIDE / CC / 01"
 NAME = "tidepay-consolidated-circular.pdf"
+TIDELINK = "tidelink-consolidated-circular.pdf"
 
 
 class Maker:
-    def __init__(self, toc_pages, out):
+    def __init__(self, toc_pages, out, header=HEADER):
+        self.header = header
         self.c = canvas.Canvas(str(out), pagesize=(W, H), invariant=1)
         self.c.setTitle("Tidepay Consolidated Circular (invented sample)")
         self.page = 0
@@ -37,7 +42,7 @@ class Maker:
             self.c.showPage()
         self.page += 1
         self.c.setFont("Helvetica", 8)
-        self.c.drawString(LEFT, H - 40, HEADER)
+        self.c.drawString(LEFT, H - 40, self.header)
         self.c.setFont("Helvetica", SMALL)
         self.c.drawString(LEFT, 36, "Copyright ©2026 Harbour Payments Council. All rights reserved.")
         self.c.drawRightString(RIGHT, 36, "Page | %d" % self.page)
@@ -85,19 +90,22 @@ class Maker:
         c.drawString(x, self.y, after)
         self.y -= LEAD
 
-    def footnote(self, mark, lines):
+    def footnote(self, mark, lines, size=SMALL):
         c = self.c
         y = 36 + 12 * len(lines) + 4
         c.line(LEFT, y + 12, LEFT + 140, y + 12)
         c.setFont("Helvetica", TINY)
         c.drawString(LEFT, y + 3, mark)
         for i, line in enumerate(lines):
-            c.setFont("Helvetica", SMALL)
+            c.setFont("Helvetica", size)
             c.drawString(LEFT + (6 if i == 0 else 0), y, line)
             y -= 12
 
-    def table(self, widths, rows, header=True, shaded=False):
-        """rows: list of rows; each cell is a list of lines. Draws a ruled grid."""
+    def table(self, widths, rows, header=True, shaded=False, open_top=False, framed=None):
+        """rows: list of rows; each cell is a list of lines. Draws a ruled grid.
+
+        open_top leaves out the line above the first row; framed is a (row, column) whose cell gets a small
+        two-line grid of its own inside it."""
         c = self.c
         self.gap(6)
         top = self.y + LEAD - 3
@@ -123,7 +131,13 @@ class Maker:
             c.setFillColor(colors.black)
             y -= height
             ys.append(y)
-        for yy in ys:
+        if framed:
+            r, i = framed
+            for yy in (ys[r] - 4, (ys[r] + ys[r + 1]) / 2, ys[r + 1] + 4):
+                c.line(xs[i] + 3, yy, xs[i + 1] - 3, yy)
+            for xx in (xs[i] + 3, xs[i + 1] - 3):
+                c.line(xx, ys[r] - 4, xx, ys[r + 1] + 4)
+        for yy in ys[1:] if open_top else ys:
             c.line(xs[0], yy, xs[-1], yy)
         for xx in xs:
             c.line(xx, ys[0], xx, ys[-1])
@@ -246,11 +260,82 @@ def build(toc_pages, out):
     return m.found
 
 
-def make(folder) -> pathlib.Path:
-    out = pathlib.Path(folder) / NAME
-    pages = build({}, out)     # first pass finds the page of each heading
-    build(pages, out)          # second pass prints them in the contents
+TIDELINK_CONTENTS = [
+    "PART I: PRELIMINARY", "1. Scope",
+    "PART II – FEATURES", "2. Harbour Name Flow", "3. Convoy Payments",
+    "PART III : SETTLEMENT", "4. Settlement",
+    "PART III: GENERAL", "5. Records",
+    "ANNEXURE A: GLOSSARY", "ANNEXURE B: REFERENCE NOTICES",
+]
+
+
+def build_tidelink(toc_pages, out):
+    """Tidelink: clauses under section 2 misprinted 3.1 and 3.2, two parts numbered III, annexure headings in
+    capitals, a footnote at the size of the text, a table cell with a frame of its own, and a table whose first
+    row on the next page has no line above it."""
+    m = Maker(toc_pages, out, header="HPC / LINK / CC / 01")
+    keys = iter(TIDELINK_CONTENTS)
+
+    def head(expected):
+        assert next(keys) == expected
+        m.heading(expected)
+
+    m.y = H - 300
+    m.table([484], [[["Tidelink Consolidated Circular"]], [["Version 1.0"]], [["Date of Issue"]], [["9th May 2026"]]], header=False)
+    m.new_page()
+    m.text("Contents", bold=True)
+    for title in TIDELINK_CONTENTS:
+        m.contents_line(title)
+
+    m.new_page()                                        # page 3
+    head("PART I: PRELIMINARY")
+    head("1. Scope")
+    m.clause("1.1", ["The Harbour Payments Council runs Tidelink for its members."])
+    m.marked_line("1.2", "This Circular gathers the Harbour Notices issued up to 30 April 2026.", "1", " Each")
+    m.text("notice stays in force until the Council withdraws it.", x=LEFT + 44)
+    m.footnote("1", ["This Circular does not change any fee or date set", "by an earlier Harbour Notice."], size=BODY)
+
+    m.new_page()                                        # page 4
+    head("PART II – FEATURES")
+    head("2. Harbour Name Flow")
+    m.para(["A user may send shells with only a harbour name."])
+    m.clause("3.1", ["The sending member shall look the harbour name up first."])
+    m.clause("3.2", ["The receiving member shall refuse a name it does not know."])
+    head("3. Convoy Payments")
+    m.para(["One debit may pay many harbours at once."])
+
+    m.new_page()                                        # page 5
+    head("PART III : SETTLEMENT")
+    head("4. Settlement")
+    m.para(["The Council settles ten times a day."])
+    head("PART III: GENERAL")
+    head("5. Records")
+    m.para(["Every member shall keep full records."])
+
+    m.new_page()                                        # page 6
+    head("ANNEXURE A: GLOSSARY")
+    m.table([150, 334], [[["Term"], ["Meaning"]],
+                         [["Convoy", "payment"], ["One debit that pays many harbours."]],
+                         [["Harbour name"], ["A short name for a harbour."]]], framed=(1, 0))
+    m.new_page()                                        # page 7
+    head("ANNEXURE B: REFERENCE NOTICES")
+    m.table([120, 364], [[["Notice"], ["Subject"]], [["HN 7"], ["Opening hours"]]])
+    m.new_page()                                        # page 8: the table goes on, its first row open at the top
+    m.y += 6
+    m.table([120, 364], [[["HN 9"], ["Convoy payments"]], [["HN 11"], ["Harbour names"]]], header=False, open_top=True)
+    m.c.save()
+    return m.found
+
+
+def _twice(builder, out):
+    pages = builder({}, out)   # first pass finds the page of each heading
+    builder(pages, out)        # second pass prints them in the contents
     return out
+
+
+def make(folder) -> pathlib.Path:
+    _twice(build_tidelink, pathlib.Path(folder) / TIDELINK)
+    return _twice(build, pathlib.Path(folder) / NAME)
 
 
 if __name__ == "__main__":

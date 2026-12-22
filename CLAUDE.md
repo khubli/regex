@@ -10,6 +10,8 @@ Planning and the four spikes are done. Build step 1 is done: both baselines load
 
 FIU-IND is the fourth regulator (22 Dec 2026), source key `fiu-ind`: `regex_job.fiu_pdf` reads the consolidated Prevention of Money-laundering (Maintenance of Records) Rules, under KYC and AML; the nightly reader lists its circulars and compares its copy of the rules, replaced in place, with the version loaded (technical design, "FIU-IND").
 
+IMPS and NACH (22 Dec 2026): NPCI's consolidated circulars for both are baselines, read by `npci_pdf`, which now keeps NPCI's misprinted numbers as printed (`PART IV-2`; clauses 8.1 to 8.3 under section 7); NPCI circulars and baselines are added by hand.
+
 ## Hard rules
 
 1. **No regulator content in this repo, ever.** Nothing fetched from RBI, NPCI, SEBI, FIU-IND or any regulator is committed here: no PDFs, no HTML, no paragraph text, no extracts in tests or fixtures. Tests use invented sample circulars under `samples/`. This repo's history must be safe to publish as it stands.
