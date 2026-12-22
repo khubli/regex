@@ -194,6 +194,30 @@ def npci_number(title: str, year_label: str | None = None) -> str | None:
     return "NPCI/UPI/OC-%s%s/20%s-%s" % (oc.group(1), oc.group(2) or "", fy.group(1), fy.group(2))
 
 
+RE_NPCI_OC = re.compile(r"\b(?:NPC[I1]/)?([A-Z]{2,8})/OC[\s./-]*(?:No)?[\s./-]*(\d{1,4})\s?([A-Z])?/(20\d{2})-(?:20)?(\d{2})(?!\d)", re.I)
+RE_NPCI_YEAR_FIRST = re.compile(r"\bNPC[I1]/(20\d{2})-(?:20)?(\d{2})/([A-Z]{2,8})/(?:(?:Circular|OC)[\s.-]*)?(?:No)?[\s.-]*(\d{1,4})\s?([A-Z])?(?![A-Za-z0-9])", re.I)
+OC_SYSTEMS = ("UPI", "IMPS")          # NPCI numbers these in one running series of operating circulars
+
+
+def npci_printed_number(printed: str | None) -> str | None:
+    """The one form Regex keeps for a number as an NPCI circular prints it, or None if it is not one.
+
+    NPCI writes 'NPCI/IMPS/OC No. 131/2025-2026' on some circulars and 'NPCI/2025-26/IMPS/132' on others
+    of the same series: both become NPCI/IMPS/OC-131/2025-26. NACH's restart each year and have no OC:
+    'NPCI/2020-21/NACH/Circular no. 28' becomes NPCI/2020-21/NACH/028."""
+    text = re.sub(r"[\u2010-\u2015]", "-", printed or "")
+    text = re.sub(r"\s*([/-])\s*", r"\1", text)
+    if m := RE_NPCI_OC.search(text):
+        system, n, letter, start, end = m.groups()
+    elif m := RE_NPCI_YEAR_FIRST.search(text):
+        start, end, system, n, letter = m.groups()
+        if system.upper() not in OC_SYSTEMS:
+            return "NPCI/%s-%s/%s/%03d%s" % (start, end, system.upper(), int(n), (letter or "").upper())
+    else:
+        return None
+    return "NPCI/%s/OC-%d%s/%s-%s" % (system.upper(), int(n), (letter or "").upper(), start, end)
+
+
 def _npci_title(raw: str) -> str:
     parts = [p.strip() for p in raw.split("|")]
     return parts[-1] if len(parts) > 1 and parts[-1] else raw.strip()
@@ -236,10 +260,11 @@ def financial_year(iso_date: str) -> str:
 def npci_inbox_item(obj: dict, prefix: str) -> Item:
     """An NPCI circular a person put in the R2 inbox, under the name NPCI gave the file.
 
-    NPCI keeps its circulars at /uploads/<file name>, so that is the link the entry carries. A name
-    like UPI_OC_242_..._1842428cd7.pdf gives the system and circular number; the financial year is
-    the one the file was uploaded in, since the inbox holds new circulars (the drafter flags a number
-    the document prints differently)."""
+    NPCI keeps its circulars at /uploads/<file name>, the name ending in ten hex digits, so that is the
+    link the entry carries; a file under any other name (an older circular's) links to NPCI's list for
+    its system. A name like UPI_OC_242_..._1842428cd7.pdf gives the system and circular number. Its
+    financial year is only a guess, the one the file was uploaded in, so the number the document itself
+    prints replaces it (number_guessed, draft.check)."""
     name = obj["key"][len(prefix):] if obj["key"].startswith(prefix) else obj["key"].rsplit("/", 1)[-1]
     number = None
     m = RE_INBOX_NAME.match(name)
@@ -248,9 +273,12 @@ def npci_inbox_item(obj: dict, prefix: str) -> Item:
                                         financial_year(obj["last_modified"][:10]))
     stem = re.sub(r"_[0-9a-f]{10}$", "", re.sub(r"\.pdf$", "", name, flags=re.I))
     title = " ".join(re.sub(r"^.*?OC[_ -]?(?:No[_ .-]*)?\d{1,4}[A-Z]?[_ -]", "", stem, flags=re.I).replace("_", " ").split()) or name
-    url = urllib.parse.urljoin(NPCI_FILES + "/", "uploads/" + urllib.parse.quote(name))
-    return Item(source="npci", key="npci:inbox/%s" % name, title=title, url=url, doc_url=url, number=number,
-                extra={"r2_key": obj["key"], "uploaded": obj.get("last_modified")})
+    doc_url = url = urllib.parse.urljoin(NPCI_FILES + "/", "uploads/" + urllib.parse.quote(name))
+    if stem == re.sub(r"\.pdf$", "", name, flags=re.I):          # no hash: not a name NPCI's /uploads/ gives
+        system = re.match(r"(UPI|IMPS|NACH)(?![A-Za-z])", name, re.I)
+        url = "https://www.npci.org.in/circulars" + ("/" + system.group(1).lower() if system else "")
+    return Item(source="npci", key="npci:inbox/%s" % name, title=title, url=url, doc_url=doc_url, number=number,
+                extra={"r2_key": obj["key"], "uploaded": obj.get("last_modified"), "number_guessed": number is not None})
 
 
 def _npci_path(f) -> str | None:

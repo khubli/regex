@@ -4,7 +4,7 @@
 
 [![Tests](https://github.com/khubli/regex/actions/workflows/ci.yml/badge.svg)](https://github.com/khubli/regex/actions/workflows/ci.yml) [![MIT](https://img.shields.io/badge/license-MIT-1F2DE6)](LICENSE)
 
-**What RBI, NPCI and SEBI changed, paragraph by paragraph, for the people who build bank and broker systems.**
+**What RBI, NPCI, SEBI and FIU-IND changed, paragraph by paragraph, for the people who build bank and broker systems.**
 
 Regex reads each regulator's consolidated rulebook as numbered paragraphs, then turns every new circular into a change entry: the paragraphs it amends, the old and new text side by side, who must act, the date to comply by, and what it means for a system. It reads the regulators' sites every night, has an AI model draft entries for the new circulars, and checks every draft in code against the rulebook before it shows. It runs in your own GitHub and Cloudflare accounts, on a private site only you can open, and you can query it from Claude, ChatGPT or any MCP client.
 
@@ -28,7 +28,7 @@ Most regulatory trackers are a list of circulars with a summary and a PDF link. 
 
 **What Regex is not:** not legal or compliance advice, not a public archive of circulars, and not a hosted service. It tells you what changed and where to read it; the regulator's text is the authority.
 
-**Who it's for:** developers and architects at banks, payment companies and brokers whose systems RBI, NPCI or SEBI rules touch, who want to know what changed in a rule before the comply-by date, not after.
+**Who it's for:** developers and architects at banks, payment companies and brokers whose systems RBI, NPCI, SEBI or FIU-IND rules touch, who want to know what changed in a rule before the comply-by date, not after.
 
 <p align="center"><img src="docs/screenshots/phone-dark.png" alt="A change entry on a phone, in dark mode: an RBI amendment, upcoming, hand-written, its title and circular number, a link to the regulator's original, and the start of its timeline from draft to issue" width="300"></p>
 
@@ -92,7 +92,7 @@ npm run db:local && npm run dev -- --var DEMO_TODAY:2031-08-01   # the site loca
 
 ## Responsible use
 
-Regex reads public pages: RBI's notifications index and the baseline's page, NPCI's UPI circulars list, SEBI's circulars listings, and the circulars they link to. It reads once a night, a few requests a fixed delay apart, with a user agent that says what it is, and it stops and alerts rather than retrying a site that fails. The regulators' terms limit caching and re-publishing their documents, so Regex keeps originals in your private storage, shows your own summaries with a link to the original, and is meant to run behind a login. Read the terms of each site yourself before you publish anything Regex holds.
+Regex reads public pages: RBI's notifications index and the baseline's page, NPCI's UPI circulars list, SEBI's circulars listings, FIU-IND's What's New and Downloads pages, and the circulars they link to. It reads once a night, a few requests a fixed delay apart, with a user agent that says what it is, and it stops and alerts rather than retrying a site that fails. The regulators' terms limit caching and re-publishing their documents, so Regex keeps originals in your private storage, shows your own summaries with a link to the original, and is meant to run behind a login. Read the terms of each site yourself before you publish anything Regex holds.
 
 ## Contributing
 

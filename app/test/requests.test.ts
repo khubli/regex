@@ -24,7 +24,7 @@ test("request page: served without a sign-in, with its own stylesheet, while the
   const res = await worker.fetch(new Request(ORIGIN + "/request-access"), guarded(), ctx);
   assert.equal(res.status, 200);
   const body = await res.text();
-  assert.match(body, /<h1 id="ask-h">What RBI, NPCI and SEBI changed, paragraph by paragraph.<\/h1>/);
+  assert.match(body, /<h1 id="ask-h">What RBI, NPCI, SEBI and FIU-IND changed, paragraph by paragraph.<\/h1>/);
   assert.match(body, /href="\/request-access\/assets\/styles.css"/);
   assert.doesNotMatch(body, /href="\/styles.css"|\/app.js/, "nothing that sits behind Access");
   assert.match(res.headers.get("content-security-policy")!, /form-action 'self'/);

@@ -56,6 +56,38 @@ class ListTest(unittest.TestCase):
         self.assertEqual(items[1].url, "https://www.sebi.gov.in/legal/circulars/mar-2031/review-of-the-framework-for-lighthouse-funds_9202.html")
         self.assertEqual(items[0].extra["kind"], "circulars")
 
+    def test_fiu_news(self):
+        items = sources.parse_fiu_news((LISTINGS / "saltmarsh-news.html").read_bytes())
+        self.assertEqual([(i.key, i.listed) for i in items],
+                         [("fiu-ind:lanterntender12112031", "2031-11-12"), ("fiu-ind:lanterntenderappendix12112031", "2031-11-12"),
+                          ("fiu-ind:addendum", "2031-11-01"),          # no date in its name: the month it is listed under
+                          ("fiu-ind:wk05112031", "2031-11-05"), ("fiu-ind:fog-notice-2012031", "2031-10-01")])
+        self.assertEqual(items[0].title, "Tender for lantern oil")     # the size is not part of the title
+        self.assertEqual(items[1].title, "Appendix A")                 # an unclosed link does not take the next one's text
+        self.assertEqual(items[3].title, "2nd revision of the circular for registration of wharf keepers")
+        self.assertEqual(items[4].doc_url, "https://fiuindia.gov.in/pdfs/quicklinks/Fog%20Notice%202012031.pdf")
+
+    def test_fiu_downloads_adds_what_the_news_leaves_out(self):
+        pages = {sources.FIU_NEWS: "saltmarsh-news.html", sources.FIU_DOWNLOADS: "saltmarsh-downloads.html"}
+
+        class Site:
+            def get(self, url, **kw):
+                return (LISTINGS / pages[url]).read_bytes()
+        items = sources.list_fiu(Site())
+        self.assertEqual([i.key for i in items][5:], ["fiu-ind:log-format-guide-3-1", "fiu-ind:guidelines-groups"])
+        self.assertEqual(items[5].doc_url, "https://fiuindia.gov.in/pdfs/downloads/Log%20Format%20Guide%203.1.pdf")
+        self.assertIsNone(items[6].listed)
+        self.assertEqual(items[3].listed, "2031-11-05")                # on both pages: What's New is kept
+
+    def test_fiu_pages_that_changed_shape_fail(self):
+        moved = "<html><body><p>We have moved.</p></body></html>"
+        news = (LISTINGS / "saltmarsh-news.html").read_text()
+        for page in (moved, news.replace(".pdf", ".aspx"), news.replace("<b>November 2031</b>", "<b>Latest</b>")):
+            with self.assertRaises(sources.SourceError):
+                sources.parse_fiu_news(page)
+        with self.assertRaises(sources.SourceError):
+            sources.parse_fiu_downloads(moved)
+
     def test_sebi_list_that_changed_shape_fails(self):
         with self.assertRaises(sources.SourceError):
             sources.parse_sebi_list("<html><table><tr><td>Nothing here</td></tr></table></html>")
@@ -393,6 +425,51 @@ class DraftTest(unittest.TestCase):
         self.assertEqual(out["entry"]["slug"], "npci-imps-oc-14-2031")
         with self.assertRaisesRegex(draft.DraftError, "not covered"):
             draft.check(a, dict(ITEM, source="npci", number=None), context())
+
+    def test_the_number_an_npci_circular_prints(self):
+        for printed, kept in (("NPCI/IMPS/OC No. 131/2030-2031", "NPCI/IMPS/OC-131/2030-31"),
+                              ("NPCI/IMPS/OC No.133/2031\u20132032", "NPCI/IMPS/OC-133/2031-32"),
+                              ("NPCI/2030-31/IMPS/132", "NPCI/IMPS/OC-132/2030-31"),
+                              ("UPI/OC No. 241 A/2031-32", "NPCI/UPI/OC-241A/2031-32"),
+                              ("NPCI/UPI/OC-242/2031-32", "NPCI/UPI/OC-242/2031-32"),
+                              ("NPCI/2031-32/NACH/001", "NPCI/2031-32/NACH/001"),
+                              ("NPCI / 2025-26 / NACH / Circular no. 28", "NPCI/2025-26/NACH/028"),
+                              ("Circular No. 28", None), ("NPCI/UPI/CC/01", None), (None, None)):
+            self.assertEqual(sources.npci_printed_number(printed), kept, printed)
+
+    def test_an_inbox_files_number_is_the_one_the_document_prints(self):
+        """The year in a number read from a file name is a guess (the year of the upload), so an older circular
+        put in the inbox takes the number it prints; NACH's numbers have no OC."""
+        ctx = dict(context(), products_without_rules=["imps", "nach"])
+        a = copy.deepcopy(ANSWER)
+        a.update(relevance="relevant", baseline=None)
+        a["entry"].update(products=[{"product": "imps", "topic": None}], paragraphs=[], what_changed="Refunds within a day.",
+                          links=[{"kind": "refers to", "number": "NPCI/IMPS/OC No. 9/2029-2030"}])
+        item = dict(ITEM, source="npci", number="NPCI/IMPS/OC-14/2031-32", number_guessed=True)
+        a["circular"]["number"] = "NPCI/IMPS/OC No. 14/2030-2031"
+        out = draft.check(a, item, ctx)
+        self.assertEqual((out["entry"]["circular"]["number"], out["entry"]["slug"]), ("NPCI/IMPS/OC-14/2030-31", "npci-imps-oc-14-2030"))
+        self.assertEqual(out["entry"]["links"][0]["number"], "NPCI/IMPS/OC-9/2029-30")
+        self.assertFalse([f for f in out["flags"] if "number" in f or "file name" in f])
+        a["circular"]["number"] = "NPCI/IMPS/OC No. 15/2030-2031"
+        self.assertIn("the file name gives NPCI/IMPS/OC-14/2031-32, the document NPCI/IMPS/OC-15/2030-31", draft.check(a, item, ctx)["flags"])
+        a["circular"]["number"] = None
+        out = draft.check(a, item, ctx)
+        self.assertEqual(out["entry"]["circular"]["number"], "NPCI/IMPS/OC-14/2031-32")
+        self.assertIn("not read from the document", " ".join(out["flags"]))
+        a["circular"]["number"] = "NPCI/2031-32/NACH/001"
+        a["entry"]["products"] = [{"product": "nach", "topic": "mandates"}]
+        out = draft.check(a, dict(ITEM, source="npci", number=None), ctx)
+        self.assertEqual((out["entry"]["circular"]["number"], out["entry"]["slug"]), ("NPCI/2031-32/NACH/001", "npci-nach-001-2031"))
+
+    def test_an_inbox_file_not_named_as_npci_uploads_links_to_its_list(self):
+        def item(name):
+            return sources.npci_inbox_item({"key": "inbox/npci/" + name, "last_modified": "2031-08-02T04:00:00Z"}, "inbox/npci/")
+        self.assertEqual(item("IMPS_OC_14_Refunds_a1b2c3d4e5.pdf").url, "https://www.npci.org.in/uploads/IMPS_OC_14_Refunds_a1b2c3d4e5.pdf")
+        old = item("NACH Circular No.001.pdf")
+        self.assertEqual((old.url, old.number), ("https://www.npci.org.in/circulars/nach", None))
+        self.assertTrue(old.doc_url)
+        self.assertEqual(item("Refunds.pdf").url, "https://www.npci.org.in/circulars")
 
     def test_toml_round_trip(self):
         out = draft.draft(llm.Fake([ANSWER]), ITEM, "text", context())

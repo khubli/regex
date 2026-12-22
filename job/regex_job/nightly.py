@@ -326,7 +326,7 @@ class Run:
             self.report["waiting"].append(it.key)
             return
         item = {"source": it.source, "key": it.key, "title": it.title, "url": it.url, "listed": it.listed or got["issued"],
-                "number": it.number or got["number"]}
+                "number": it.number or got["number"], "number_guessed": bool(it.extra.get("number_guessed"))}
         ctx = dict(self.ctx, examples=self.examples(it.source))
         try:
             out = draft.draft(self.provider, item, got["text"], ctx, files=got["files"])
@@ -340,6 +340,11 @@ class Run:
         if out["decision"] == "not relevant":
             self.record(it, "not relevant", reason=out["reason"][:300], number=item["number"])
             self.report["not_relevant"].append(it.key)
+            return
+        number = out["entry"]["circular"]["number"]
+        if squash(number) in known:            # known only once the document was read (an inbox file's real number)
+            self.record(it, "entered", number=number, entry=known[squash(number)])
+            self.report["entered_already"].append(it.key)
             return
         path = self.write_entry(it, out)
         status = "drafted" if out["decision"] == "drafted" else "listed only"
