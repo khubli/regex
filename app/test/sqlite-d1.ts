@@ -24,10 +24,12 @@ class Statement implements Stmt {
   async run() { return { results: this.rows() }; }
 }
 
-export function demoDb(): Db {
+/** The demo database, read only; `sql` changes a test's own copy of it first. */
+export function demoDb(sql?: string): Db {
   const dir = mkdtempSync(join(tmpdir(), "regex-app-"));
   const file = join(dir, "regex.sqlite");
   execFileSync("python3", [join(import.meta.dirname, "..", "..", "samples", "make_demo_db.py"), file], { stdio: "pipe" });
+  if (sql) { const w = new DatabaseSync(file); w.exec(sql); w.close(); }
   const db = new DatabaseSync(file, { readOnly: true });
   return { prepare: (sql: string) => new Statement(db, sql) };
 }
