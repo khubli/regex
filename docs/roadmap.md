@@ -27,17 +27,18 @@ What is built, where things stand, and what comes next. The decisions behind eac
 
 ### Products covered
 
-Twenty-three products from twenty-seven baselines (nineteen RBI, one NPCI, six SEBI, one FIU-IND):
+Twenty-four products from thirty-four baselines (twenty-six RBI, one NPCI, six SEBI, one FIU-IND):
 
 | Sector | Product | Baselines |
 | --- | --- | --- |
-| Banking | CASA, Term deposits | RBI Interest Rate on Deposits Directions, 2025 |
-| Banking | Loans | RBI Interest Rates on Advances Directions, 2025 (29 Nov); RBI Credit Facilities Directions, 2025 (2 Dec) |
-| Banking | Trade finance | RBI Credit Facilities Directions, 2025: bills, export credit, guarantees (2 Dec) |
-| Banking | Cards | RBI Credit Cards and Debit Cards Directions, 2025; RBI Authentication mechanisms Directions, 2025 (29 Nov); RBI Digital Payment Security Controls Directions, 2026: card payment controls (5 Dec) |
+| Banking | CASA, Term deposits | RBI Interest Rate on Deposits Directions, 2025; RBI Master Direction - Deposits and Accounts (FEMA): NRE, NRO, FCNR(B) and resident foreign currency accounts (22 Dec) |
+| Banking | Loans | RBI Interest Rates on Advances Directions, 2025 (29 Nov); RBI Credit Facilities Directions, 2025 (2 Dec); RBI Credit Information Reporting Directions, 2025 (22 Dec) |
+| Banking | Trade finance | RBI Credit Facilities Directions, 2025: bills, export credit, guarantees (2 Dec); Foreign Exchange Management (Export and Import of Goods and Services) Regulations, 2026 (22 Dec) |
+| Banking | Cards | RBI Credit Cards and Debit Cards Directions, 2025; RBI Authentication mechanisms Directions, 2025 (29 Nov); RBI Digital Payment Security Controls Directions, 2026: card payment controls (5 Dec); RBI Master Direction - Other Remittance Facilities: international cards (22 Dec) |
 | Banking | UPI | NPCI UPI Consolidated Circular v1.0; RBI Authentication mechanisms Directions, 2025 |
 | Banking | Money transfer, BBPS, E-mandates | RBI Domestic Money Transfer Directions, 2026; BBPS Directions, 2024; E-mandate Framework, 2026 (29 Nov) |
 | Banking | NEFT, RTGS | RBI NEFT Procedural Guidelines, version 1.2; RBI RTGS System Regulations, version 1.1 (6 Dec) |
+| Banking | FX | RBI Master Directions under FEMA: Liberalised Remittance Scheme, Other Remittance Facilities, Deposits and Accounts, Risk Management and Inter-Bank Dealings; Foreign Exchange Management (Export and Import of Goods and Services) Regulations, 2026 (22 Dec) |
 | Broking | Stock broking | SEBI Master Circular for Stock Brokers, 2025 |
 | Broking | Depository participants | SEBI Master Circular for Depositories, 2024 (2 Dec) |
 | Wealth and asset management | Mutual funds | SEBI Master Circular for Mutual Funds, 2026 (2 Dec) |
@@ -45,10 +46,10 @@ Twenty-three products from twenty-seven baselines (nineteen RBI, one NPCI, six S
 | Wealth and asset management | Investment advisers | SEBI Master Circular for Investment Advisers, 2026 (22 Dec) |
 | Wealth and asset management | Alternative investment funds | SEBI Master Circular for Alternative Investment Funds, 2026, as updated on 5 Nov 2026 (22 Dec) |
 | Across all sectors | KYC and AML | RBI Know Your Customer Directions, 2025 (2 Dec); FIU-IND's copy of the Prevention of Money-laundering (Maintenance of Records) Rules, 2005 (22 Dec) |
-| Across all sectors | Regulatory reporting | The Prevention of Money-laundering (Maintenance of Records) Rules, 2005: transaction reports to FIU-IND (22 Dec) |
+| Across all sectors | Regulatory reporting | RBI Supervisory Returns Directions, 2026; RBI Credit Information Reporting Directions, 2025; the reports in RBI's foreign exchange documents (22 Dec); the Prevention of Money-laundering (Maintenance of Records) Rules, 2005: transaction reports to FIU-IND (22 Dec) |
 | Across all sectors | Cyber and IT | RBI Cybersecurity, Technology: Risk, Resilience and Assurance Framework Directions, 2026; RBI Digital Payment Security Controls Directions, 2026; RBI Managing Risks in Outsourcing Directions, 2025: outsourcing of IT services (5 Dec); RBI Responsible Adoption of AI Guidance, 2026: AI security (17 Dec) |
 | Across all sectors | Outsourcing | RBI Managing Risks in Outsourcing Directions, 2025 (5 Dec); RBI Responsible Adoption of AI Guidance, 2026: third-party AI (17 Dec) |
-| Across all sectors | Customer service and grievances | RBI Responsible Business Conduct Directions, 2025; RBI Internal Ombudsman Directions, 2026; Reserve Bank - Integrated Ombudsman Scheme, 2026 (8 Dec); RBI Responsible Adoption of AI Guidance, 2026: customer protection (17 Dec) |
+| Across all sectors | Customer service and grievances | RBI Responsible Business Conduct Directions, 2025; RBI Internal Ombudsman Directions, 2026; Reserve Bank - Integrated Ombudsman Scheme, 2026 (8 Dec); RBI Responsible Adoption of AI Guidance, 2026: customer protection (17 Dec); RBI Credit Information Reporting Directions, 2025: complaints and compensation (22 Dec) |
 | Across all sectors | AI and model risk | RBI Guidance on Regulatory Principles for Model Risk Management, 2026; RBI Guidance on Responsible Adoption of Artificial Intelligence (RAAI) in the Financial Sector, 2026 (17 Dec) |
 
 The rest of the map shows greyed out on the Products screen.
@@ -85,7 +86,7 @@ Later, unchanged: the ask bar, then the weekly digest.
 | Regulator | What it adds |
 | --- | --- |
 | SEBI | Investment advisers, portfolio management and alternative investment funds (option B). Built 22 Dec 2026 |
-| RBI | Regulatory reporting, the last of option A, and foreign exchange |
+| RBI | Regulatory reporting, the last of option A, and foreign exchange. Built 22 Dec 2026 |
 | FIU-IND | A new regulator: the anti-money-laundering rules on client checks, records and transaction reports, under KYC and AML. Built 22 Dec 2026 |
 | NPCI | IMPS and NACH, from the circulars the owner adds by hand (the rest of option C) |
 
@@ -135,7 +136,7 @@ Status is as of 19 Dec 2026: **done**, **partial** (some of it is built, as desc
 | Feature | Status | What Regex has today |
 | --- | --- | --- |
 | Each paragraph turned into discrete obligations: what to do, owner function, frequency, deadline, penalty | Not started | Rule summaries restate each topic in short cited lines, and System impact is a checklist per change, but neither is an obligation with an owner, frequency or penalty |
-| A compliance calendar with recurring returns, filings and effective dates | Partial | An iCalendar file per product (and one for all) of the comply-by, takes-effect and expiry dates, and an upcoming deadlines tool on the MCP server. Recurring returns and filings are not in it; regulatory reporting is not covered yet |
+| A compliance calendar with recurring returns, filings and effective dates | Partial | An iCalendar file per product (and one for all) of the comply-by, takes-effect and expiry dates, and an upcoming deadlines tool on the MCP server. Recurring returns and filings are not in it: RBI's list of supervisory returns, with how often each is due, is loaded as text since 22 Dec 2026 |
 
 ### 4. Workflow and evidence (core)
 
@@ -164,4 +165,4 @@ Status is as of 19 Dec 2026: **done**, **partial** (some of it is built, as desc
 
 | Feature | Status | What Regex has today |
 | --- | --- | --- |
-| RBI end to end for at least one segment, plus SEBI, NPCI, IRDAI, PFRDA, FIU-IND and MCA where they overlap | Partial | Nineteen RBI baselines for commercial banks (Products covered, above), one NPCI, six SEBI and one FIU-IND. Regulatory reporting and the rest of RBI's commercial bank Directions are not loaded, so no segment is end to end yet. IRDAI is parked, and PFRDA and MCA are not started (What to cover next) |
+| RBI end to end for at least one segment, plus SEBI, NPCI, IRDAI, PFRDA, FIU-IND and MCA where they overlap | Partial | Twenty-six RBI baselines for commercial banks (Products covered, above), one NPCI, six SEBI and one FIU-IND. The rest of RBI's commercial bank Directions, and its FEMA Directions on reporting, external borrowing and investment, are not loaded, so no segment is end to end yet. IRDAI is parked, and PFRDA and MCA are not started (What to cover next) |

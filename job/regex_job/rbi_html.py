@@ -71,6 +71,7 @@ import re
 
 import bs4
 
+from . import rbi_fema
 from .checks import ROMAN
 from .model import Footnote, ParsedDocument, Unit
 from .normalise import key, squash
@@ -215,6 +216,8 @@ def _tight(t, para):
 def parse(html: bytes | str) -> ParsedDocument:
     soup = bs4.BeautifulSoup(html, "lxml")
     body = _body(soup)
+    if rbi_fema.is_fema(body):              # a foreign exchange rulebook, numbered its own way
+        return rbi_fema.parse(body)
     doc = ParsedDocument(source="rbi")
     captured = []                 # every piece of source text we account for
     chapter = section = None

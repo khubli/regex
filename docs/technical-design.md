@@ -207,6 +207,18 @@ RBI has no Master Direction for the two payment systems it runs itself. Their ru
 | Paragraph numbering | Three layouts. Chapters: "Chapter - 4" on its own line, its title on the next, clauses 4.1 and sub-clauses 4.1.1; items below stay inside (RTGS: 17 chapters, 11 annexes, 183 units). Sections: "6. Membership", roman items 6(ii), lettered items 6(ii)(a), in the form RBI's Directions use; double letters (aa) stay inside, and a roman list nested in a lettered definition stays inside it (NEFT: 14 sections, 10 annexures, 207 units). Scheme: "CHAPTER II" and its title in capitals, kept as headings; clauses "4. Appointment and Tenure", whose title may wrap; sub-clauses 4(1) and lettered items 3(1)(a), the form the Scheme cites itself in; roman items stay inside their letter (Ombudsman Scheme: 20 clauses and the complaint form, 150 units). As elsewhere, a number starts a unit only when it is the next one expected; a clause number RBI's layout ran into the previous sentence is split off when it is |
 | Published versions | Each version is a new file at a new address, listed on RBI's RTGS page (older RTGS versions back to 2013 are kept there). A new version is loaded by hand as the next version of the baseline; the reader does not watch for one |
 
+### RBI's foreign exchange rulebooks (22 Dec 2026)
+
+RBI's Master Directions under FEMA, and the FEMA Regulations, are web pages on the same site, but not in the layout of its 2025 Directions. `rbi_html.parse` hands a page to `regex_job.rbi_fema` when its first lines carry a Foreign Exchange or Financial Markets department Master Direction number or a FEMA notification number; every other page takes the path it always did.
+
+| | FEMA Master Directions and Regulations |
+| --- | --- |
+| Paragraph numbering | Restarts in each Part and section, so the id carries them: A.7, II.4.1, A.I.2.4, E.A(iv); a Regulation is 18 or 18(1). Inserted paragraphs keep their printed number (C.3A). Annexes, schedules and the appendix are one unit each |
+| Placing a marker | Only when it is the next one expected in an open series, or the first of a new one; anything else stays as text and is noted by the parser |
+| Notes at the foot | A note that records an amendment is kept apart as an endnote; one that explains the text is the regulator's and goes with its paragraph. A paragraph RBI has emptied keeps its number, with the note that says what became of it |
+| In force from | A Master Direction carries the date it was first issued (2015 to 2017), not that of the text shown, so its `[[baseline]]` sets `valid_from` to the last update. Regulations set it to the date they commence |
+| Published versions | A Master Direction is updated in place at its own address (`page`). Regulations are a notification with no versions page: a change arrives as amendment Regulations, which the reader lists |
+
 ### FIU-IND (added 22 Dec 2026)
 
 FIU-IND does two things for Regex: it publishes the anti-money-laundering rules as amended, and it issues a few circulars and guidelines a year.
