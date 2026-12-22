@@ -11,7 +11,7 @@ with no heading line; a ruled box round running text; annexures with numbered li
 import unittest
 
 from regex_job import checks, load, sebi_pdf
-from tests.util import sebi_funds_sample, sebi_sample
+from tests.util import sebi_funds_sample, sebi_other_sample, sebi_sample
 
 EXPECTED_IDS = ["PART I", "1", "1.1", "1.2", "2", "2.1", "2.1.1", "2.1.2", "2.1.3", "2.1.3.1", "2.1.3.2",
                 "PART II", "3", "3.1", "3.2", "3.3", "4", "4.1", "4.2", "Annexure-1", "Annexure-2", "Appendix"]
@@ -106,11 +106,7 @@ class SebiPdfTest(unittest.TestCase):
         con.close()
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
-FUNDS_IDS = ["1", "1.1", "1.1.1", "1.1.1.1", "1.1.1.1.1", "1.1.1.1.2", "1.2", "1.2.1",
+FUNDS_IDS = ["1", "1.1", "1.1.1", "1.1.1.1", "1.1.1.1.1", "1.1.1.1.2", "1.2", "1.2.1", "1.2A", "1.2A.1",
              "2", "2.1", "2.2", "2.3", "2.4", "Appendix", "Annexure-1", "Annexure-1A", "Annexure-2-3"]
 
 
@@ -163,3 +159,68 @@ class SebiChapterLayoutTest(unittest.TestCase):
         # a wrapped index line, with no leaders on its first line, is still the index
         self.assertNotIn("INDEX", self.u("Appendix").text)
         self.assertNotIn("LETTERS THAT", self.u("Appendix").text)
+
+    def test_groups_of_chapters_are_headings(self):
+        self.assertEqual(self.u("1").heading, "A. SETTING UP A HARBOUR FUND AND OFFERING ITS SCHEMES")
+        self.assertEqual(self.u("2").heading, "B. RUNNING A HARBOUR FUND")
+        self.assertNotIn("RUNNING A HARBOUR", self.u("1.2A.1").text)
+
+    def test_inserted_paragraph_and_last_updated(self):
+        self.assertEqual((self.u("1.2A").parent, self.u("1.2A.1").parent), ("1", "1.2A"))
+        self.assertEqual(self.doc.version_label, "April 02, 2031")
+
+
+class SebiItemsLayoutTest(unittest.TestCase):
+    """The layout of the investment advisers master circular (22 Dec 2026)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = sebi_pdf.parse(sebi_other_sample("pilots"))
+
+    def test_ids_in_order_and_checks_pass(self):
+        self.assertEqual([u.id for u in self.doc.units],
+                         ["PART I", "1", "1(i)", "1(ii)", "2", "2.1", "PART II", "3", "3.1", "PART III",
+                          "Annexure-A", "Annexure-B", "Appendix"])
+        checks.run(self.doc)
+        self.assertEqual(self.doc.title, "Master Circular for Harbour Pilots")
+        self.assertEqual(self.doc.stats["expected_sections"], 3)      # the annexures' contents lines are not sections
+
+    def test_roman_items_are_paragraphs_only_where_there_are_no_dotted_ones(self):
+        self.assertEqual(self.doc.unit("1(i)").parent, "1")
+        self.assertIn("b. in the ship's own language.", self.doc.unit("1(i)").text)
+        self.assertIn("(ii) its port of registry.", self.doc.unit("2.1").text)
+
+    def test_heading_in_a_box_drawn_twice(self):
+        self.assertEqual(self.doc.unit("3").text, "Recognition of the Wharf Exchange as supervisory body")
+        self.assertEqual(self.doc.unit("3").tables, [])
+
+    def test_lettered_annexures_and_an_appendix_headed_in_its_table(self):
+        self.assertIn("The pilot shall board at the agreed hour.", self.doc.unit("Annexure-A").text)
+        self.assertTrue(self.doc.unit("Annexure-B").text.startswith("Complaints data"))
+        self.assertEqual(self.doc.unit("Appendix").text, "List of circulars rescinded")
+        self.assertEqual(self.doc.unit("Appendix").tables[0][0], ["S. No.", "Circular", "Subject"])
+
+
+class SebiNumberedLayoutTest(unittest.TestCase):
+    """The layout of the portfolio managers master circular (22 Dec 2026)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = sebi_pdf.parse(sebi_other_sample("managers"))
+
+    def test_ids_in_order_and_checks_pass(self):
+        self.assertEqual([u.id for u in self.doc.units],
+                         ["1", "1.1", "1.1.1", "2", "2.1", "2.1.1", "2.1A", "2.1A.1", "2.2", "2.2.1",
+                          "Annexure-1A", "Annexure-2A", "Annexure-2B", "Appendix", "Letter-1", "Letter-2"])
+        checks.run(self.doc)
+
+    def test_number_broken_by_a_space(self):
+        self.assertEqual(self.doc.number, "HSB/HO/WCD/WCD-POD-1/P/CIR/2031/104")
+
+    def test_letters_keep_their_own_numbered_lines(self):
+        self.assertIn("2. This applies from June 1, 2029.", self.doc.unit("Letter-1").text)
+        self.assertTrue(self.doc.unit("Letter-2").text.startswith("Letter on agents"))
+
+
+if __name__ == "__main__":
+    unittest.main()

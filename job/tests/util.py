@@ -40,8 +40,13 @@ def sebi_sample() -> pathlib.Path:
 
 def sebi_funds_sample() -> pathlib.Path:
     """The invented Harbourline funds master circular PDF, in the chapter layout."""
+    return sebi_other_sample("funds")
+
+
+def sebi_other_sample(name) -> pathlib.Path:
+    """Another invented Harbourline master circular PDF: funds, pilots or managers, each in its own layout."""
     sebi_sample()
-    return pathlib.Path(_sebi_tmp.name) / "harbourline-funds-master-circular.pdf"
+    return pathlib.Path(_sebi_tmp.name) / ("harbourline-%s-master-circular.pdf" % name)
 
 
 SCHEMAS = "".join(p.read_text() for p in sorted(SCHEMA.parent.glob("0*.sql")))

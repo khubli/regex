@@ -73,7 +73,7 @@ RBI publishes an updated version of the Direction when an amendment takes effect
 
 A baseline you load from a recent version doesn't carry an amendment issued earlier that takes effect later, and RBI's notifications index has long moved past it. With `[reader.rbi] amendments = true` the reader also reads RBI's list of amendment Directions each night and alerts, once each, on any amendment to a loaded baseline that no entry describes. You enter it by hand with its paragraphs awaiting, or mark it `in baseline` in `seen.json` if the version you loaded already carries it.
 
-NPCI and SEBI circulars that don't name a paragraph of the baseline are entered as standalone changes, linked to the circular they build on. SEBI reissues its master circular about once a year; the reader alerts when it does, and the new one is loaded as the next baseline.
+NPCI and SEBI circulars that don't name a paragraph of the baseline are entered as standalone changes, linked to the circular they build on. SEBI reissues its master circular about once a year; the reader alerts when it does, and the new one is loaded as the next baseline. Some it updates in place instead, with a new PDF on the same page; with the baseline's `page` set, the reader alerts on that too.
 
 FIU-IND keeps the anti-money-laundering rules as one PDF it replaces in place. The reader reads it again each night, compares it paragraph by paragraph with the version loaded, and alerts once with the paragraphs that differ; you enter the gazette amendment behind the change ([configuration](configuration.md)).
 

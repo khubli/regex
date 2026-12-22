@@ -29,6 +29,8 @@ Each night:
    With [reader.rbi] amendments = true, also read RBI's list of amendment Directions and alert, once
    each, on an amendment to a loaded baseline that no entry describes: one issued before the baseline
    was loaded that the notifications index no longer shows.
+   Read each SEBI baseline's page, where one is set, and alert once when it carries a new PDF: SEBI
+   updates some master circulars in place, which its listings do not show.
    Read each FIU-IND baseline's PDF, which FIU-IND replaces in place with no notice of what changed.
    When its paragraphs differ from the version loaded, keep the new file and alert, once, with the ids
    that differ: a person enters the gazette amendment behind it.
@@ -134,7 +136,7 @@ class Run:
                     "SELECT DISTINCT p.name FROM (SELECT product_id FROM topic_map WHERE document_id = ? UNION "
                     "SELECT product_id FROM topic_map_also WHERE document_id = ?) m JOIN product p ON p.id = m.product_id "
                     "ORDER BY p.name", (doc_id, doc_id))]
-                baselines.append({"source": src, "number": number, "title": title, "ids": ids, "document_id": doc_id,
+                baselines.append({"source": src, "number": number, "title": title, "ids": ids, "document_id": doc_id, "url": url,
                                   "products": products, **self.settings(src, url)})
             topics = {r[0] for r in con.execute("SELECT name FROM topic")}
             roles = sorted({r[0] for r in con.execute("SELECT role FROM applicability")})
@@ -297,6 +299,7 @@ class Run:
         if not self.args.seed:
             self.watch_rbi_version()
             self.watch_rbi_amendments()
+            self.watch_sebi_pages()
             self.watch_fiu_rules()
             self.answered()
             self.summaries(self.limits["summaries_per_night"])
@@ -587,6 +590,34 @@ class Run:
                        "describes: %s%s. Enter each by hand, its paragraphs awaiting RBI's updated version; or, where "
                        "the loaded version already carries it, set its status in seen.json's \"amendments\" to "
                        "\"in baseline\". Each is alerted once." % (len(missed), shown, more))
+
+    def watch_sebi_pages(self):
+        """Each SEBI baseline with a page: SEBI updates some master circulars in place (the AIF one five
+        times in 2026), putting a new PDF on the same page under the same listing date, so the listings
+        never show it. A PDF other than the one loaded alerts once; a person loads it by hand."""
+        watched = [b for b in draft.baselines_of(self.ctx, "sebi") if b.get("page")]
+        if watched:
+            self.asked.add("sebi")
+        state = self.state.setdefault("pages", {})
+        for base in watched:
+            if "sebi" in self.down:
+                break
+            try:
+                pdf = sources.sebi_pdf_url(self.fetch.get(base["page"], accept="text/html"))
+            except sources.FetchError as e:
+                self.unreachable("sebi", "SEBI baseline page (%s): %s" % (base["number"], e))
+                break
+            except sources.SourceError as e:
+                self.alert("SEBI baseline page (%s): %s" % (base["number"], e))
+                continue
+            if pdf == base["url"]:
+                state.pop(base["number"], None)
+            elif state.get(base["number"]) != pdf:
+                state[base["number"]] = pdf
+                self.alert("SEBI has updated %s (%s) in place: its page now carries %s. Load it by hand: a new file and url "
+                           "in its [[baseline]], and its topic map checked against the new text." % (base["title"], base["number"], pdf))
+        if not state:
+            self.state.pop("pages")
 
     def entries_by_notification(self):
         """Entry paths by the RBI notification their circular's url names ("rbi:N"), and by squashed circular title."""
