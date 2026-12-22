@@ -22,12 +22,13 @@ What is built, where things stand, and what comes next. The decisions behind eac
 | Customer service and grievances | Three RBI documents under Across all sectors: the Responsible Business Conduct Directions (their deposit, card liability, lending and export credit parts also on CASA, term deposits, cards, loans and trade finance), the Internal Ombudsman Directions and the Integrated Ombudsman Scheme, 2026 (a third RBI PDF layout) | 8 Dec |
 | SEBI's wealth side | Three more SEBI master circulars: investment advisers, portfolio managers and alternative investment funds, with the eleven circulars SEBI has issued since that change them. The reader also alerts when SEBI updates a master circular in place, as it does the AIF one | 22 Dec |
 | FIU-IND | A fourth regulator: a parser for the consolidated anti-money-laundering rules, its circulars in the nightly reader, and a nightly comparison of FIU-IND's copy of the rules, which it replaces in place, with the version loaded | 22 Dec |
+| IMPS and NACH | NPCI's two consolidated circulars as baselines, and twenty circulars from April 2025 to November 2026 that stay in force, among them the dispute rules, bulk payments, the new mandate form and settlement on realisation | 22 Dec |
 | Structured entries | From the UX review: entries with a lead line, themed points and a Key numbers table; System impact as a checklist; Copy as Markdown; abbreviations defined on tap; drafting prompt v5 and shorter rule-summary lines (v2) | 11 Dec |
 | Search | A search box in the header over change entries, products and topics, and the rules in force today, on the MCP server's word search (UX review, fix 4) | 11 Dec |
 
 ### Products covered
 
-Twenty-four products from thirty-four baselines (twenty-six RBI, one NPCI, six SEBI, one FIU-IND):
+Twenty-six products from thirty-six baselines (twenty-six RBI, three NPCI, six SEBI, one FIU-IND):
 
 | Sector | Product | Baselines |
 | --- | --- | --- |
@@ -38,6 +39,7 @@ Twenty-four products from thirty-four baselines (twenty-six RBI, one NPCI, six S
 | Banking | UPI | NPCI UPI Consolidated Circular v1.0; RBI Authentication mechanisms Directions, 2025 |
 | Banking | Money transfer, BBPS, E-mandates | RBI Domestic Money Transfer Directions, 2026; BBPS Directions, 2024; E-mandate Framework, 2026 (29 Nov) |
 | Banking | NEFT, RTGS | RBI NEFT Procedural Guidelines, version 1.2; RBI RTGS System Regulations, version 1.1 (6 Dec) |
+| Banking | IMPS, NACH | NPCI IMPS Consolidated Circular v1.0 (31 Oct 2026); NPCI NACH Consolidated Circular v1.0 (1 Dec 2026) (22 Dec) |
 | Banking | FX | RBI Master Directions under FEMA: Liberalised Remittance Scheme, Other Remittance Facilities, Deposits and Accounts, Risk Management and Inter-Bank Dealings; Foreign Exchange Management (Export and Import of Goods and Services) Regulations, 2026 (22 Dec) |
 | Broking | Stock broking | SEBI Master Circular for Stock Brokers, 2025 |
 | Broking | Depository participants | SEBI Master Circular for Depositories, 2024 (2 Dec) |
@@ -75,7 +77,7 @@ In order. The first two are the owner's own steps on their instance.
 4. **Extract provisional text at issue** (technical design, "Diff and drafting", steps 1 and 2): the model reads an RBI amendment into operations, code applies and verifies them, and the regulator's updated version replaces the text when it comes. This is the last unbuilt part of the pipeline, and it lets an RBI change show its old and new text on the day it is issued.
 5. ~~**Cover RBI's Cyber and IT and Outsourcing rules**~~ Done 5 Dec 2026: RBI's Department of Supervision issued its own Directions for commercial banks on 31 Jul 2026, among them Cybersecurity, Technology: Risk, Resilience and Assurance Framework and Digital Payment Security Controls; the Department of Regulation's Managing Risks in Outsourcing Directions (28 Nov 2025) cover both financial and IT services. Next within option A: Customer service and grievances, then Regulatory reporting. Customer service and grievances done 8 Dec 2026 (Products covered, above); RBI refused GitHub's runners that day (418), so its two Directions pages were saved by hand like the PDFs.
 
-6. **Cover the payment rails: NEFT and RTGS, then IMPS and UPI** (decided 5 Dec 2026, option C). RBI has no Master Direction for either: the consolidated rules are the NEFT Procedural Guidelines (updated 27 Oct 2026) and the RTGS System Regulations (v1.1, May 2026), published as PDFs only, on a host that answers automated requests with a captcha page. So the engine reads RBI PDF rulebooks (`regex_job.rbi_pdf`), and the owner downloads each original once by hand (`by_hand`). Changes to them arrive as RBI circulars, which the reader already lists. IMPS and UPI follow, from NPCI circulars the owner adds by hand (item 3); NPCI publishes no consolidated IMPS circular, so IMPS circulars are entered as standalone changes (`products_without_rules`).
+6. **Cover the payment rails: NEFT and RTGS, then IMPS and UPI** (decided 5 Dec 2026, option C). RBI has no Master Direction for either: the consolidated rules are the NEFT Procedural Guidelines (updated 27 Oct 2026) and the RTGS System Regulations (v1.1, May 2026), published as PDFs only, on a host that answers automated requests with a captcha page. So the engine reads RBI PDF rulebooks (`regex_job.rbi_pdf`), and the owner downloads each original once by hand (`by_hand`). Changes to them arrive as RBI circulars, which the reader already lists. IMPS and UPI follow, from NPCI circulars the owner adds by hand (item 3); NPCI issued a consolidated circular for IMPS on 31 Oct 2026 and for NACH on 1 Dec 2026; both were loaded on 22 Dec, with the recent circulars that stay in force beside them.
 
 Later, unchanged: the ask bar, then the weekly digest.
 
@@ -88,7 +90,7 @@ Later, unchanged: the ask bar, then the weekly digest.
 | SEBI | Investment advisers, portfolio management and alternative investment funds (option B). Built 22 Dec 2026 |
 | RBI | Regulatory reporting, the last of option A, and foreign exchange. Built 22 Dec 2026 |
 | FIU-IND | A new regulator: the anti-money-laundering rules on client checks, records and transaction reports, under KYC and AML. Built 22 Dec 2026 |
-| NPCI | IMPS and NACH, from the circulars the owner adds by hand (the rest of option C) |
+| NPCI | IMPS and NACH, from NPCI's two new consolidated circulars and the circulars the owner adds by hand (the rest of option C). Built 22 Dec 2026 |
 
 IRDAI and the rest of option D (PFRDA) wait, as does option E.
 

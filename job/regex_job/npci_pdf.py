@@ -4,6 +4,11 @@ Numbering: parts (PART II), sections (12), clauses (12.8), sub-clauses (12.9.1)
 and annexures (A). Sections are numbered through the whole document. Lettered and
 roman items below sub-clause level stay inside their clause.
 
+Misprints are kept as printed, never corrected:
+- a part numeral used twice (a second PART IV) gets the id "PART IV-2";
+- clauses numbered for the next section, printed before that section's own heading
+  (8.1 under "7."), keep their number and hang under the section they are printed in.
+
 A line is taken as the start of a clause only when its number is the next one
 expected. Table rows and wrapped lines often begin with something that looks like
 a number, so the pattern alone is not trusted.
@@ -28,7 +33,7 @@ RE_PART = re.compile(r"^PART\s+([IVX]+)\b\s*[:\-–]?\s*(.*)$", re.I)
 RE_SECTION = re.compile(r"^(\d{1,2})\.\s*([A-Za-z].*)$")
 RE_CLAUSE = re.compile(r"^(\d{1,2})\.(\d{1,2})\s+(\S.*)$")
 RE_SUB = re.compile(r"^(\d{1,2})\.(\d{1,2})\.(\d{1,2})\s+(\S.*)$")
-RE_ANNEX = re.compile(r"^Annexure\s+([A-Z])\s*[–\-:]\s*(.*)$")
+RE_ANNEX = re.compile(r"^Annexure\s+([A-Z])\s*[–\-:]\s*(.*)$", re.I)
 RE_LEADER = re.compile(r"^(.*?)\s*\.{5,}\s*(\d+)$")
 RE_ITEM = re.compile(r"^(\([a-z]\)|[a-z]\)|\([ivx]+\)|[ivx]+[.)]|[•▪])\s")
 RE_VERSION = re.compile(r"^Version\s+([\d.]+)$", re.I)
@@ -100,6 +105,41 @@ def _table_rows(table):
     return [r for r in out if any(r)]
 
 
+def _within(inner, outer):
+    return (inner[0] >= outer[0] - 1 and inner[1] >= outer[1] - 1 and inner[2] <= outer[2] + 1 and inner[3] <= outer[3] + 1)
+
+
+def _rise(page, x, top):
+    """How far up the ruled line at x runs on from top, piece by piece."""
+    pieces = [(e["top"], e["bottom"]) for e in page.edges if e["orientation"] == "v" and abs(e["x0"] - x) <= 1.5]
+    y, moved = top, True
+    while moved:
+        moved = False
+        for a, b in pieces:
+            if a < y - 0.1 and b >= y - 1:
+                y, moved = a, True
+    return y
+
+
+def _find_tables(page):
+    """The page's tables, without the frames some cells are drawn with, and with a first row that has no top border.
+
+    A row carried over from the previous page is ruled at the sides only; the grid then starts one row too low."""
+    tables = page.find_tables()
+    tables = [t for t in tables if not any(o is not t and _within(t.bbox, o.bbox) for o in tables)]
+    tables.sort(key=lambda t: t.bbox[1])
+    if tables:
+        x0, top, x1, bottom = tables[0].bbox
+        start = max(_rise(page, x0, top), _rise(page, x1, top))
+        if top - start >= 8:
+            part = page.crop((0, max(0, start - 1), page.width, min(page.height, bottom + 1)))
+            again = part.find_tables({"explicit_horizontal_lines": [start]})
+            again = [t for t in again if _within(tables[0].bbox, t.bbox)]
+            if again and len(again[0].rows) > len(tables[0].rows):
+                tables[0] = again[0]
+    return tables
+
+
 def _is_raised(char, chars):
     """A footnote marker is smaller than the text it sits next to, not just small."""
     cy = (char["top"] + char["bottom"]) / 2
@@ -120,7 +160,7 @@ def _read_pages(pdf):
     body_size = sizes.most_common(1)[0][0]
     pages = []
     for number, page in enumerate(pdf.pages, 1):
-        tables = [] if number == 1 else page.find_tables()   # the cover page is laid out as a table; read it as text
+        tables = [] if number == 1 else _find_tables(page)   # the cover page is laid out as a table; read it as text
         boxes = [t.bbox for t in tables]
         sup = [c for c in page.chars if RE_MARK.match(c["text"]) and c["size"] < body_size * 0.75
                and not any(_in(c, b) for b in boxes) and _is_raised(c, page.chars)]
@@ -177,9 +217,17 @@ def _strip_furniture(pages):
 
 
 def _split_footnotes(pages, body_size):
-    """Small-print lines below the last body-size line of a page are footnotes."""
+    """Small-print lines below the last body-size line of a page are footnotes.
+
+    So is a body-size line that opens with a raised mark also standing in the text above it on the page,
+    and the lines after it: some notes are set at the size of the text they annotate."""
     for p in pages:
         lines = [i for i in p["items"] if i["kind"] == "line"]
+        for n, i in enumerate(lines):
+            if i["lead_mark"] and i["size"] >= body_size - 1.5 and any(i["marks"][0] in j["marks"] for j in lines[:n]):
+                for j in lines[n:]:
+                    j["size"] = 0                        # below the text, whatever it is set in
+                break
         body_bottom = max([i["bottom"] for i in p["items"] if i["kind"] == "table" or i["size"] >= body_size - 1.5] or [0])
         notes, cur = [], None
         for i in lines:
@@ -192,6 +240,23 @@ def _split_footnotes(pages, body_size):
                 i["footnote"] = True
         p["footnotes"] = notes
         p["items"] = [i for i in p["items"] if not i.get("footnote")]
+
+
+def _section_headings(pages):
+    """Where each section heading named by the contents is printed: {number: position of the line}. Numbers the lines too."""
+    named, at, seq = {}, {}, 0
+    for p in pages:
+        for i in p["items"]:
+            i["seq"] = seq = seq + 1
+            if i["kind"] != "line":
+                continue
+            lead = RE_LEADER.match(i["text"])
+            m = RE_SECTION.match(squash(lead.group(1)) if lead else i["text"])
+            if m and lead:
+                named[int(m.group(1))] = key(m.group(2))
+            elif m and named.get(int(m.group(1))) == key(m.group(2)):
+                at[int(m.group(1))] = seq
+    return at
 
 
 def _date(text):
@@ -210,6 +275,7 @@ def parse(path) -> ParsedDocument:
     doc = ParsedDocument(source="npci")
     furniture, removed = _strip_furniture(pages)
     _split_footnotes(pages, body_size)
+    heading_at = _section_headings(pages)
     for f in furniture:
         if RE_DOC_NUMBER.match(f):
             doc.number = re.sub(r"\s*/\s*", "/", f)     # the running header carries the document number
@@ -217,13 +283,19 @@ def parse(path) -> ParsedDocument:
     part = None
     section = clause = cur = None
     section_n = 0
-    last_clause, last_sub = {}, {}
+    last_clause, last_sub, early_clause = {}, {}, {}
     started = False
     prev_bottom = None
     line_gap = body_size * 1.9
     open_table = None           # (unit, table) last table of the previous page, if it ended the page
     tables_joined = 0
     marks_by_unit = collections.defaultdict(list)
+
+    def part_id(numeral, taken):
+        uid, n = "PART " + numeral.upper(), 2
+        while uid in taken:
+            uid, n = "PART %s-%d" % (numeral.upper(), n), n + 1
+        return uid
 
     def add(uid, parent, level, text, marker, page, source="printed"):
         nonlocal cur
@@ -278,10 +350,10 @@ def parse(path) -> ParsedDocument:
                 if s:
                     doc.contents[s.group(1)] = (s.group(2), page_no)
                 elif a:
-                    doc.contents[a.group(1)] = (a.group(2), page_no)
+                    doc.contents[a.group(1).upper()] = (a.group(2), page_no)
                 elif RE_PART.match(title):
                     pm = RE_PART.match(title)
-                    doc.contents["PART " + pm.group(1).upper()] = (title, page_no)
+                    doc.contents[part_id(pm.group(1), doc.contents)] = (title, page_no)
                 continue
 
             if not started:
@@ -298,18 +370,22 @@ def parse(path) -> ParsedDocument:
             if m and len(text) < 100:
                 part = text
                 section = clause = None
-                add("PART " + m.group(1).upper(), None, 0, text, "PART " + m.group(1).upper(), p["number"])
+                add(part_id(m.group(1), {u.id for u in doc.units}), None, 0, text, "PART " + m.group(1).upper(), p["number"])
                 doc.headings.append(text)
                 continue
             m = RE_ANNEX.match(text)
-            if m and doc.unit(m.group(1)) is None:
-                part = "Annexure " + m.group(1)
+            letter = m.group(1).upper() if m else None
+            if m and doc.unit(letter) is None:
+                part = "Annexure " + letter
                 section = clause = None
-                add(m.group(1), None, 1, m.group(2), "Annexure " + m.group(1), p["number"])
+                add(letter, None, 1, m.group(2), "Annexure " + letter, p["number"])
                 doc.headings.append(text)
                 continue
             if part and part.startswith("Annexure"):
-                cur.add_line(text)
+                if RE_ITEM.match(text) or gap or "\n" not in cur.text:
+                    cur.add_line(text)
+                else:
+                    cur.text += " " + text
                 marks_by_unit[cur.id] += item["marks"]
                 continue
 
@@ -325,6 +401,13 @@ def parse(path) -> ParsedDocument:
             m = None if RE_SUB.match(text) else RE_CLAUSE.match(text)
             if m:
                 a, b = int(m.group(1)), int(m.group(2))
+                if a == section_n + 1 and heading_at.get(a, 0) > item["seq"] and b == early_clause.get(a, 0) + 1:
+                    # numbered for the next section, whose heading is still to come
+                    early_clause[a] = b
+                    add("%d.%d" % (a, b), str(section_n), 2, m.group(3), "%d.%d" % (a, b), p["number"])
+                    marks_by_unit[cur.id] += item["marks"]
+                    doc.notes.append("page %d: clause %d.%d is printed under section %d" % (p["number"], a, b, section_n))
+                    continue
                 if (a == section_n and b == last_clause.get(a, 0) + 1) or (a == section_n + 1 and b == 1):
                     if a == section_n + 1:
                         # a section whose clauses start with no heading line of its own

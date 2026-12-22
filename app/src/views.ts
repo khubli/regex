@@ -319,7 +319,7 @@ ${recent.length ? html`<ul class="shifts">${recent.map((x) => shiftItem(ctx, x, 
 ${tagged ? html`<p class="changing-all"><a href="${all}">All ${tagged} ${tagged === 1 ? "circular" : "circulars"} for ${name}</a></p>` : ""}`}</section>`;
 }
 
-/** A product with no rulebook loaded (NPCI has none for IMPS or NACH): its rules are its circulars, so the older ones are listed too. */
+/** A product with no rulebook loaded (its regulator has published none): its rules are its circulars, so the older ones are listed too. */
 function byCircular(ctx: Ctx, p: Product, shifts: Shift[], since: string): Html {
   const name = productName(p.name);
   const earlier = shifts.filter((x) => !x.coming && x.status !== "expired" && (x.row.issued ?? "") < since)

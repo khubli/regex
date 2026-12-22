@@ -22,6 +22,12 @@ def npci_sample() -> pathlib.Path:
         module.make(_tmp.name)
     return pathlib.Path(_tmp.name) / "tidepay-consolidated-circular.pdf"
 
+
+def npci_second_sample() -> pathlib.Path:
+    """The invented Tidelink PDF, with the misprints and table shapes later consolidated circulars have."""
+    return npci_sample().with_name("tidelink-consolidated-circular.pdf")
+
+
 _sebi_tmp = None
 
 

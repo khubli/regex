@@ -12,7 +12,7 @@ it; a note under a table; annexures holding tables.
 import unittest
 
 from regex_job import checks, npci_pdf
-from tests.util import npci_sample
+from tests.util import npci_sample, npci_second_sample
 
 EXPECTED_IDS = ["PART I", "1", "1.1", "1.2", "1.3", "1.4",
                 "PART II", "2", "2.1", "2.2", "3", "3.1", "3.2", "3.2.1", "3.2.2", "3.3", "4",
@@ -133,6 +133,47 @@ class NpciPdfTest(unittest.TestCase):
         doc.units = [u for u in doc.units if u.id != "2.1"]
         with self.assertRaises(checks.CheckError):
             checks.run(doc)
+
+
+class SecondCircularTest(unittest.TestCase):
+    """Shapes met in later consolidated circulars, in the invented Tidelink sample."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = npci_pdf.parse(npci_second_sample())
+
+    def test_ids_in_order_and_checks_pass(self):
+        self.assertEqual([u.id for u in self.doc.units],
+                         ["PART I", "1", "1.1", "1.2", "PART II", "2", "3.1", "3.2", "3", "PART III", "4", "PART III-2", "5", "A", "B"])
+        checks.run(self.doc)
+
+    def test_clauses_numbered_for_the_next_section_stay_where_they_are_printed(self):
+        self.assertEqual((self.doc.unit("3.1").parent, self.doc.unit("3.1").marker), ("2", "3.1"))
+        self.assertEqual(self.doc.unit("3").text.split("\n"), ["Convoy Payments", "One debit may pay many harbours at once."])
+        self.assertEqual(len([n for n in self.doc.notes if "printed under section 2" in n]), 2)
+
+    def test_a_part_numeral_used_twice(self):
+        self.assertEqual(self.doc.unit("PART III").text, "PART III : SETTLEMENT")
+        self.assertEqual((self.doc.unit("PART III-2").text, self.doc.unit("PART III-2").marker), ("PART III: GENERAL", "PART III"))
+
+    def test_annexure_headings_in_capitals(self):
+        self.assertEqual((self.doc.unit("A").text, self.doc.unit("A").marker), ("GLOSSARY", "Annexure A"))
+        self.assertEqual(self.doc.unit("5").tables, [])
+
+    def test_footnote_at_the_size_of_the_text(self):
+        unit = self.doc.unit("1.2")
+        self.assertEqual([(f.mark, f.text) for f in unit.footnotes],
+                         [("1", "This Circular does not change any fee or date set by an earlier Harbour Notice.")])
+        self.assertTrue(unit.text.endswith("until the Council withdraws it."))
+
+    def test_a_frame_inside_a_cell_is_not_a_table(self):
+        self.assertEqual(self.doc.unit("A").tables, [[["Term", "Meaning"], ["Convoy payment", "One debit that pays many harbours."],
+                                                      ["Harbour name", "A short name for a harbour."]]])
+
+    def test_a_row_with_no_line_above_it_stays_in_the_table(self):
+        self.assertEqual(self.doc.unit("B").tables, [[["Notice", "Subject"], ["HN 7", "Opening hours"], ["HN 9", "Convoy payments"],
+                                                      ["HN 11", "Harbour names"]]])
+        self.assertEqual(self.doc.unit("B").text, "REFERENCE NOTICES")
 
 
 if __name__ == "__main__":
