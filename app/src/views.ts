@@ -13,7 +13,7 @@ export type Ctx = { today: string; corrections?: string; origin?: string; discla
 export const disclaimerLine = (text?: string) =>
   text?.trim() ? html`<p class="footer__disclaimer">${text.trim()}</p>` : html``;
 
-const REGULATOR: Record<string, string> = { rbi: "RBI", npci: "NPCI", sebi: "SEBI" };
+const REGULATOR: Record<string, string> = { rbi: "RBI", npci: "NPCI", sebi: "SEBI", "fiu-ind": "FIU-IND" };
 export const regulator = (s: string) => REGULATOR[s] ?? s.toUpperCase();
 export const REVIEW: Record<string, string> = { hand_written: "Hand-written entry", ai_drafted: "AI-drafted entry", corrected: "Corrected entry" };
 export const VERIFY: Record<string, string> = {
@@ -56,7 +56,7 @@ export function layout(ctx: Ctx, title: string, body: Html, active: Section = nu
   return "<!doctype html>" + html`<html lang="en" data-radius="sharp" data-buttons="tonal"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${title} · Regex</title>
-<meta name="description" content="RBI, NPCI and SEBI rule changes for bank and broker tech teams: what each circular amends, who must act and by when.">
+<meta name="description" content="RBI, NPCI, SEBI and FIU-IND rule changes for bank and broker tech teams: what each circular amends, who must act and by when.">
 <link rel="preload" href="/fonts/funnel-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/funnel-display.woff2" as="font" type="font/woff2" crossorigin>
 <script src="/theme.js"></script><link rel="stylesheet" href="/styles.css"><link rel="manifest" href="/manifest.webmanifest">
@@ -156,7 +156,7 @@ export function circularsPage(ctx: Ctx, d: { deadlines: DueItem[]; until: string
   const select = (name: string, label: string, all: string, opts: [string, string][]) =>
     html`<label class="pick"><span>${label}</span><select name="${name}"><option value="">${all}</option>${opts.map(([v, t]) => html`<option value="${v}">${t}</option>`)}</select></label>`;
   const body = html`<div class="page-head"><h1>Circulars</h1>
-<p class="page-lead">What RBI, NPCI and SEBI published, newest first: what each circular changes, who must act and by when.</p>
+<p class="page-lead">What RBI, NPCI, SEBI and FIU-IND published, newest first: what each circular changes, who must act and by when.</p>
 <p class="orient">${d.recent} new ${d.recent === 1 ? "circular" : "circulars"} in the last 30 days · ${due} ${due === 1 ? "date" : "dates"} to act on by ${showDate(d.until)}<span data-new-count hidden></span></p>
 ${d.fresh}</div>
 <details class="filter-box" data-filter-box open hidden><summary class="btn btn--secondary btn--small">Filter</summary>

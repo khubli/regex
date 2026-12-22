@@ -36,9 +36,11 @@ DEFAULT_ROLES = ("commercial banks", "remitter banks", "beneficiary banks", "psp
                  "acquirer banks", "issuer banks", "upi apps", "payment aggregators", "member banks",
                  "stock brokers", "trading members", "clearing members", "stock exchanges", "clearing corporations",
                  "depositories", "depository participants")
-NUMBER_FORM = {"rbi": "RBI/2026-27/214", "npci": "NPCI/UPI/OC-242/2026-27", "sebi": "SEBI/HO/MIRSD/MIRSD-PoD/P/CIR/2026/123"}
+NUMBER_FORM = {"rbi": "RBI/2026-27/214", "npci": "NPCI/UPI/OC-242/2026-27", "sebi": "SEBI/HO/MIRSD/MIRSD-PoD/P/CIR/2026/123",
+               "fiu-ind": "as printed, such as a file number (F. No. ...) or a gazette number (G.S.R. 419(E))"}
 REGULATOR = {"rbi": "the Reserve Bank of India (RBI)", "npci": "the National Payments Corporation of India (NPCI)",
-             "sebi": "the Securities and Exchange Board of India (SEBI)"}
+             "sebi": "the Securities and Exchange Board of India (SEBI)",
+             "fiu-ind": "the Financial Intelligence Unit - India (FIU-IND)"}
 
 _date = {"type": ["string", "null"], "pattern": r"^\d{4}-\d{2}-\d{2}$"}
 _text = {"type": "string", "minLength": 1}
