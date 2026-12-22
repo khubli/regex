@@ -248,7 +248,7 @@ Run on 2026-12-17: one request per page from a GitHub-hosted runner, a few secon
 
 ## FIU-IND's site and its copy of the rules
 
-Run on 2026-12-22 from a cloud container whose network allows the site: a handful of requests, six seconds apart, with the reader's own user agent, all answered except `robots.txt`, which returns a block page. GitHub's runners had not been tried by then.
+Run on 2026-12-22 from a cloud container whose network allows the site: a handful of requests, six seconds apart, with the reader's own user agent, all answered except `robots.txt`, which returns a block page. A GitHub runner fetched the PDF the same day.
 
 - **The rules, twice.** FIU-IND publishes the Prevention of Money-laundering (Maintenance of Records) Rules, 2005 as a web page and as a PDF. The web page is typed by hand, with misspellings and a rule missing; the PDF (25 pages, a text layer) is complete and carries the July 2024 amendment, the latest one found. It prints no version or date of its own.
 - **Printed order is not number order.** One definition is printed after the next sub-rule, inserted sub-rules are numbered both (1-A) and (1A), and cross-references wrap to the start of a line looking like clauses. Position on the page settles each: 218 units, every letter and digit kept. An editor's note left in one clause is the file's own and stays.
