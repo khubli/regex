@@ -11,6 +11,7 @@ const SITES: Record<string, { name: string; url: string; host: string }> = {
   rbi: { name: "Reserve Bank of India", url: "https://www.rbi.org.in", host: "rbi.org.in" },
   npci: { name: "National Payments Corporation of India", url: "https://www.npci.org.in", host: "npci.org.in" },
   sebi: { name: "Securities and Exchange Board of India", url: "https://www.sebi.gov.in", host: "sebi.gov.in" },
+  "fiu-ind": { name: "Financial Intelligence Unit - India", url: "https://fiuindia.gov.in", host: "fiuindia.gov.in" },
 };
 
 /** True when a URL is on the given site or one of its subdomains (rbidocs.rbi.org.in is RBI's). */

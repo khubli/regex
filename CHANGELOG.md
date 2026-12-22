@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **FIU-IND, a fourth regulator.** Source `fiu-ind`: the parser for the consolidated Prevention of Money-laundering (Maintenance of Records) Rules (`regex_job.fiu_pdf`), the nightly reader over FIU-IND's What's New and Downloads pages (`[reader.fiu-ind] title_words`), entries in `entries/fiu-ind/`, and FIU-IND on the site's filters, feeds, About page and MCP server. FIU-IND replaces its copy of the rules in place, so the reader compares it with the version loaded each night and alerts once with the paragraphs that differ.
+- **Published versions for other regulators.** A `[[version]]` in `versions.toml` can say its `source`; without one it is RBI's, as before.
+
 - **RBI's guidance papers.** The RBI parser reads RBI's Guidance on Regulatory Principles for Model Risk Management, 2026 and its Guidance on Responsible Adoption of Artificial Intelligence in the Financial Sector, 2026, which are laid out like an as-issued Direction with a few more shapes: a glossary before paragraph 1 (unit Glossary), a "Guidance" heading over its summary box (unit Guidance II), part headings, a first item on the number's own line ("50. (i)", "(1) (i)"), an annex below a rule (A1), numbered footnotes at the foot, a "Name (Designation)" signature, and a department reference as the number when there is no RBI/ one. Directions already loaded parse as before.
 - **AI and model risk**, a product of its own under Across all sectors (`schema/0012_ai_product.sql`), for those two papers.
 

@@ -3,7 +3,7 @@
 import * as Q from "./db.ts";
 import { DEADLINE_KINDS, addDays, productName, productSlug, roleName, showDate, status } from "./model.ts";
 
-const REGULATOR: Record<string, string> = { rbi: "RBI", npci: "NPCI", sebi: "SEBI" };
+const REGULATOR: Record<string, string> = { rbi: "RBI", npci: "NPCI", sebi: "SEBI", "fiu-ind": "FIU-IND" };
 const reg = (s: string) => REGULATOR[s] ?? s.toUpperCase();
 
 const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

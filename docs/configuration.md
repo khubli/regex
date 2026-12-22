@@ -7,7 +7,7 @@ Everything about your instance lives in your private repository. This page lists
 | Path | Written by | What |
 |---|---|---|
 | `regex.toml` | you | Settings (below) |
-| `entries/rbi/`, `entries/npci/`, `entries/sebi/` | the reader, and you | Change entries, one TOML file per circular. Format: [`job/regex_job/entry.py`](../job/regex_job/entry.py); invented examples in [`samples/entries/`](../samples/entries/) |
+| `entries/rbi/`, `entries/npci/`, `entries/sebi/`, `entries/fiu-ind/` | the reader, and you | Change entries, one TOML file per circular. Format: [`job/regex_job/entry.py`](../job/regex_job/entry.py); invented examples in [`samples/entries/`](../samples/entries/) |
 | `topics/*.toml` | you | Topic maps, one per baseline. Format: [`job/regex_job/topics.py`](../job/regex_job/topics.py) |
 | `summaries/<product>.toml` | the reader, and you | Regex's rule summary of each product, by topic: a few lines in Regex's words, each citing its paragraphs. Format: [`job/regex_job/summary.py`](../job/regex_job/summary.py); invented examples in [`samples/summaries/`](../samples/summaries/) |
 | `seen.json` | the reader | Every circular it has listed, with what it did: `before reader`, `not relevant` (and why), `waiting`, `drafted`, `listed only`, `entered`, `baseline` |
@@ -26,10 +26,10 @@ A regulator can have several baselines: RBI's deposits Directions and its KYC Di
 
 | Key | Example | Meaning |
 |---|---|---|
-| `source` | `"rbi"` | `rbi` (an RBI Master Direction's HTML page, or a rulebook RBI publishes only as a PDF), `npci` (an NPCI PDF) or `sebi` (a SEBI PDF) |
+| `source` | `"rbi"` | `rbi` (an RBI Master Direction's HTML page, or a rulebook RBI publishes only as a PDF), `npci` (an NPCI PDF), `sebi` (a SEBI PDF) or `fiu-ind` (the consolidated rules FIU-IND publishes as a PDF) |
 | `file` | `"baselines/rbi-deposits.html"` | Where the original is kept, under `raw/` and in R2. It ends in `.html` or `.pdf`, and that is how it is read: an RBI `.pdf` goes to the parser for RBI's PDF rulebooks (the NEFT Procedural Guidelines, the RTGS System Regulations, the Integrated Ombudsman Scheme) |
 | `url` | `"https://www.rbi.org.in/..."` | Where the regulator publishes it. Fetched once by setup; shown as the source link. Each baseline's is its own |
-| `valid_from` | `2025-11-28` | Optional: the date the baseline's paragraphs are in force from. Default: the issue date printed in the document. Required where the document prints none (the Integrated Ombudsman Scheme) |
+| `valid_from` | `2025-11-28` | Optional: the date the baseline's paragraphs are in force from. Default: the issue date printed in the document. Required where the document prints none (the Integrated Ombudsman Scheme). Set it for FIU-IND's rules to the date of the latest amendment the file carries: it prints only the date the rules were first made |
 | `scope` | `"any RBI circular that changes what commercial banks must do for deposit accounts"` | Optional: one line the drafting prompt adds after the baseline's products and title, saying what else is in scope for them |
 | `page` | `"https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=13157"` | RBI only, optional: the Master Direction's own page. When RBI publishes an updated version there, the reader checks it against the entries awaiting it |
 | `reissue_title` | `"Master Circular for Stock Brokers"` | SEBI only, optional: a new master circular listed with this title supersedes this baseline: the run alerts, and you load it by hand |
@@ -37,6 +37,19 @@ A regulator can have several baselines: RBI's deposits Directions and its KYC Di
 | `by_hand` | `true` | Optional: the site serves this file to a person only, so it is never fetched. RBI's PDF host answers a program with a captcha page (found 5 Dec 2026), and RBI's web pages answered GitHub's runners with 418 on 8 Dec 2026. Open `url` in a browser, save the file (a web page as "Webpage, HTML only") as `raw/<file>`, then `python -m regex_job.instance fetch-originals --list raw/new.txt` and `originals put-new raw/new.txt` to record it and keep it in R2, from where every build gets it. Until then a check or deploy stops and says so |
 
 **Adding a baseline later.** Add its `[[baseline]]` table and its topic map in a pull request (and, for an RBI Direction already amended, its published versions in `versions.toml` with their entries). A baseline or version that `originals.sha256` does not list yet is fetched once by the action: the pull request's check and the deploy fetch it for their build only, and the next nightly run fetches it, records its hash in `originals.sha256`, keeps it in R2 and commits. `python -m regex_job.instance fetch-originals` does the same by hand.
+
+**When FIU-IND's rules change.** FIU-IND replaces its PDF of the rules in place, and the amendment behind it is a gazette notification its site may never list. When the paragraphs differ from the version loaded, the run alerts once with their ids and keeps the new file as `raw/fiu-ind/<name>-<date>.pdf`, in `originals.sha256` and R2. Read the amendment in the gazette, write its entry in `entries/fiu-ind/` with those ids as its `[[paragraphs]]`, and add the file to `versions.toml`:
+
+```toml
+[[version]]
+source = "fiu-ind"                # default: rbi
+file = "fiu-ind/<name>-<date>.pdf"
+label = "October 01, 2031"        # the date the amendment took effect
+url = "https://fiuindia.gov.in/..."
+entries = ["<the entry's file name>.toml"]
+```
+
+If the change is a correction with no amendment behind it, leave it: the alert is not repeated for the same text. FIU-IND's circulars often print no number; a draft with none fails, and after three nights the run asks you to enter it by hand.
 
 With one baseline from a regulator, an entry or a rule summary can name it by its source (`baseline = "rbi"`). Once a regulator has two, the build refuses that and asks for the baseline's number.
 
@@ -58,6 +71,7 @@ Each source table present is read every night; leave one out to skip that regula
 | `products_without_rules` | none | Products from the map with no baseline yet, such as `["imps", "nach"]`: a circular about one is drafted as a standalone entry naming it, and a product with entries shows as covered |
 | `[reader.sebi] title_words` | none | As for RBI, over SEBI's circulars and master circulars listings |
 | `[reader.sebi] baseline_title`, `baseline_listed` | none | Before several baselines were allowed: `reissue_title` and `listed` of the one SEBI baseline. Still read while there is only one |
+| `[reader.fiu-ind] title_words` | none | As for RBI, over FIU-IND's What's New and Downloads pages, which also list tenders and hiring notices. With `[reader.fiu-ind]` present, each FIU-IND baseline's PDF is read again each night too |
 | `[reader.limits] drafts_per_night` | 6 | More waits for the next night |
 | `[reader.limits] summaries_per_night` | 8 | Rule summary topics drafted or redrafted a night; more wait |
 | `[reader.limits] summaries_at_once` | 30 | Topics the `summaries` mode drafts in one run; run it again for the rest |
@@ -93,7 +107,7 @@ Each source table present is read every night; leave one out to skip that regula
 |---|---|---|
 | `command` | required | `setup` (once: fetch the baselines, keep them in R2, seed the reader), `nightly`, `deploy` or `build` (check the database builds; for pull requests) |
 | `mode` | `nightly` | For `nightly`: `nightly`, `seed` (record everything listed now as seen), `no-draft` (list, fetch and keep, but call no model), `try` (draft one circular into the log only) or `summaries` (draft the rule summaries that are missing or out of date, up to `summaries_at_once`, and read no circulars) |
-| `try-source`, `try-url` | | For `try`: `rbi`, `npci` or `sebi`, and the circular's page (RBI, SEBI) or PDF (NPCI) |
+| `try-source`, `try-url` | | For `try`: `rbi`, `npci`, `sebi` or `fiu-ind`, and the circular's page (RBI, SEBI) or PDF (NPCI, FIU-IND) |
 | `dir` | `.` | The folder holding `regex.toml`, if not the repository's root |
 | `cloudflare-api-token`, `cloudflare-account-id` | required | For R2, D1 and the Worker |
 | `llm-provider` | `claude_cli` | `claude_cli` (a Claude subscription), `anthropic` (the Claude API) or `openrouter` |

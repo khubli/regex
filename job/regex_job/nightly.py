@@ -1,4 +1,4 @@
-"""The nightly reader: find what RBI, NPCI and SEBI published since the last run and enter it.
+"""The nightly reader: find what RBI, NPCI, SEBI and FIU-IND published since the last run and enter it.
 
 Run through regex_job.instance:
 
@@ -14,13 +14,13 @@ Expects raw/regex.sqlite built first (regex_job.instance build). Settings are re
 
 Each night:
 1. Read the listings of the sources [reader] names: the RBI notifications index, NPCI's UPI list for
-   this year, the first page of SEBI's circulars and master circulars. Items not in seen.json are new.
-   RBI and SEBI items whose title has none of the configured words are recorded as not relevant without
+   this year, the first page of SEBI's circulars and master circulars, FIU-IND's What's New and
+   Downloads pages. Items not in seen.json are new. RBI, SEBI and FIU-IND items whose title has none of the configured words are recorded as not relevant without
    a fetch. A SEBI reissue of a baseline master circular raises an alert for a person.
 2. Fetch each new item (a few a night, a fixed delay apart), keep the original under raw/circulars/
    for R2, read its number, date and text.
 3. Draft an entry with the configured LLM (REGEX_LLM_PROVIDER), labelled AI-drafted, into
-   entries/rbi/, entries/npci/ or entries/sebi/. A circular already entered by hand is left alone; one the
+   entries/<source>/. A circular already entered by hand is left alone; one the
    model calls not relevant is recorded with its reason; a restricted one is listed only.
 4. Read each RBI baseline's page. If RBI has published an updated version, check it against the
    AI-drafted entries awaiting it; if they agree, add it to versions.toml and originals.sha256 and
@@ -29,6 +29,9 @@ Each night:
    With [reader.rbi] amendments = true, also read RBI's list of amendment Directions and alert, once
    each, on an amendment to a loaded baseline that no entry describes: one issued before the baseline
    was loaded that the notifications index no longer shows.
+   Read each FIU-IND baseline's PDF, which FIU-IND replaces in place with no notice of what changed.
+   When its paragraphs differ from the version loaded, keep the new file and alert, once, with the ids
+   that differ: a person enters the gazette amendment behind it.
 5. Draft the rule summary (regex_job.summary) of each covered product's topics that has none, and
    redraft an AI-drafted one that is out of date because a paragraph it cites has changed, a few a
    night, into summaries/<product>.toml; then, with what the night's limit leaves, an AI-drafted one
@@ -59,7 +62,7 @@ import tempfile
 import tomllib
 import traceback
 
-from . import amend, checks, draft, entry, inbox, instance, llm, normalise, rbi_html, reader, sources, summary
+from . import amend, checks, diff, draft, entry, inbox, instance, llm, load, normalise, rbi_html, reader, sources, summary
 from .instance import add_original
 
 LIMITS = {"drafts_per_night": 6, "attempts": 3, "delay_seconds": 6, "summaries_per_night": 8, "summaries_at_once": 30}
@@ -185,6 +188,8 @@ class Run:
             lists.append(("rbi", lambda: sources.list_rbi(self.fetch)))
         if "sebi" in self.cfg:
             lists.append(("sebi", lambda: sources.list_sebi(self.fetch)))
+        if "fiu-ind" in self.cfg:
+            lists.append(("fiu-ind", lambda: sources.list_fiu(self.fetch)))
         inbox_prefix = (self.cfg.get("npci") or {}).get("inbox")
         if inbox_prefix:
             # NPCI's circulars come from the R2 inbox a person fills; NPCI's site is not asked
@@ -257,7 +262,7 @@ class Run:
     def run(self):
         items = self.list_all()
         known = self.known_numbers()
-        words = {src: [w.lower() for w in self.cfg[src]["title_words"]] for src in ("rbi", "sebi")
+        words = {src: [w.lower() for w in self.cfg[src]["title_words"]] for src in ("rbi", "sebi", "fiu-ind")
                  if (self.cfg.get(src) or {}).get("title_words")}
         reissues = [(b["reissue_title"], b.get("listed") or "", b["number"]) for b in draft.baselines_of(self.ctx, "sebi")
                     if b.get("reissue_title")]
@@ -292,6 +297,7 @@ class Run:
         if not self.args.seed:
             self.watch_rbi_version()
             self.watch_rbi_amendments()
+            self.watch_fiu_rules()
             self.answered()
             self.summaries(self.limits["summaries_per_night"])
         else:
@@ -373,6 +379,13 @@ class Run:
             text = reader.pdf_text(path)
             n = reader.sebi_circular(text)
             return {"number": n["number"], "issued": n["issued"] or it.listed, "text": text, "files": [] if text else [path]}
+        if it.source == "fiu-ind":
+            body = self.fetch.get(it.doc_url, timeout=60, accept="application/pdf")
+            if not body.startswith(b"%PDF"):
+                raise ValueError("FIU-IND file is not a PDF")
+            path = self.keep("circulars/fiu-ind/%s.pdf" % it.key.split(":", 1)[1], body)
+            text = reader.pdf_text(path)            # most of FIU-IND's circulars are scans: the model reads the file
+            return {"number": None, "issued": None, "text": text, "files": [] if text else [path]}
         if it.extra.get("r2_key"):              # put in the inbox by a person: read from R2, not from NPCI
             try:
                 body = inbox.get_object(instance.bucket(self.inst), it.extra["r2_key"])
@@ -408,7 +421,7 @@ class Run:
 
     def write_entry(self, it, out):
         e = out["entry"]
-        name = re.sub(r"^(rbi|npci|sebi)-", "", e["slug"]) + ".toml"
+        name = re.sub(r"^(rbi|npci|sebi|fiu-ind)-", "", e["slug"]) + ".toml"
         path = self.inst.entries / it.source / name
         path.parent.mkdir(parents=True, exist_ok=True)     # entries/sebi/ starts empty
         if path.exists():
@@ -472,7 +485,7 @@ class Run:
             self.alert("RBI baseline page (%s): a new version, but its label %r has no date" % (base["number"], doc.version_label))
             return
         chain = self.inst.version_chain()
-        in_chain = {n for v in chain for n in v["entries"]}
+        in_chain = {n for v in chain if v.get("source", "rbi") == "rbi" for n in v["entries"]}
         waiting = []
         for p in sorted((self.inst.entries / "rbi").glob("*.toml")):
             if p.name in in_chain:
@@ -586,6 +599,71 @@ class Run:
             if c.get("title"):
                 by_title[squash(unrevised(c["title"]))] = self.inst.rel(p)
         return by_id, by_title
+
+    # ---- 4c. FIU-IND's copy of the rules
+
+    def watch_fiu_rules(self):
+        """Each FIU-IND baseline's PDF against the version loaded: one alert for each new text, with the paragraph
+        ids that differ. The file carries no version date and the amendment is a gazette notification FIU-IND does
+        not list, so nothing is applied: a person enters it (docs/configuration.md, FIU-IND)."""
+        if "fiu-ind" not in self.cfg or "fiu-ind" in self.down:
+            return
+        for b in self.inst.baselines():
+            if b["source"] != "fiu-ind" or b.get("by_hand"):
+                continue
+            report = {"baseline": b["url"]}
+            self.report["versions"].append(report)
+            self.asked.add("fiu-ind")
+            try:
+                body = self.fetch.get(b["url"], timeout=60, accept="application/pdf")
+            except sources.FetchError as e:
+                report["result"] = "not read: FIU-IND did not answer"
+                self.unreachable("fiu-ind", "FIU-IND rules (%s): %s" % (b["url"], e))
+                return
+            with tempfile.TemporaryDirectory() as tmp:
+                path = pathlib.Path(tmp) / "rules.pdf"
+                path.write_bytes(body)
+                try:
+                    if not body.startswith(b"%PDF"):
+                        raise ValueError("not a PDF")
+                    doc = load.parse_file("fiu-ind", str(path))
+                    checks.run(doc)
+                except (checks.CheckError, ValueError) as e:
+                    self.alert("FIU-IND rules (%s): %s" % (b["url"], e))
+                    continue
+            report.update(baseline=doc.number, label=doc.version_label)
+            con = sqlite3.connect(self.inst.db)
+            try:
+                base = next((x for x in draft.baselines_of(self.ctx, "fiu-ind") if squash(x["number"]) == squash(doc.number)), None)
+                if base is None:
+                    self.alert("FIU-IND rules (%s): the file holds %s, which is not loaded" % (b["url"], doc.number))
+                    continue
+                current = [u for _, _, u in amend.in_force(con, base["document_id"]).values()]
+            finally:
+                con.close()
+            changed = [c.id for c in diff.diff(current, doc.units)]
+            state = self.state.setdefault("rules", {})
+            if not changed:
+                report["result"] = "unchanged"
+                state.pop(doc.number, None)
+                if not state:
+                    self.state.pop("rules")
+                continue
+            h = normalise.document_hash(doc.units)
+            report.update(result="changed", paragraphs=changed)
+            if (state.get(doc.number) or {}).get("hash") == h:
+                continue
+            key = "fiu-ind/%s-%s.pdf" % (draft.slug_for("fiu-ind", doc.number, ""), reader.today_in_india())
+            dest = self.inst.raw / key
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(body)
+            self.new_files.append(key)
+            add_original(self.inst, key, body)
+            state[doc.number] = {"hash": h, "file": key, "alerted": reader.today_in_india()}
+            self.alert("FIU-IND has changed its copy of %s (%s): %s. Kept as raw/%s. Find the gazette amendment behind it, "
+                       "enter it in entries/fiu-ind/ naming these paragraphs, and add the file to versions.toml with "
+                       "source = \"fiu-ind\". This alert is not repeated for this text."
+                       % (doc.title, doc.number, ", ".join(changed[:40]) + (" and %d more" % (len(changed) - 40) if len(changed) > 40 else ""), key))
 
     # ---- 5. rule summaries
 
@@ -736,7 +814,7 @@ def markdown(r):
             am["listed"], am["of_baselines"], len(am["missed"])))
     for v in r.get("versions") or []:
         if v.get("result"):
-            out.append("- RBI baseline page, %s: %s (%s)" % (v["baseline"], v["result"], v.get("label")))
+            out.append("- Baseline page, %s: %s%s" % (v["baseline"], v["result"], " (%s)" % v["label"] if v.get("label") else ""))
     sm = r.get("summaries") or {}
     for d in sm.get("drafted", []):
         out.append("- Rule summary %s / %s: %s, %d lines%s" % (d["product"], d["topic"], d["why"], d["lines"],
@@ -768,6 +846,8 @@ def try_one(inst, args):
         m = re.search(r"_(\d+)\.html", url)
         key = "sebi:%s" % (m.group(1) if m else "try")
         it = sources.Item(source="sebi", key=key, title="", url=url, doc_url=url)
+    elif src == "fiu-ind":
+        it = sources.Item(source="fiu-ind", key="fiu-ind:try", title=pathlib.PurePosixPath(url).name, url=url, doc_url=url)
     else:
         it = sources.Item(source="npci", key="npci:try", title=pathlib.PurePosixPath(url).name, url=url, doc_url=url)
     got = run.read(it)

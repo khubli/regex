@@ -56,6 +56,38 @@ class ListTest(unittest.TestCase):
         self.assertEqual(items[1].url, "https://www.sebi.gov.in/legal/circulars/mar-2031/review-of-the-framework-for-lighthouse-funds_9202.html")
         self.assertEqual(items[0].extra["kind"], "circulars")
 
+    def test_fiu_news(self):
+        items = sources.parse_fiu_news((LISTINGS / "saltmarsh-news.html").read_bytes())
+        self.assertEqual([(i.key, i.listed) for i in items],
+                         [("fiu-ind:lanterntender12112031", "2031-11-12"), ("fiu-ind:lanterntenderappendix12112031", "2031-11-12"),
+                          ("fiu-ind:addendum", "2031-11-01"),          # no date in its name: the month it is listed under
+                          ("fiu-ind:wk05112031", "2031-11-05"), ("fiu-ind:fog-notice-2012031", "2031-10-01")])
+        self.assertEqual(items[0].title, "Tender for lantern oil")     # the size is not part of the title
+        self.assertEqual(items[1].title, "Appendix A")                 # an unclosed link does not take the next one's text
+        self.assertEqual(items[3].title, "2nd revision of the circular for registration of wharf keepers")
+        self.assertEqual(items[4].doc_url, "https://fiuindia.gov.in/pdfs/quicklinks/Fog%20Notice%202012031.pdf")
+
+    def test_fiu_downloads_adds_what_the_news_leaves_out(self):
+        pages = {sources.FIU_NEWS: "saltmarsh-news.html", sources.FIU_DOWNLOADS: "saltmarsh-downloads.html"}
+
+        class Site:
+            def get(self, url, **kw):
+                return (LISTINGS / pages[url]).read_bytes()
+        items = sources.list_fiu(Site())
+        self.assertEqual([i.key for i in items][5:], ["fiu-ind:log-format-guide-3-1", "fiu-ind:guidelines-groups"])
+        self.assertEqual(items[5].doc_url, "https://fiuindia.gov.in/pdfs/downloads/Log%20Format%20Guide%203.1.pdf")
+        self.assertIsNone(items[6].listed)
+        self.assertEqual(items[3].listed, "2031-11-05")                # on both pages: What's New is kept
+
+    def test_fiu_pages_that_changed_shape_fail(self):
+        moved = "<html><body><p>We have moved.</p></body></html>"
+        news = (LISTINGS / "saltmarsh-news.html").read_text()
+        for page in (moved, news.replace(".pdf", ".aspx"), news.replace("<b>November 2031</b>", "<b>Latest</b>")):
+            with self.assertRaises(sources.SourceError):
+                sources.parse_fiu_news(page)
+        with self.assertRaises(sources.SourceError):
+            sources.parse_fiu_downloads(moved)
+
     def test_sebi_list_that_changed_shape_fails(self):
         with self.assertRaises(sources.SourceError):
             sources.parse_sebi_list("<html><table><tr><td>Nothing here</td></tr></table></html>")

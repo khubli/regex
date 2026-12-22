@@ -11,7 +11,7 @@ flowchart LR
     sums[("summaries/<br/>rule summaries")]
     seen[("seen.json<br/>what the reader has seen")]
   end
-  regs[["Regulators' sites<br/>RBI · NPCI · SEBI"]]
+  regs[["Regulators' sites<br/>RBI · NPCI · SEBI · FIU-IND"]]
   model[["Your model<br/>Claude · OpenRouter"]]
   r2[("Your R2 bucket<br/>originals, private")]
   subgraph night["Every night: GitHub Actions running khubli/regex"]
@@ -51,11 +51,11 @@ The **setup** workflow fetches each baseline named in `regex.toml` once, three r
 
 ## 1. List
 
-Each night the reader reads the lists the regulators publish: RBI's notifications index, NPCI's UPI circulars for the year (from the JSON its own page loads), and the first page of SEBI's circulars and master circulars. A circular already in `seen.json` is skipped. An RBI or SEBI circular whose title has none of your configured words is recorded as not relevant without being fetched. A list that comes back in a shape the reader doesn't recognise raises an alert: it is never read as "nothing new". A site that doesn't answer (a timeout, an error, a block page) is not asked again that night and is noted in `seen.json` with the day it went down. The first day shows in the run summary only, since regulators' sites have outages of a night; if it is still down the next day the run alerts once, and not again until it answers. What it published meanwhile is read when it answers, as long as it is still on its list.
+Each night the reader reads the lists the regulators publish: RBI's notifications index, NPCI's UPI circulars for the year (from the JSON its own page loads), the first page of SEBI's circulars and master circulars, and FIU-IND's What's New and Downloads pages. A circular already in `seen.json` is skipped. An RBI, SEBI or FIU-IND circular whose title has none of your configured words is recorded as not relevant without being fetched. A list that comes back in a shape the reader doesn't recognise raises an alert: it is never read as "nothing new". A site that doesn't answer (a timeout, an error, a block page) is not asked again that night and is noted in `seen.json` with the day it went down. The first day shows in the run summary only, since regulators' sites have outages of a night; if it is still down the next day the run alerts once, and not again until it answers. What it published meanwhile is read when it answers, as long as it is still on its list.
 
 ## 2. Fetch
 
-A few new circulars a night, a fixed delay apart. RBI circulars are read from their HTML pages, NPCI and SEBI circulars from their PDFs. Each original is kept under `raw/circulars/` and copied to your R2 bucket. A circular NPCI lists without a document (a restricted one) is entered as "exists, restricted", with no content.
+A few new circulars a night, a fixed delay apart. RBI circulars are read from their HTML pages, NPCI, SEBI and FIU-IND circulars from their PDFs. Each original is kept under `raw/circulars/` and copied to your R2 bucket. A circular NPCI lists without a document (a restricted one) is entered as "exists, restricted", with no content.
 
 ## 3. Draft and check
 
@@ -74,6 +74,8 @@ RBI publishes an updated version of the Direction when an amendment takes effect
 A baseline you load from a recent version doesn't carry an amendment issued earlier that takes effect later, and RBI's notifications index has long moved past it. With `[reader.rbi] amendments = true` the reader also reads RBI's list of amendment Directions each night and alerts, once each, on any amendment to a loaded baseline that no entry describes. You enter it by hand with its paragraphs awaiting, or mark it `in baseline` in `seen.json` if the version you loaded already carries it.
 
 NPCI and SEBI circulars that don't name a paragraph of the baseline are entered as standalone changes, linked to the circular they build on. SEBI reissues its master circular about once a year; the reader alerts when it does, and the new one is loaded as the next baseline.
+
+FIU-IND keeps the anti-money-laundering rules as one PDF it replaces in place. The reader reads it again each night, compares it paragraph by paragraph with the version loaded, and alerts once with the paragraphs that differ; you enter the gazette amendment behind the change ([configuration](configuration.md)).
 
 The run then rebuilds the database to check everything still loads, commits `seen.json`, the entries and any new version to your repository, and deploys. A run that needs a person still commits what worked, so the next night doesn't repeat it, and then fails, so GitHub emails you.
 
