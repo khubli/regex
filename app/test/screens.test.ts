@@ -255,6 +255,13 @@ test("a standalone circular has no paragraphs and says the circular is the sourc
   assert.doesNotMatch(body, /<h2>Old and new text/);
 });
 
+test("an entry on a loaded rulebook's own issue says its text is held in full", async () => {
+  const own = demoDb("UPDATE change SET document_id = (SELECT id FROM document WHERE type = 'baseline' ORDER BY id LIMIT 1) WHERE slug = 'tidepay-oc-12'");
+  const body = await (await handle(new Request("https://regex.test/changes/tidepay-oc-12"), own, TODAY)).text();
+  assert.match(body, /No paragraph of another rulebook\. Regex holds these Directions in full/);
+  assert.doesNotMatch(body, /A standalone circular/);
+});
+
 test("paragraph page lists every version, the one in force marked", async () => {
   const deposits = (await get("/products/term-deposits/disclosures")).body;
   const id = deposits.match(/href="\/paragraphs\/(\d+)"[^>]*>4\(2\)</)![1];

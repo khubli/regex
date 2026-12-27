@@ -170,6 +170,15 @@ class ChangedRowsTest(unittest.TestCase):
         self.same(d1, self.con)
         self.assertEqual(counts["paragraph"]["deleted"], 0)
 
+    def test_a_circular_that_becomes_a_loaded_rulebook(self):
+        """Its entry was deployed first; now the rulebook itself is loaded, and the entry describes its issue."""
+        before = self.dump(self.con)
+        self.con.execute("UPDATE document SET type = 'baseline', content_hash = 'loaded' WHERE circular_number = 'HPC/TIDE/OC-12/2026-27'")
+        self.con.commit()
+        d1, _ = self.deploy(before)
+        self.assertEqual(d1.execute("SELECT d.type FROM change c JOIN document d ON d.id = c.document_id WHERE c.slug = 'tidepay-oc-12'").fetchall(),
+                         [("baseline",)])
+
     def test_only_what_differs_is_written_and_the_result_matches_the_build(self):
         before = self.dump(self.con)
         d1 = self.d1(before)

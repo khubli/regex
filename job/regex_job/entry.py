@@ -14,7 +14,7 @@
     title = "..."
     issued = 2031-07-10
     url = "https://..."
-    type = "amendment"                # or standalone, draft
+    type = "amendment"                # or standalone, draft, or baseline: the issue of a rulebook that is loaded
     access = "public"                 # or restricted: listed, no entry text needed
 
     [amends]
@@ -149,6 +149,8 @@ def check(raw: dict) -> dict:
         raise EntryError("a paragraph is named twice")
     if ids and not e["baseline"]:
         raise EntryError("paragraphs are named but [amends] gives no baseline")
+    if e["circular"]["type"] == "baseline" and (ids or e["baseline"] or restricted):
+        raise EntryError("an entry on a baseline's own issue amends nothing and names no paragraphs")
     if restricted and e["awaiting"]:
         raise EntryError("a restricted circular is listed without content")
 

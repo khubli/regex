@@ -265,3 +265,13 @@ Run on 2026-12-22 from a cloud container whose network allows RBI's site: one re
 - **The list of Master Directions is not a list of what is in force.** RBI still lists its Master Directions on Export and on Import, but a circular of 16 Jan 2026 says both are superseded from 1 Oct 2026 by the Foreign Exchange Management (Export and Import of Goods and Services) Regulations, 2026. The Regulations are published as a notification, not on the Master Directions list, so they are the baseline and there is no versions page to watch.
 - **Reporting under FEMA is a PDF only,** on the host that shows programs a captcha page, so it waits for a download by hand.
 - **In force from.** These Master Directions carry their first issue date (2015 to 2017), not the date of the text shown, so the baseline's `valid_from` is the date of the last update.
+
+## RBI's consolidated payments Directions
+
+Run on 2026-12-27 from a cloud container whose network allows RBI's site: one request per page, at least six seconds apart, until RBI answered 418 to a request for one of the repealed circulars; nothing was asked after that.
+
+- **A consolidation in progress.** Between 27 Nov and 24 Dec 2026 RBI's payments department issued Directions that repeal 61 of its circulars between the five read here: operational governance, customer protection, miscellaneous, card transactions, and cash at ATMs and point of sale terminals. None of them repeals a loaded baseline. The three of 24 Dec say a reference to a repealed circular now means the new Directions; the two of 27 Nov do not say so.
+- **Two new layouts.** Three number paragraphs 5, 5.8, (a), (i), (A); the parser failed two of them on duplicate ids. One has sections lettered A to Q, in which the parser found no paragraph at all, and passed no check. The fifth passed with its lettered items buried in their section. With `rbi_payments` all five pass every check: 215, 49, 101, 110 and 45 units. The four payments baselines loaded before parse as they did.
+- **Mostly not new rules.** Eight repealed circulars were compared, and their limits, deadlines and compensation carried over. RBI's site then answered 418, so the rest were not. An entry on a consolidation must say so: "none" in a Key numbers table's Before column was wrong.
+- **RBI's own slips.** One paragraph refers to an 8.3 that does not exist; another gives the customer protection Directions a different title. Both are kept as published.
+- **How two were missed.** The reader skips a notification whose title has none of an instance's configured words, and does not look again when words are added later. Two of the five were skipped that way.
