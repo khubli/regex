@@ -553,6 +553,7 @@ ${d.links.length ? html`<section><h2>Related circulars</h2><ul class="plain">${d
 ${amendsList([...d.paras.map((p) => ({ para_id: p.para_id, paragraph_id: p.paragraph_id, label: op(p) })),
       ...awaiting.map((a) => ({ para_id: a.para_id, paragraph_id: a.paragraph_id, label: pending(a) }))])}
 ${awaiting.length ? html`<p class="verify verify-awaiting">Named by the circular. The regulator's updated text is not published yet; old and new text appear here once it is, checked against this entry.</p>` : ""}`
+    : c.doc_type === "baseline" ? html`<p>No paragraph of another rulebook. Regex holds these Directions in full, by paragraph, under the products below.</p>`
     : html`<p>No paragraph of a baseline. ${c.doc_type === "standalone" ? "A standalone circular: the circular as a whole is the source." : ""}</p>`}</section>
 <section class="field"><h2>Products</h2><p>${d.tags.map((t) => html`<a class="chip product" href="${t.href ?? `/products/${productSlug(t.product)}`}">${productName(t.product)}${t.topic ? ` · ${t.topic}` : ""}</a>`)}</p></section>
 ${c.depends_number ? html`<section class="field"><h2>Depends on</h2><dl class="plain"><dt>Depends on</dt><dd>${c.depends_title ?? c.depends_number} (${c.depends_number})${c.depends_url ? html`, <a href="${c.depends_url}" rel="noopener">original</a>` : ""}</dd></dl></section>` : ""}

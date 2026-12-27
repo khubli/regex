@@ -10,6 +10,8 @@ Planning and the four spikes are done. Build step 1 is done: both baselines load
 
 FIU-IND is the fourth regulator (22 Dec 2026), source key `fiu-ind`: `regex_job.fiu_pdf` reads the consolidated Prevention of Money-laundering (Maintenance of Records) Rules, under KYC and AML; the nightly reader lists its circulars and compares its copy of the rules, replaced in place, with the version loaded (technical design, "FIU-IND").
 
+RBI's payments consolidation (27 Dec 2026): five Directions that replace 61 circulars are baselines, in two page layouts read by `regex_job.rbi_payments`, which `rbi_html` hands over to; an entry on a loaded rulebook's own issue has type `baseline` (technical design, "RBI's consolidated payments Directions").
+
 IMPS and NACH (22 Dec 2026): NPCI's consolidated circulars for both are baselines, read by `npci_pdf`, which now keeps NPCI's misprinted numbers as printed (`PART IV-2`; clauses 8.1 to 8.3 under section 7); NPCI circulars and baselines are added by hand.
 
 ## Hard rules

@@ -219,6 +219,19 @@ RBI's Master Directions under FEMA, and the FEMA Regulations, are web pages on t
 | In force from | A Master Direction carries the date it was first issued (2015 to 2017), not that of the text shown, so its `[[baseline]]` sets `valid_from` to the last update. Regulations set it to the date they commence |
 | Published versions | A Master Direction is updated in place at its own address (`page`). Regulations are a notification with no versions page: a change arrives as amendment Regulations, which the reader lists |
 
+### RBI's consolidated payments Directions (27 Dec 2026)
+
+RBI's payments department is folding its circulars into Directions. They are web pages on the same site as the rest, but number their paragraphs in two ways the 2025 Directions do not. `rbi_html.parse` asks `regex_job.rbi_payments` for the page's layout, after the FEMA check, and hands the page over when it is one of the two; every other page takes the path it always did.
+
+| | Decimal layout | Lettered layout |
+| --- | --- | --- |
+| Paragraph numbering | A numbered section in a heading, paragraphs `5.8`, then `5.8(a)`, `5.8(a)(i)`, `5.8(a)(i)(A)`; a section can hold lettered items directly (`4(a)`) | Sections lettered A to Q, items `F(a)`, `F(d)(i)` |
+| Placing a marker | Only when it is the next one expected in an open series, or the first of a new one, as for FEMA | The same |
+| Tables and footnotes | A table whose first row is its caption belongs to the section the caption names; other tables to the paragraph above. Footnotes go with the paragraph that carries the mark | The same |
+| Annexes | Links to PDFs on the host that shows programs a captcha page; not loaded | The same |
+
+A rulebook that arrives this way is both a circular that needs an entry (what it replaces, what is new) and a baseline. Its entry has `type = "baseline"`: it names no paragraphs, amends nothing, and attaches to the loaded document, whose text the change page points to. An entry of any other type with a loaded baseline's number is refused.
+
 ### FIU-IND (added 22 Dec 2026)
 
 FIU-IND does two things for Regex: it publishes the anti-money-laundering rules as amended, and it issues a few circulars and guidelines a year.
@@ -298,7 +311,7 @@ Until the AI steps exist (build step 2), an entry is a hand-written TOML file an
 4. Changed paragraphs get a new version from the regulator's text (origin regulator, verified), dated from the entry's effective date; the entry is linked to the version before and after.
 5. The regulator's amendment endnotes are checked as a second opinion: a changed paragraph with no endnote, or with endnote dates that differ from the entry, is reported as a warning.
 
-Several entries can share one published version, since two amendments can take effect between two versions. A standalone or restricted circular is entered without a version. Running the command again refreshes an entry's text and leaves applied versions alone. The file format is described in `job/regex_job/entry.py`.
+Several entries can share one published version, since two amendments can take effect between two versions. A standalone or restricted circular is entered without a version. Running the command again refreshes an entry's text and leaves applied versions alone. The issue of a rulebook that is itself loaded is entered with type `baseline` and attaches to the loaded document ("RBI's consolidated payments Directions"). The file format is described in `job/regex_job/entry.py`.
 
 Each operation has a type (substitute, insert, delete) and a scope:
 

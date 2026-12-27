@@ -63,15 +63,19 @@ are laid out like an as-issued Direction, with a few more shapes:
     <hr> <p class=head>Annex ...      an annex after the body is a unit, A1, its lines kept whole
     DoR.ORG.REC.271/26-01-001/2026-27 a department reference is the number when there is no RBI/ one
 
+RBI's consolidated payments Directions (November and December 2026) number their paragraphs "5.8.", "a)" and
+"(i)", or "F.", "(a)" and "i.": they are handed to rbi_payments.
+
 Footnotes at the foot of an as-issued paper ("<p class=footnote><sup>4</sup> ...") are the regulator's
 text, as in a headed document, and go with the unit that carries their marker.
 """
 import datetime
 import re
+import sys
 
 import bs4
 
-from . import rbi_fema
+from . import rbi_fema, rbi_payments
 from .checks import ROMAN
 from .model import Footnote, ParsedDocument, Unit
 from .normalise import key, squash
@@ -218,6 +222,11 @@ def parse(html: bytes | str) -> ParsedDocument:
     body = _body(soup)
     if rbi_fema.is_fema(body):              # a foreign exchange rulebook, numbered its own way
         return rbi_fema.parse(body)
+    children = list(body.children)
+    cover = _cover_end(children)
+    payments = rbi_payments.layout(children[cover:], _is_head, _plain_text)
+    if payments:                            # a consolidated payments Direction, numbered 5.8 a) (i) or F (a) i.
+        return rbi_payments.parse(children, payments, cover, sys.modules[__name__])
     doc = ParsedDocument(source="rbi")
     captured = []                 # every piece of source text we account for
     chapter = section = None
@@ -229,7 +238,6 @@ def parse(html: bytes | str) -> ParsedDocument:
     seen_title = False
     toc_skipped = False
     left_out = 0                  # letters and digits of the source left out by rule (contents, covering letter)
-    children = list(body.children)
     source_chars = len(key(_plain_text(body)))
     annex = None                  # the annexure unit whose lines are running
     annexes = 0
@@ -243,7 +251,6 @@ def parse(html: bytes | str) -> ParsedDocument:
     reference = None              # a department reference, the number when there is no RBI/ one
     ids = set()
 
-    cover = _cover_end(children)
     if cover:
         lines = 0
         for el in children[:cover]:

@@ -23,15 +23,17 @@ What is built, where things stand, and what comes next. The decisions behind eac
 | SEBI's wealth side | Three more SEBI master circulars: investment advisers, portfolio managers and alternative investment funds, with the eleven circulars SEBI has issued since that change them. The reader also alerts when SEBI updates a master circular in place, as it does the AIF one | 22 Dec |
 | FIU-IND | A fourth regulator: a parser for the consolidated anti-money-laundering rules, its circulars in the nightly reader, and a nightly comparison of FIU-IND's copy of the rules, which it replaces in place, with the version loaded | 22 Dec |
 | IMPS and NACH | NPCI's two consolidated circulars as baselines, and twenty circulars from April 2025 to November 2026 that stay in force, among them the dispute rules, bulk payments, the new mandate form and settlement on realisation | 22 Dec |
+| RBI's payments consolidation | Five Directions that replace 61 payments circulars, as baselines: operational governance, customer protection, miscellaneous, card transactions, and cash at ATMs and point of sale terminals. Two more page layouts, and an entry type for a rulebook's own issue | 27 Dec |
 | Structured entries | From the UX review: entries with a lead line, themed points and a Key numbers table; System impact as a checklist; Copy as Markdown; abbreviations defined on tap; drafting prompt v5 and shorter rule-summary lines (v2) | 11 Dec |
 | Search | A search box in the header over change entries, products and topics, and the rules in force today, on the MCP server's word search (UX review, fix 4) | 11 Dec |
 
 ### Products covered
 
-Twenty-six products from thirty-six baselines (twenty-six RBI, three NPCI, six SEBI, one FIU-IND):
+Twenty-six products from forty-one baselines (thirty-one RBI, three NPCI, six SEBI, one FIU-IND):
 
 | Sector | Product | Baselines |
 | --- | --- | --- |
+| Banking | Payments and Cards | RBI's payments consolidation (27 Dec): Operational Governance, Digital Payments - Customer Protection, Payment Systems - Miscellaneous, Card-based transaction, and Cash Withdrawal Directions, 2026, each on the products it reaches; also on CASA, FX, and four of the products across all sectors |
 | Banking | CASA, Term deposits | RBI Interest Rate on Deposits Directions, 2025; RBI Master Direction - Deposits and Accounts (FEMA): NRE, NRO, FCNR(B) and resident foreign currency accounts (22 Dec) |
 | Banking | Loans | RBI Interest Rates on Advances Directions, 2025 (29 Nov); RBI Credit Facilities Directions, 2025 (2 Dec); RBI Credit Information Reporting Directions, 2025 (22 Dec) |
 | Banking | Trade finance | RBI Credit Facilities Directions, 2025: bills, export credit, guarantees (2 Dec); Foreign Exchange Management (Export and Import of Goods and Services) Regulations, 2026 (22 Dec) |
@@ -167,4 +169,4 @@ Status is as of 19 Dec 2026: **done**, **partial** (some of it is built, as desc
 
 | Feature | Status | What Regex has today |
 | --- | --- | --- |
-| RBI end to end for at least one segment, plus SEBI, NPCI, IRDAI, PFRDA, FIU-IND and MCA where they overlap | Partial | Twenty-six RBI baselines for commercial banks (Products covered, above), one NPCI, six SEBI and one FIU-IND. The rest of RBI's commercial bank Directions, and its FEMA Directions on reporting, external borrowing and investment, are not loaded, so no segment is end to end yet. IRDAI is parked, and PFRDA and MCA are not started (What to cover next) |
+| RBI end to end for at least one segment, plus SEBI, NPCI, IRDAI, PFRDA, FIU-IND and MCA where they overlap | Partial | Thirty-one RBI baselines for commercial banks (Products covered, above), one NPCI, six SEBI and one FIU-IND. The rest of RBI's commercial bank Directions, and its FEMA Directions on reporting, external borrowing and investment, are not loaded, so no segment is end to end yet. IRDAI is parked, and PFRDA and MCA are not started (What to cover next) |

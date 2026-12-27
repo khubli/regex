@@ -10,6 +10,8 @@ Invented documents for tests and the demo. Nothing here comes from a real regula
 | `meridia-lantern-lending-directions.html` | A fourth Master Direction, on lending, in an updated version that prints its amendments in place: brackets after numbered markers, inserted paragraphs and items (4A, (iiia)), a renumbered first item | Hand-written |
 | `meridia-lantern-exchange-directions.html` | The central bank's Master Direction under its foreign exchange law, updated in place: Parts and sections that restart their numbering, inserted and removed paragraphs, amendment and explaining notes, an annex | Hand-written |
 | `meridia-lantern-exchange-regulations.html` | Regulations under the same law, as amended, with inserted definitions and a schedule | Hand-written |
+| `meridia-lantern-operator-directions.html` | The central bank's consolidated payments Directions, as issued: sections with decimal paragraphs, then (a), (i) and (A) items, a captioned table, a footnote, a repeal table | Hand-written |
+| `meridia-lantern-token-directions.html` | The same, in the layout whose sections are lettered | Hand-written |
 | `make_harbourline_pdf.py` (second file) | `harbourline-funds-master-circular.pdf`: the same securities regulator's master circular in chapters, like the mutual funds and depositories ones | Run the script; the tests build it |
 | `make_harbourline_pdf.py` (third and fourth files) | `harbourline-pilots-master-circular.pdf` and `harbourline-managers-master-circular.pdf`: the layouts of the investment advisers and portfolio managers master circulars | Run the script; the tests build them |
 | `make_beacon_pdfs.py` | Two rulebooks a central bank publishes only as PDFs, like RBI's RTGS System Regulations (chapters: `beacon-settlement-regulations.pdf`) and NEFT Procedural Guidelines (sections with (i) and (a) items: `lamp-transfer-guidelines.pdf`) | Run the script; the tests build them |
@@ -23,4 +25,4 @@ Invented documents for tests and the demo. Nothing here comes from a real regula
 | `listings/` | A central bank's notifications index and notification page, a payment operator's JSON circulars list, and a government office's What's New and Downloads pages | Hand-written; the nightly reader's tests |
 | `make_demo_db.py` | The database the app reads | Builds a SQLite file from everything above; the app's tests and local runs use it |
 
-Cases covered are listed at the top of `job/tests/test_rbi_html.py`, `test_rbi_fema.py`, `test_rbi_pdf.py`, `test_npci_pdf.py` and `test_fiu_pdf.py`.
+Cases covered are listed at the top of `job/tests/test_rbi_html.py`, `test_rbi_fema.py`, `test_rbi_payments.py`, `test_rbi_pdf.py`, `test_npci_pdf.py` and `test_fiu_pdf.py`.

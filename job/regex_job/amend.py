@@ -45,9 +45,13 @@ def _source_id(con, name):
 
 
 def _document(con, d, *, refresh):
-    """Find or add a document we hold no paragraphs for. Returns its id."""
+    """Find or add a document we hold no paragraphs for. Returns its id. An entry on a rulebook's own issue
+    (circular type "baseline") finds the loaded rulebook, and leaves its row as the load wrote it."""
     source_id = _source_id(con, d["source"])
     doc_id = _one(con, "SELECT id FROM document WHERE source_id = ? AND circular_number = ?", source_id, d["number"])
+    own_issue = refresh and d["type"] == "baseline"
+    if doc_id is None and own_issue:
+        raise AmendError("%s is not a loaded baseline: give the circular another type" % d["number"])
     if doc_id is None:
         return con.execute(
             "INSERT INTO document (source_id, circular_number, title, issued_date, type, source_url, content_hash, access) "
@@ -55,7 +59,11 @@ def _document(con, d, *, refresh):
             (source_id, d["number"], d["title"] or d["number"], d["issued"], d["type"], d["url"], EMPTY_HASH, d["access"])).lastrowid
     if refresh:
         if _one(con, "SELECT type FROM document WHERE id = ?", doc_id) == "baseline":
-            raise AmendError("%s is a loaded baseline, not a circular an entry can describe" % d["number"])
+            if not own_issue:
+                raise AmendError("%s is a loaded baseline: an entry on its own issue has type = \"baseline\"" % d["number"])
+            return doc_id
+        if own_issue:
+            raise AmendError("%s is not a loaded baseline: give the circular another type" % d["number"])
         con.execute("UPDATE document SET title = ?, issued_date = ?, type = ?, source_url = ?, access = ? WHERE id = ?",
                     (d["title"], d["issued"], d["type"], d["url"], d["access"], doc_id))
     return doc_id

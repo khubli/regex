@@ -231,6 +231,25 @@ class AmendTest(unittest.TestCase):
         self.assertEqual(self.rows("SELECT COUNT(*) FROM change_paragraph")[0][0], 0)
         self.assertEqual(self.rows("SELECT COUNT(*) FROM document")[0][0], 4)      # no stub added for the loaded baseline
 
+    def own_issue(self, **circular):
+        raw = {"slug": "meridia-directions-2031", "title": "Jar rules brought together", "what_changed": "One set of Directions.",
+               "circular": {"source": "rbi", "number": "CBM/DOR/2031-32/41", "title": "Another title", "issued": "2031-04-28",
+                            "url": "https://example.invalid/other", "type": "baseline", **circular}}
+        return entry.check(raw)
+
+    def test_an_entry_on_a_loaded_rulebooks_own_issue(self):
+        before = self.rows("SELECT * FROM document")
+        amend.run(self.db, [self.own_issue()])
+        self.assertEqual(self.rows("SELECT * FROM document"), before)       # the rulebook's row is left as loaded
+        self.assertEqual(self.rows("SELECT d.type FROM change c JOIN document d ON d.id = c.document_id"), [("baseline",)])
+        with self.assertRaisesRegex(amend.AmendError, "is a loaded baseline"):
+            amend.run(self.db, [self.own_issue(type="standalone")])
+        with self.assertRaisesRegex(amend.AmendError, "is not a loaded baseline"):
+            amend.run(self.db, [self.own_issue(number="CBM/DOR/2031-32/999")])
+        with self.assertRaisesRegex(entry.EntryError, "amends nothing"):
+            entry.check({"slug": "x", "title": "x", "what_changed": "x", "amends": {"baseline": "rbi"},
+                         "circular": {"source": "rbi", "number": "1", "title": "x", "type": "baseline"}})
+
     def test_command_line_output_has_no_document_text(self):
         page = pathlib.Path(self.dir.name) / "june.html"
         page.write_bytes(self.versions["June 01, 2031"])
