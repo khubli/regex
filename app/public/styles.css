@@ -416,6 +416,8 @@ th, td { text-align: left; vertical-align: top; padding: var(--s-2) var(--s-3); 
 .interp .label { color: var(--interp); }
 .change-para { margin-bottom: var(--s-4); overflow: hidden; }
 .change-para h3 { display: flex; gap: var(--s-3); align-items: baseline; padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--line); font: 500 15px/1.4 var(--font-text); letter-spacing: 0; }
+.verify + .change-para { margin-top: var(--s-4); }
+.more-paras > summary { cursor: pointer; color: var(--action); min-height: 44px; display: flex; align-items: center; }
 .change-para > .verify { margin: 0 var(--s-4) var(--s-4); }
 .sbs { display: grid; grid-template-columns: 1fr 1fr; }
 .sbs .col { padding: var(--s-3) var(--s-4) var(--s-4); min-width: 0; }

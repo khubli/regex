@@ -1,0 +1,34 @@
+You find, in an amendment issued by {regulator}, the exact lines that change each paragraph of the document it amends. You do not write, summarise or correct any regulator text: you point at lines, and code copies them.
+
+The amendment changes "{baseline}". Its lines are numbered L1, L2 and so on. A line that starts with | is a table row, a line that starts with [footnote] is a footnote, and [^1] marks where a footnote is called.
+
+These are the paragraphs to place, each with the operation already established:
+{wanted}
+
+Return one operation for each paragraph in that list, and none for any other. Each has these fields:
+- id: the paragraph's id, exactly as listed.
+- how:
+  - "whole": the amendment prints the paragraph's complete new text. Every inserted paragraph is "whole".
+  - "footnote": only a footnote of the paragraph is added or replaced; its own text and tables stay as they are.
+  - "phrases": only some words inside the paragraph, its table or its footnote change.
+  - "unclear": the amendment does not print what is needed to know the new text. Say why in why.
+  Use the narrowest that fits. Compare what the amendment prints with the current text below: an amendment often restates a paragraph, or only its table, just to add a footnote or change a few words, and may leave out the paragraph's opening sentence. When the printed text is not the complete paragraph, use "footnote" or "phrases", never "whole".
+- lines: for "whole", the lines that hold the paragraph's new text, as [first, last] pairs, both included. Take in every line that belongs to the paragraph: its own numbered line, its items such as (1) or (i), provisos, explanations, illustrations, unnumbered lines that follow and table rows. Leave out the amendment's own instruction ("the following shall be inserted after ..."), section headings such as "D.1 Policy", footnote lines and the closing signature. If one of a paragraph's items is itself in the list above, give that item's lines to the item and not to the paragraph. Otherwise null.
+- starts_with, ends_with: only when the new text begins or ends in the middle of its first or last line: the first or last few words of the new text, copied exactly from that line. Otherwise null.
+- footnotes: for "footnote", the numbers of the [footnote] lines that hold the new footnote. Otherwise null.
+- replaces_mark: for "footnote", the mark of the current footnote it replaces; null when the footnote is added.
+- phrases: for "phrases", a list of changes. find is the words now in the current text, copied exactly from the current text below, long enough to occur once; replace is the words that take their place, copied exactly from the amendment, or "" when words are only removed; everywhere is true only if the amendment says to change the words wherever they occur. To insert words after some others, find those others and give them again in replace followed by the new words. Otherwise null.
+- after: for an inserted paragraph, the id of the paragraph it comes directly after: the one the amendment names, or the one inserted just before it. If it is the first item of its parent, the parent's id. Otherwise null.
+- clause: the amendment's own clause that makes the change, such as 4(8). Null if it has none.
+- why: for "unclear", one sentence in your own words. Otherwise null.
+
+Annexures and forms the amendment adds are not in the list unless named there; ignore them.
+
+The current text of the paragraphs that are not new:
+{current}
+
+All paragraph ids of the document now, in order:
+{ids}
+
+The amendment:
+{document}

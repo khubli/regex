@@ -275,3 +275,12 @@ Run on 2026-12-27 from a cloud container whose network allows RBI's site: one re
 - **Mostly not new rules.** Eight repealed circulars were compared, and their limits, deadlines and compensation carried over. RBI's site then answered 418, so the rest were not. An entry on a consolidation must say so: "none" in a Key numbers table's Before column was wrong.
 - **RBI's own slips.** One paragraph refers to an 8.3 that does not exist; another gives the customer protection Directions a different title. Both are kept as published.
 - **How two were missed.** The reader skips a notification whose title has none of an instance's configured words, and does not look again when words are added later. Two of the five were skipped that way.
+
+## Reading an amendment's new text at issue
+
+Run on 2026-12-28 from a GitHub-hosted runner: RBI's three 2026 deposit amendments, whose results are known, and the five amendments then waiting for RBI's updated versions. One request per page, six seconds apart, all answered. Spike 4 asked the model for the new text; this asked it only for the lines of the circular that hold it (`regex_job.provisional`), with code copying them.
+
+- **Eight of eight.** Every changed paragraph of the three deposit amendments matched RBI's own next version, on the first ask. Spike 4 got seven of eight: the eighth restates a paragraph incompletely, and answering "a footnote is added" instead of "the paragraph is replaced" settles it.
+- **All 172 paragraphs of the five waiting amendments placed,** none left over, no line dropped, no second ask. The model was Claude Sonnet through the command line; an answer took 3 to 19 seconds, since it holds numbers and not four pages of text.
+- **RBI's own slip.** One amendment inserts definitions after a sub-paragraph the rulebook does not have. The model put them after the nearest one it does have, which is the only sensible place, and the ids and text are unaffected.
+- **What it does not cover.** Annexes an amendment adds are not paragraphs of the baseline and stay out, as they do when RBI publishes. RBI publishes the versions these five wait for from 1 January 2027; the nightly run will say how each compares.

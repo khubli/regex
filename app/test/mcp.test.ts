@@ -140,6 +140,17 @@ test("get_change keeps regulator text, Regex's summary and its interpretation ap
   assert.ok(!("system_impact" in c.regulator_text));
 });
 
+test("text read from a circular at issue is marked provisional", async () => {
+  const c = await data("get_change", { slug: "meridia-jars-fourth-amendment-2031" });
+  const [p42, p54] = c.regulator_text.paragraphs;
+  assert.deepEqual([p42.para, p42.provisional, p54.para, p54.provisional], ["4(2)", true, "5(4)", true]);
+  assert.equal(p42.after.verify_state, "provisional");
+  assert.match(p42.after.verify_note, /read from the circular/);
+  assert.deepEqual(c.regulator_text.awaiting_updated_version, []);
+  const own = await data("get_change", { slug: "meridia-jars-third-amendment-2031" });
+  assert.ok(own.regulator_text.paragraphs.every((p: any) => !("provisional" in p)));
+});
+
 test("an AI-drafted entry says who drafted it", async () => {
   const list = await data("list_changes", { limit: 100 });
   const ai = list.changes.find((c: any) => c.review_state === "AI-drafted entry");

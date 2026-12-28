@@ -10,6 +10,7 @@ Everything about your instance lives in your private repository. This page lists
 | `entries/rbi/`, `entries/npci/`, `entries/sebi/`, `entries/fiu-ind/` | the reader, and you | Change entries, one TOML file per circular. Format: [`job/regex_job/entry.py`](../job/regex_job/entry.py); invented examples in [`samples/entries/`](../samples/entries/) |
 | `topics/*.toml` | you | Topic maps, one per baseline. Format: [`job/regex_job/topics.py`](../job/regex_job/topics.py) |
 | `summaries/<product>.toml` | the reader, and you | Regex's rule summary of each product, by topic: a few lines in Regex's words, each citing its paragraphs. Format: [`job/regex_job/summary.py`](../job/regex_job/summary.py); invented examples in [`samples/summaries/`](../samples/summaries/) |
+| `provisional/rbi/<entry>.toml` | the reader, and you | The old and new text of an RBI amendment still awaiting RBI's updated version, copied from the circular; deleted when RBI publishes. It holds the regulator's text, so it belongs in your private repository only. Format: [`job/regex_job/provisional.py`](../job/regex_job/provisional.py); an invented example in [`samples/provisional/`](../samples/provisional/) |
 | `seen.json` | the reader | Every circular it has listed, with what it did: `before reader`, `not relevant` (and why), `waiting`, `drafted`, `listed only`, `entered`, `baseline`. Its `pages` names each SEBI master circular's new PDF already alerted on |
 | `originals.sha256` | setup and the reader | Every original the build needs, with its SHA-256. The path is under `raw/` and is the key in R2 |
 | `versions.toml` | the reader, and you | The RBI baselines' own published versions since the ones loaded (each version names its baseline by the number it prints), oldest first, each with the entries whose paragraph changes it carries |
@@ -73,6 +74,7 @@ Each source table present is read every night; leave one out to skip that regula
 | `[reader.sebi] baseline_title`, `baseline_listed` | none | Before several baselines were allowed: `reissue_title` and `listed` of the one SEBI baseline. Still read while there is only one |
 | `[reader.fiu-ind] title_words` | none | As for RBI, over FIU-IND's What's New and Downloads pages, which also list tenders and hiring notices. With `[reader.fiu-ind]` present, each FIU-IND baseline's PDF is read again each night too |
 | `[reader.limits] drafts_per_night` | 6 | More waits for the next night |
+| `[reader.limits] provisional_per_night` | 6 | RBI amendments whose old and new text is read a night; more wait |
 | `[reader.limits] summaries_per_night` | 8 | Rule summary topics drafted or redrafted a night; more wait |
 | `[reader.limits] summaries_at_once` | 30 | Topics the `summaries` mode drafts in one run; run it again for the rest |
 | `[reader.limits] attempts` | 3 | A circular that fails to draft this many times is left for you |

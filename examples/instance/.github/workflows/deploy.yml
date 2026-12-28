@@ -5,7 +5,7 @@ name: deploy
 on:
   push:
     branches: [main]
-    paths: ["regex.toml", "entries/**", "topics/**", "versions.toml", "originals.sha256", ".github/workflows/deploy.yml"]
+    paths: ["regex.toml", "entries/**", "topics/**", "provisional/**", "versions.toml", "originals.sha256", ".github/workflows/deploy.yml"]
   workflow_call:
   workflow_dispatch:
 permissions:

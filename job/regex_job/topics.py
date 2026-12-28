@@ -18,7 +18,8 @@ A paragraph takes the deepest rule above it, so a rule on 4 and another on 4(3)
 give 4(3)(i) the second. A product must have a place in the taxonomy
 (schema/0008_taxonomy.sql); products are peers, so a paragraph that applies to
 two products names both. The document's mapping is replaced as a whole, in one
-transaction. Every paragraph a rule names must exist and be named once. Output
+transaction. Every paragraph a rule names must exist (or be one an entry says
+will be inserted) and be named once. Output
 holds ids and counts only.
 """
 import argparse
@@ -81,6 +82,8 @@ def write(db, m, *, schema_sql=None) -> dict:
             raise MapError("baseline %s is not loaded" % m["baseline"])
         doc_id = row[0]
         known = {r[0] for r in con.execute("SELECT para_id FROM paragraph WHERE document_id = ?", (doc_id,))}
+        # one an amendment inserts may be mapped before the regulator publishes it
+        known |= {r[0] for r in con.execute("SELECT para_id FROM change_awaiting WHERE document_id = ? AND operation = 'insert'", (doc_id,))}
         unknown = [r["paragraph"] for r in m["rules"] if r["paragraph"] != "*" and r["paragraph"] not in known]
         if unknown:
             raise MapError("no such paragraph in %s: %s" % (m["baseline"], ", ".join(unknown)))

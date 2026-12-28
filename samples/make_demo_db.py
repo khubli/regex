@@ -11,7 +11,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "job"))
 
-from regex_job import amend, checks, entry, freshness, load, npci_pdf, rbi_html, summary, topics  # noqa: E402
+from regex_job import amend, checks, entry, freshness, load, npci_pdf, provisional, rbi_html, summary, topics  # noqa: E402
 from tests import util  # noqa: E402
 
 # Applied in the order their versions were published.
@@ -40,6 +40,10 @@ def make(path):
             amend.run(con, [entry.read(util.ENTRIES / (slug + ".toml"))], rbi_html.parse(versions[label]),
                       version_url="https://example.invalid/cbm/41/" + label.replace(" ", "-").replace(",", ""))
         amend.run(con, [entry.read(util.ENTRIES / (name + ".toml")) for name in STANDALONE])
+        for f in sorted((ROOT / "samples" / "provisional").glob("*.toml")):      # read at issue, ahead of its version
+            out = provisional.apply(con, entry.read(util.ENTRIES / f.name), provisional.read(f))
+            if out["skipped"]:
+                raise ValueError("%s: %s" % (f.name, out["skipped"]))
         for m in sorted((ROOT / "samples" / "topics").glob("*.toml")):
             topics.write(con, topics.read(m))
         for f in sorted((ROOT / "samples" / "summaries").glob("*.toml")):

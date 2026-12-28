@@ -1,0 +1,26 @@
+# Invented. The old and new text of the fourth amendment, as the nightly reader reads it from the
+# circular on the day it is issued (format: job/regex_job/provisional.py). The central bank has not
+# published its updated Directions yet, so the demo shows this text marked provisional.
+slug = "meridia-jars-fourth-amendment-2031"
+url = "https://example.invalid/cbm/91"
+review_state = "ai_extracted"
+provider = "fake"
+model = "fake-1"
+prompt_version = "extract-operations-v1"
+
+[[operation]]
+id = "4(2)"
+how = "whole"
+clause = "2"
+lines = "9"
+text = """
+The rates on offer shall be the same at every branch and shall be shown on the first screen of the bank’s website before a jar is opened.
+"""
+
+[[operation]]
+id = "5(4)"
+how = "footnote"
+clause = "3"
+lines = "14"
+footnotes = [{ mark = "1", text = "The ceiling for new foreign-coin jars of two years and above follows the run-off weight table from October 1, 2031." }]
+replaces_mark = "2"

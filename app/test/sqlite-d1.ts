@@ -34,6 +34,12 @@ export function demoDb(sql?: string): Db {
   return { prepare: (sql: string) => new Statement(db, sql) };
 }
 
+/** The sample's fourth amendment before its new text was read from the circular: its two paragraphs only awaited. */
+export const UNREAD = `CREATE TEMP TABLE read_early AS SELECT id, paragraph_id, valid_from FROM paragraph_version WHERE verify_state = 'provisional';
+  DELETE FROM change_paragraph WHERE version_after IN (SELECT id FROM read_early);
+  DELETE FROM paragraph_version WHERE id IN (SELECT id FROM read_early);
+  UPDATE paragraph_version SET valid_to = NULL WHERE (paragraph_id, valid_to) IN (SELECT paragraph_id, valid_from FROM read_early)`;
+
 /** An empty writable database with the access request table, for the request page's tests. */
 export function requestsDb(): Db & { raw: DatabaseSync } {
   const db = new DatabaseSync(":memory:");

@@ -175,7 +175,8 @@ const TOOLS: Tool[] = [
           if (!p.text && p.tables === "[]") continue;                                    // an empty heading unit
           const name = t.topic ?? p.heading ?? "other paragraphs";
           if (topic && name.toLowerCase() !== topic) continue;
-          const next = coming.filter((c) => c.paragraph_id === p.id).map((c) => ({ date: c.date, operation: c.operation, change: c.slug, url: changeUrl(ctx, c.slug) }));
+          const next = coming.filter((c) => c.paragraph_id === p.id).map((c) => ({ date: c.date, operation: c.operation, change: c.slug, url: changeUrl(ctx, c.slug),
+            ...(c.provisional ? { provisional: true } : {}) }));
           groups.set(name, [...(groups.get(name) ?? []), {
             paragraph_id: p.id, para: p.para_id, heading: p.heading, in_force_from: p.valid_from,
             ...(topic ? { regulator_text: regulatorText(p) } : { regulator_text_excerpt: excerpt(p.text ?? "") }),
@@ -237,7 +238,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "get_change", title: "Get a change entry",
-    description: "One change entry in full: the circular, its dates and status, who must act, each paragraph it changed with the regulator's text before and after, paragraphs still awaiting the regulator's updated version, Regex's summary and Regex's system-impact interpretation, kept apart.",
+    description: "One change entry in full: the circular, its dates and status, who must act, each paragraph it changed with the regulator's text before and after, which of that text is provisional (copied from the circular at issue, ahead of the regulator's updated version), paragraphs still awaiting that version, Regex's summary and Regex's system-impact interpretation, kept apart.",
     inputSchema: { type: "object", properties: {
       slug: { type: "string", description: "The change's slug from list_changes or search" },
     }, required: ["slug"], additionalProperties: false },
@@ -257,7 +258,8 @@ const TOOLS: Tool[] = [
           note: "What the regulator published: each paragraph this change touched, before and after.",
           paragraphs: paras.map((p) => ({
             paragraph_id: p.paragraph_id, para: p.para_id, baseline: p.baseline_number, operation: p.operation, scope: p.scope,
-            amending_clause: p.source_clause, url: paraUrl(ctx, p.paragraph_id),
+            amending_clause: p.source_clause, url: paraUrl(ctx, p.paragraph_id), ...(p.provisional ? { provisional: true } : {}),
+            ...(p.after_id === null && p.before_to ? { removed_from: p.before_to } : {}),
             before: p.before_id === null ? null : regulatorText({ text: p.before_text, tables: p.before_tables, footnotes: p.before_footnotes }),
             after: p.after_id === null ? null : { from: p.after_from, ...regulatorText({ text: p.after_text, tables: p.after_tables, footnotes: p.after_footnotes, verify_state: p.after_verify, origin: p.after_origin }) },
           })),
