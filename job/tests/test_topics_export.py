@@ -67,6 +67,24 @@ class DemoTest(unittest.TestCase):
                 topics.write(self.db, topics.read(path))
         self.assertEqual(self.rows("SELECT * FROM topic_map ORDER BY 1, 2"), before)
 
+    def test_a_paragraph_an_amendment_will_insert_can_be_mapped_before_it_exists(self):
+        path = pathlib.Path(self.dir.name) / "early.toml"
+        path.write_text(MERIDIA_MAP.read_text().replace('"7", "8"', '"7", "8", "9A"'))
+        with self.assertRaisesRegex(topics.MapError, "no such paragraph"):
+            topics.write(self.db, topics.read(path))
+        con = sqlite3.connect(self.db)
+        try:
+            row = con.execute("SELECT change_id, document_id, effective FROM change_awaiting LIMIT 1").fetchone()
+            con.execute("INSERT INTO change_awaiting (change_id, document_id, para_id, operation, scope, effective) VALUES (?, ?, '9A', 'insert', 'paragraph', ?)", row)
+            con.commit()
+            topics.write(self.db, topics.read(path))
+            self.assertEqual(con.execute("SELECT count(*) FROM topic_map WHERE para_id = '9A'").fetchone(), (1,))
+            con.execute("DELETE FROM change_awaiting WHERE para_id = '9A'")
+            con.commit()
+        finally:
+            con.close()
+        topics.write(self.db, topics.read(MERIDIA_MAP))
+
     def test_export_rebuilds_the_same_data(self):
         out = pathlib.Path(self.dir.name) / "d1.sql"
         self.assertEqual(export.main(["--db", str(self.db), "--out", str(out)]), 0)

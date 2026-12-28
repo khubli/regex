@@ -221,11 +221,26 @@ const ordered = (gs: Group[]) => [...gs.filter((g) => !isHousekeeping(g.name)), 
 /** A paragraph's note on a change still to come, or announced with its new text not yet published. */
 function comingNote(ctx: Ctx, c: Q.ComingRow): Html {
   const link = html`<a href="${`/changes/${c.slug}`}">${c.title}</a>`;
-  if (!c.awaiting) return html`<span class="note note-coming">${OPS[c.operation] ?? "Changes"} on ${showDate(c.date)}: ${link}.${
-    c.provisional ? " The new text there is provisional until the regulator publishes its updated version." : ""}</span>`;
+  if (!c.awaiting) return html`<span class="note note-coming"><span>${OPS[c.operation] ?? "Changes"} on ${showDate(c.date)}: ${link}.${
+    c.provisional && c.operation !== "delete" ? " The new text there is provisional." : ""}</span></span>`;
   return c.date > ctx.today
-    ? html`<span class="note note-coming">${OPS[c.operation] ?? "Changes"} on ${showDate(c.date)}: ${link}. The regulator has not published the new text yet.</span>`
-    : html`<span class="note note-coming">${OPS[c.operation] ?? "Changed"} from ${showDate(c.date)} by ${link}. The text here is the old one until the regulator publishes its updated version.</span>`;
+    ? html`<span class="note note-coming"><span>${OPS[c.operation] ?? "Changes"} on ${showDate(c.date)}: ${link}. The regulator has not published the new text yet.</span></span>`
+    : html`<span class="note note-coming"><span>${OPS[c.operation] ?? "Changed"} from ${showDate(c.date)} by ${link}. The text here is the old one until the regulator publishes its updated version.</span></span>`;
+}
+
+/** A topic's paragraphs in order. A run of three or more that one change will add, with no text in force yet, is one
+ * line naming them, not a row each. */
+function ruleList(ctx: Ctx, items: RuleItem[], baseLevel: number): Html {
+  const adds = (i: RuleItem) => i.row.version_id === null && i.coming.length === 1 ? `${i.coming[0].slug} ${i.coming[0].date}` : null;
+  const runs: RuleItem[][] = [];
+  for (const i of items) {
+    const last = runs[runs.length - 1];
+    if (last && adds(i) !== null && adds(last[0]) === adds(i)) last.push(i); else runs.push([i]);
+  }
+  return html`${runs.map((run) => run.length < 3 ? run.map((i) => rule(ctx, i, baseLevel)) : html`<article class="para d0 coming">
+<span class="pid">${run[0].row.para_id} to ${run[run.length - 1].row.para_id}</span>
+<div class="body"><p class="para-meta">${comingNote(ctx, run[0].coming[0])}</p>
+<p class="small">${run.length} new paragraphs: ${run.map((i, n) => html`${n ? ", " : ""}<a id="${`p-${i.row.id}`}" href="${`/paragraphs/${i.row.id}`}">${i.row.para_id}</a>`)}</p></div></article>`)}`;
 }
 
 function rule(ctx: Ctx, it: RuleItem, baseLevel: number): Html {
@@ -236,7 +251,7 @@ function rule(ctx: Ctx, it: RuleItem, baseLevel: number): Html {
 <a class="pid" href="${`/paragraphs/${r.id}`}" title="This paragraph and its history">${r.para_id}</a>
 <div class="body">${text(r.text)}${tables(r.tables)}${footnotes(r.footnotes)}
 ${r.changed_by_slug || it.coming.length ? html`<p class="para-meta">
-${r.changed_by_slug ? html`<span class="note note-changed">Changed by <a href="${`/changes/${r.changed_by_slug}`}">${r.changed_by_title}</a> from ${showDate(r.valid_from)}.</span>` : ""}
+${r.changed_by_slug ? html`<span class="note note-changed"><span>Changed by <a href="${`/changes/${r.changed_by_slug}`}">${r.changed_by_title}</a> from ${showDate(r.valid_from)}.</span></span>` : ""}
 ${it.coming.map((c) => comingNote(ctx, c))}</p>` : ""}
 ${verifyNote(r.verify_state)}</div></article>`;
 }
@@ -377,7 +392,7 @@ export function topicPage(ctx: Ctx, d: { product: Product; baseline: BaselineRul
 ${g.fromMap ? "" : html`<p class="label">Grouped under the regulator's chapter heading: Regex's map does not give these paragraphs a topic yet.</p>`}
 ${g.summary ? html`<div class="card brief in-brief"><h3>In brief, in Regex's words</h3>${brief(g.summary)}</div>` : ""}
 <p class="legend"><span class="note note-changed">changed since issue</span><span class="note note-coming">change on the way</span></p>
-${g.items.map((i) => rule(ctx, i, base))}</section></div>`;
+${ruleList(ctx, g.items, base)}</section></div>`;
   return layout(ctx, `${sentence(g.name)} · ${productName(p.name)}`, body, "products");
 }
 

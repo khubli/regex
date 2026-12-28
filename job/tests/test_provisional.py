@@ -228,6 +228,15 @@ class RefusedTest(Base):
             with self.subTest(why=why):
                 self.assertIn(why, self.refused(bad)["5(2)(iii)"])
 
+    def test_an_insert_after_a_refused_one_is_refused_with_it(self):
+        e = awaiting("meridia-jars-fourth-amendment-2031", ("6A", "insert"), ("6B", "insert"), ("4(4)", "substitute"))
+        text = "After paragraph 6 the following shall be inserted:\n6A. Lost jars.\n6B. Found jars.\n4(4) Rates may be bargained over."
+        ops = [op("6A", "whole", [[2, 2]], after="60"), op("6B", "whole", [[3, 3]], after="6A"), op("4(4)", "whole", [[4, 4]])]
+        p, _ = self.extract(e, text, ops, ops)
+        self.assertEqual([o["id"] for o in p["operations"]], ["4(4)"])
+        self.assertEqual({x["id"]: x["why"] for x in p["left"]}, {
+            "6A": "the paragraph it comes after is not in the baseline", "6B": "it comes after 6A, which was refused"})
+
     def test_a_refused_answer_is_asked_for_once_more(self):
         e = awaiting("meridia-jars-second-amendment-2031")
         p, provider = self.extract(e, SECOND, [op("4(2)", "whole", [[6, 60]]), SECOND_OPS[1]], SECOND_OPS)

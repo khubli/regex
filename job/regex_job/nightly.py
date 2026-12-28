@@ -606,6 +606,12 @@ class Run:
                     # what is written must read back, and apply to the text as it stands
                     body = provisional.to_toml(got, header=PROVISIONAL_HEADER)
                     applied = provisional.apply(con, e, provisional.check(tomllib.loads(body)))
+                    if applied["skipped"]:                        # kept out of the file, or it would be read again every night
+                        if not applied["applied"]:
+                            raise provisional.ProvisionalError("; ".join("%s: %s" % kv for kv in applied["skipped"].items()))
+                        got["operations"] = [o for o in got["operations"] if o["id"] not in applied["skipped"]]
+                        got["left"] += [{"id": i, "why": why} for i, why in applied["skipped"].items()]
+                        body = provisional.to_toml(got, header=PROVISIONAL_HEADER)
                 except sources.FetchError as err:
                     self.unreachable("rbi", "%s: %s" % (key, err))
                     break
@@ -622,7 +628,6 @@ class Run:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(body, encoding="utf-8")
                 left = {x["id"]: x["why"] for x in got["left"]}
-                left.update(applied["skipped"])
                 self.report["provisional"].append({"entry": key, "paragraphs": applied["applied"], "left": left, "flags": got["flags"]})
         finally:
             con.close()

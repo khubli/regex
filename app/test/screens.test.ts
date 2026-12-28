@@ -322,7 +322,7 @@ test("an amendment read at issue shows old and new text, marked provisional once
   // the topic page: the change to come says its text is provisional; once in force, the paragraph does
   const p42 = (b: string) => b.split(">4(2)</a>")[1].split("</article>")[0];
   assert.match(p42((await get("/products/term-deposits/disclosures")).body),
-    /Changes on 1 Oct 2031: <a href="\/changes\/meridia-jars-fourth-amendment-2031">[^<]+<\/a>\. The new text there is provisional/);
+    /Changes on 1 Oct 2031: <a href="\/changes\/meridia-jars-fourth-amendment-2031">[^<]+<\/a>\. The new text there is provisional\./);
   const after = p42((await get("/products/term-deposits/disclosures", "2031-10-02")).body);
   assert.match(after, /first screen[^]*Changed by <a href="\/changes\/meridia-jars-fourth[^]*verify-provisional/);
   assert.doesNotMatch(after, /The text here is the old one/);
@@ -346,6 +346,25 @@ test("a paragraph an amendment removes ahead of the regulator's version says fro
     UPDATE paragraph_version SET valid_to = NULL WHERE id = (SELECT b FROM x)`);
   const half = (await get("/changes/meridia-jars-fourth-amendment-2031", TODAY, part)).body;
   assert.match(section(half, "Amends"), /verify-awaiting">5\(4\): the new text could not be read from the circular with certainty/);
+});
+
+test("paragraphs a change will add are one line on the topic page until they are in force", async () => {
+  const own = demoDb(`INSERT INTO paragraph (document_id, para_id, parent_id, level, position, heading, marker_source)
+      SELECT p.document_id, '4(2' || x.n || ')', p.parent_id, p.level, 1000 + x.k, p.heading, 'printed' FROM paragraph p,
+        (SELECT 'A' AS n, 1 AS k UNION ALL SELECT 'B', 2 UNION ALL SELECT 'C', 3) x
+      WHERE p.para_id = '4(2)' AND p.document_id = (SELECT id FROM document WHERE circular_number = 'CBM/DOR/2031-32/41');
+    INSERT INTO topic_map SELECT m.document_id, p.para_id, m.product_id, m.topic_id FROM topic_map m JOIN paragraph p
+      ON p.document_id = m.document_id AND p.position > 1000 WHERE m.para_id = '4(2)';
+    INSERT INTO paragraph_version (paragraph_id, text, tables, footnotes, content_hash, valid_from, introduced_by, origin, verify_state)
+      SELECT p.id, 'New jar rule.', '[]', '[]', 'x' || p.id, '2031-10-01', p.document_id, 'extracted', 'provisional' FROM paragraph p WHERE p.position > 1000;
+    INSERT INTO change_paragraph (change_id, paragraph_id, version_before, version_after, operation, scope)
+      SELECT (SELECT id FROM change WHERE slug = 'meridia-jars-fourth-amendment-2031'), v.paragraph_id, NULL, v.id, 'insert', 'paragraph'
+      FROM paragraph_version v WHERE v.text = 'New jar rule.'`);
+  const early = (await get("/products/casa/disclosures", TODAY, own)).body;
+  assert.match(early, /<span class="pid">4\(2A\) to 4\(2C\)<\/span>[^]*Added on 1 Oct 2031: <a[^]*3 new paragraphs: <a id="p-\d+" href="\/paragraphs\/\d+">4\(2A\)<\/a>, /);
+  const later = (await get("/products/casa/disclosures", "2031-10-02", own)).body;
+  assert.doesNotMatch(later, /new paragraphs:/);
+  assert.equal((later.match(/New jar rule\./g) ?? []).length, 3);
 });
 
 test("a long list of changed paragraphs folds all but the first ten away", async () => {

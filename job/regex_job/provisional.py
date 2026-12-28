@@ -346,6 +346,12 @@ def resolve(answer: dict, e: dict, lines: list, current: dict, known) -> tuple:
     for pid in wanted:
         if pid not in seen:
             bad[pid] = "no operation was given for it"
+    lost = True
+    while lost:                                          # an insert that follows a refused one has no place either
+        lost = [i for i, op in ops.items() if i in inserts and op["after"] not in known and op["after"] not in ops]
+        for i in lost:
+            bad[i] = "it comes after %s, which was refused" % ops.pop(i)["after"]
+    used = {n: v for n, v in used.items() if v[0] in ops}
     for pid, op in ops.items():
         if pid in inserts:
             first = min(n for n, (who, _) in used.items() if who == pid)
