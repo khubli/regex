@@ -2,14 +2,15 @@ import assert from "node:assert/strict";
 import { before, test } from "node:test";
 import type { Db } from "../src/db.ts";
 import { handle } from "../src/index.ts";
-import { demoDb } from "./sqlite-d1.ts";
+import { UNREAD, demoDb } from "./sqlite-d1.ts";
 
 let db: Db;
-before(() => { db = demoDb(); });
+let unread: Db;                 // before the fourth amendment's new text was read from its circular
+before(() => { db = demoDb(); unread = demoDb(UNREAD); });
 
 const TODAY = "2031-08-01";   // between the samples' amendments
-async function get(path: string, today = TODAY) {
-  const res = await handle(new Request("https://regex.test" + path), db, today);
+async function get(path: string, today = TODAY, from = db) {
+  const res = await handle(new Request("https://regex.test" + path), from, today);
   return { status: res.status, body: await res.text(), headers: res.headers };
 }
 const section = (body: string, heading: string) => body.split(new RegExp(`<h2[^>]*>${heading}`))[1]?.split("<h2")[0] ?? "";
@@ -137,10 +138,10 @@ test("what's changing on CASA: a change to a paragraph CASA shares counts, thoug
 });
 
 test("an RBI amendment awaiting RBI's updated text flags its topic and paragraphs before and after it takes effect", async () => {
-  const before = (await get("/products/term-deposits/disclosures")).body;
+  const before = (await get("/products/term-deposits/disclosures", TODAY, unread)).body;
   const p42 = before.split(">4(2)</a>")[1].split("</article>")[0];
   assert.match(p42, /Changes on 1 Oct 2031: <a href="\/changes\/meridia-jars-fourth-amendment-2031">[^<]+<\/a>\. The regulator has not published the new text yet\./);
-  const after = (await get("/products/term-deposits/disclosures", "2031-10-02")).body;
+  const after = (await get("/products/term-deposits/disclosures", "2031-10-02", unread)).body;
   assert.match(after.split(">4(2)</a>")[1].split("</article>")[0],
     /Changed from 1 Oct 2031 by <a href="\/changes\/meridia-jars-fourth-amendment-2031">[^<]+<\/a>\. The text here is the old one/);
   assert.match(after, /<a href="\/products\/term-deposits\/disclosures" class="coming" aria-current="page">/);
@@ -266,8 +267,10 @@ test("paragraph page lists every version, the one in force marked", async () => 
   const deposits = (await get("/products/term-deposits/disclosures")).body;
   const id = deposits.match(/href="\/paragraphs\/(\d+)"[^>]*>4\(2\)</)![1];
   const { body } = await get(`/paragraphs/${id}`);
-  assert.equal((body.match(/<article class="version/g) ?? []).length, 2);
-  assert.match(body, /1 Sep 2031 onwards[\s\S]*not yet in force[\s\S]*Introduced by/);
+  assert.equal((body.match(/<article class="version/g) ?? []).length, 3);
+  assert.match(body, /1 Sep 2031 to 1 Oct 2031[\s\S]*not yet in force[\s\S]*Introduced by/);
+  // the newest was read from its circular, and says so
+  assert.match(body, /1 Oct 2031 onwards[\s\S]*verify-provisional">Provisional: read from the circular[\s\S]*1 Sep 2031 to/);
   assert.match(body, /<article class="version current">[\s\S]*As issued in CBM\/DOR\/2031-32\/41/);
   // the way back: the product and topic the map puts it under
   assert.match(body, /<p class="crumbs"><a href="\/products">Products<\/a> <span>\/<\/span> <a href="\/products\/casa">CASA<\/a> <span>\/<\/span> <a href="\/products\/casa\/disclosures#p-\d+">Disclosures<\/a><\/p>/);
@@ -291,7 +294,7 @@ test("unknown pages are 404s", async () => {
 });
 
 test("an AI-drafted amendment says so, lists the paragraphs awaiting the regulator's version, and links a correction", async () => {
-  const res = await handle(new Request("https://regex.test/changes/meridia-jars-fourth-amendment-2031"), db, TODAY,
+  const res = await handle(new Request("https://regex.test/changes/meridia-jars-fourth-amendment-2031"), unread, TODAY,
     "https://example.invalid/report?title=Correction:+{slug}");
   const body = await res.text();
   assert.equal(res.status, 200);
@@ -304,6 +307,58 @@ test("an AI-drafted amendment says so, lists the paragraphs awaiting the regulat
   assert.match(amends, /updated text is not published yet/);
   assert.doesNotMatch(body, /<h2>Old and new text/);
   assert.match(section(body, "What changed"), /<a class="cite" href="\/paragraphs\/\d+">4\(2\)<\/a>/);
+});
+
+test("an amendment read at issue shows old and new text, marked provisional once, until the regulator publishes its version", async () => {
+  const { body } = await get("/changes/meridia-jars-fourth-amendment-2031");
+  const both = section(body, "Old and new text");
+  assert.equal((both.match(/verify-provisional/g) ?? []).length, 1);
+  assert.match(both, /<strong>Provisional\.<\/strong> The new text is copied from the circular\. RBI has not published its updated version/);
+  assert.match(both, />4\(2\)<\/a>[^]*Before[^]*After, from 1 Oct 2031[^]*<ins>[^]*first screen/);
+  assert.match(both, />5\(4\)<\/a>[^]*Footnotes[^]*<ins>/);
+  const amends = section(body, "Amends");
+  assert.match(amends, /4\(2\)<\/a> Replaced by clause 2 of this circular, from 1 Oct 2031/);
+  assert.doesNotMatch(amends, /not published yet/);
+  // the topic page: the change to come says its text is provisional; once in force, the paragraph does
+  const p42 = (b: string) => b.split(">4(2)</a>")[1].split("</article>")[0];
+  assert.match(p42((await get("/products/term-deposits/disclosures")).body),
+    /Changes on 1 Oct 2031: <a href="\/changes\/meridia-jars-fourth-amendment-2031">[^<]+<\/a>\. The new text there is provisional/);
+  const after = p42((await get("/products/term-deposits/disclosures", "2031-10-02")).body);
+  assert.match(after, /first screen[^]*Changed by <a href="\/changes\/meridia-jars-fourth[^]*verify-provisional/);
+  assert.doesNotMatch(after, /The text here is the old one/);
+});
+
+test("a paragraph an amendment removes ahead of the regulator's version says from when; one left unread is named", async () => {
+  const own = demoDb(`UPDATE paragraph_version SET valid_to = '2031-10-01' WHERE id = (SELECT version_before FROM change_paragraph
+      WHERE version_after = (SELECT MAX(id) FROM paragraph_version WHERE verify_state = 'provisional'));
+    CREATE TEMP TABLE gone AS SELECT MAX(id) AS id FROM paragraph_version WHERE verify_state = 'provisional';
+    UPDATE change_paragraph SET operation = 'delete', scope = 'paragraph', version_after = NULL WHERE version_after = (SELECT id FROM gone);
+    DELETE FROM paragraph_version WHERE id = (SELECT id FROM gone)`);
+  const { body } = await get("/changes/meridia-jars-fourth-amendment-2031", TODAY, own);
+  const both = section(body, "Old and new text");
+  assert.match(both, /Removed by this change from 1 Oct 2031\./);
+  assert.equal((both.match(/verify-provisional/g) ?? []).length, 1);
+  const id = both.match(/href="\/paragraphs\/(\d+)">5\(4\)</)![1];
+  assert.match((await get(`/paragraphs/${id}`, TODAY, own)).body, /To be removed by <a href="\/changes\/meridia-jars-fourth-amendment-2031">/);
+  const part = demoDb(`CREATE TEMP TABLE x AS SELECT version_after AS a, version_before AS b FROM change_paragraph
+      WHERE version_after = (SELECT MAX(id) FROM paragraph_version WHERE verify_state = 'provisional');
+    DELETE FROM change_paragraph WHERE version_after = (SELECT a FROM x); DELETE FROM paragraph_version WHERE id = (SELECT a FROM x);
+    UPDATE paragraph_version SET valid_to = NULL WHERE id = (SELECT b FROM x)`);
+  const half = (await get("/changes/meridia-jars-fourth-amendment-2031", TODAY, part)).body;
+  assert.match(section(half, "Amends"), /verify-awaiting">5\(4\): the new text could not be read from the circular with certainty/);
+});
+
+test("a long list of changed paragraphs folds all but the first ten away", async () => {
+  const own = demoDb(`INSERT INTO change_paragraph (change_id, paragraph_id, version_before, version_after, operation, scope)
+    SELECT (SELECT id FROM change WHERE slug = 'meridia-jars-fourth-amendment-2031'), p.id, NULL, v.id, 'insert', 'paragraph'
+    FROM paragraph p JOIN paragraph_version v ON v.paragraph_id = p.id AND v.valid_to IS NULL AND v.text <> ''
+    WHERE v.verify_state <> 'provisional' ORDER BY p.id LIMIT 12`);
+  const both = section((await get("/changes/meridia-jars-fourth-amendment-2031", TODAY, own)).body, "Old and new text");
+  const [open, folded] = both.split('<details class="more-paras">');
+  assert.equal((open.match(/class="change-para"/g) ?? []).length, 10);
+  assert.equal((folded.match(/class="change-para"/g) ?? []).length, 4);
+  assert.match(folded, /<summary>Show the other 4 paragraphs, /);
+  assert.ok((both.match(/verify-provisional/g) ?? []).length >= 2, "mixed: each provisional paragraph says so itself");
 });
 
 test("without a corrections address no correction link is shown", async () => {

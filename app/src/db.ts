@@ -94,12 +94,18 @@ export const paragraphsOn = (db: Db, documentId: number, on: string) =>
     LEFT JOIN change c ON c.id = cp.change_id
     WHERE p.document_id = ?1 ORDER BY p.position`, documentId, on);
 
-/** `awaiting` marks an amendment whose new text the regulator has not published yet (change_awaiting). */
-export type ComingRow = { paragraph_id: number; operation: string; date: string; slug: string; title: string; awaiting?: boolean };
+/** `awaiting` marks an amendment whose new text the regulator has not published yet (change_awaiting) and Regex does not
+ * have either; `provisional` one whose new text was read from the circular at issue. */
+export type ComingRow = { paragraph_id: number; operation: string; date: string; slug: string; title: string; awaiting?: boolean;
+  provisional?: number };
+
+/** A change's row on a paragraph is provisional while the change still awaits that paragraph in the regulator's updated version. */
+const PROVISIONAL = `EXISTS (SELECT 1 FROM change_awaiting w WHERE w.change_id = cp.change_id AND w.document_id = p.document_id AND w.para_id = p.para_id)`;
 
 /** Changes to a document's paragraphs that take effect after the date. */
 export const comingChanges = (db: Db, documentId: number, on: string) =>
-  all<ComingRow>(db, `SELECT cp.paragraph_id, cp.operation, COALESCE(va.valid_from, vb.valid_to) AS date, c.slug, c.title
+  all<ComingRow>(db, `SELECT cp.paragraph_id, cp.operation, COALESCE(va.valid_from, vb.valid_to) AS date, c.slug, c.title,
+      ${PROVISIONAL} AS provisional
     FROM change_paragraph cp JOIN change c ON c.id = cp.change_id JOIN paragraph p ON p.id = cp.paragraph_id
     LEFT JOIN paragraph_version va ON va.id = cp.version_after
     LEFT JOIN paragraph_version vb ON vb.id = cp.version_before
@@ -110,11 +116,14 @@ export type AwaitingParaRow = { para_id: string; operation: string; date: string
 /**
  * Paragraphs of a baseline that an entered amendment changes but no published version carries yet: an RBI
  * amendment waits for RBI's updated text, so comingChanges cannot see it. Kept until that version is applied,
- * whatever the date, since the text on screen is the old one until then.
+ * whatever the date, since the text on screen is the old one until then. One whose new text was read from the
+ * circular at issue has a provisional version, so comingChanges and paragraphsOn carry it instead.
  */
+const NOT_APPLIED = `NOT EXISTS (SELECT 1 FROM change_paragraph cp JOIN paragraph q ON q.id = cp.paragraph_id
+  WHERE cp.change_id = a.change_id AND q.document_id = a.document_id AND q.para_id = a.para_id)`;
 export const awaitingParas = (db: Db, documentId: number) =>
   all<AwaitingParaRow>(db, `SELECT a.para_id, a.operation, a.effective AS date, c.slug, c.title
-    FROM change_awaiting a JOIN change c ON c.id = a.change_id WHERE a.document_id = ? ORDER BY a.effective, c.id`, documentId);
+    FROM change_awaiting a JOIN change c ON c.id = a.change_id WHERE a.document_id = ? AND ${NOT_APPLIED} ORDER BY a.effective, c.id`, documentId);
 
 export type ChangeDetail = ChangeRow & {
   what_changed: string; system_impact: string | null; provider: string | null; model: string | null; prompt_version: string | null;
@@ -142,7 +151,7 @@ export type ChangedParagraph = {
   baseline_number: string; baseline_title: string; baseline_url: string | null;
   before_id: number | null; before_text: string | null; before_footnotes: string | null; before_tables: string | null;
   after_id: number | null; after_text: string | null; after_footnotes: string | null; after_tables: string | null;
-  after_from: string | null; after_verify: string | null; after_origin: string | null;
+  after_from: string | null; after_verify: string | null; after_origin: string | null; before_to: string | null; provisional: number;
 };
 
 export const changedParagraphs = (db: Db, changeId: number) =>
@@ -150,7 +159,8 @@ export const changedParagraphs = (db: Db, changeId: number) =>
       d.circular_number AS baseline_number, d.title AS baseline_title, d.source_url AS baseline_url,
       vb.id AS before_id, vb.text AS before_text, vb.footnotes AS before_footnotes, vb.tables AS before_tables,
       va.id AS after_id, va.text AS after_text, va.footnotes AS after_footnotes, va.tables AS after_tables,
-      va.valid_from AS after_from, va.verify_state AS after_verify, va.origin AS after_origin
+      va.valid_from AS after_from, va.verify_state AS after_verify, va.origin AS after_origin,
+      vb.valid_to AS before_to, ${PROVISIONAL} AS provisional
     FROM change_paragraph cp JOIN paragraph p ON p.id = cp.paragraph_id JOIN document d ON d.id = p.document_id
     LEFT JOIN paragraph_version vb ON vb.id = cp.version_before LEFT JOIN paragraph_version va ON va.id = cp.version_after
     WHERE cp.change_id = ? ORDER BY p.position`, changeId);
@@ -158,13 +168,13 @@ export const changedParagraphs = (db: Db, changeId: number) =>
 export type AwaitingRow = { para_id: string; operation: string; scope: string; source_clause: string | null; effective: string;
   paragraph_id: number | null; baseline_number: string; baseline_title: string; baseline_url: string | null };
 
-/** Paragraphs an entry names that no published version of the baseline carries yet. */
+/** Paragraphs an entry names whose new text Regex does not have: no published version carries it, nor was it read at issue. */
 export const awaiting = (db: Db, changeId: number) =>
   all<AwaitingRow>(db, `SELECT a.para_id, a.operation, a.scope, a.source_clause, a.effective, p.id AS paragraph_id,
       d.circular_number AS baseline_number, d.title AS baseline_title, d.source_url AS baseline_url
     FROM change_awaiting a JOIN document d ON d.id = a.document_id
     LEFT JOIN paragraph p ON p.document_id = a.document_id AND p.para_id = a.para_id
-    WHERE a.change_id = ? ORDER BY COALESCE(p.position, 1e9), a.para_id`, changeId);
+    WHERE a.change_id = ? AND ${NOT_APPLIED} ORDER BY COALESCE(p.position, 1e9), a.para_id`, changeId);
 
 export type LinkRow = { kind: string; circular_number: string; title: string; source_url: string | null; url_is_list: number | null;
   source: string; slug: string | null };
@@ -192,13 +202,15 @@ export const mappedTopics = (db: Db) =>
          JOIN topic_map m ON m.document_id = a.document_id AND m.para_id = a.para_id) x
     JOIN product p ON p.id = x.product_id JOIN topic t ON t.id = x.topic_id`);
 
-export type VersionRow = Version & { introduced_number: string; slug: string | null; title: string | null };
+export type VersionRow = Version & { introduced_number: string; slug: string | null; title: string | null;
+  removed_slug: string | null; removed_title: string | null };
 
 export const versions = (db: Db, paragraphId: number) =>
   all<VersionRow>(db, `SELECT v.id, v.text, v.tables, v.footnotes, v.valid_from, v.valid_to, v.origin, v.verify_state,
-      d.circular_number AS introduced_number, c.slug, c.title
+      d.circular_number AS introduced_number, c.slug, c.title, r.slug AS removed_slug, r.title AS removed_title
     FROM paragraph_version v JOIN document d ON d.id = v.introduced_by
     LEFT JOIN change_paragraph cp ON cp.version_after = v.id LEFT JOIN change c ON c.id = cp.change_id
+    LEFT JOIN change_paragraph cr ON cr.version_before = v.id AND cr.operation = 'delete' LEFT JOIN change r ON r.id = cr.change_id
     WHERE v.paragraph_id = ? ORDER BY v.valid_from DESC, v.id DESC`, paragraphId);
 
 // For the MCP server: search, and the paragraph tree that topic rules resolve over.

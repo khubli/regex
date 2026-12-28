@@ -221,7 +221,8 @@ const ordered = (gs: Group[]) => [...gs.filter((g) => !isHousekeeping(g.name)), 
 /** A paragraph's note on a change still to come, or announced with its new text not yet published. */
 function comingNote(ctx: Ctx, c: Q.ComingRow): Html {
   const link = html`<a href="${`/changes/${c.slug}`}">${c.title}</a>`;
-  if (!c.awaiting) return html`<span class="note note-coming">${OPS[c.operation] ?? "Changes"} on ${showDate(c.date)}: ${link}.</span>`;
+  if (!c.awaiting) return html`<span class="note note-coming">${OPS[c.operation] ?? "Changes"} on ${showDate(c.date)}: ${link}.${
+    c.provisional ? " The new text there is provisional until the regulator publishes its updated version." : ""}</span>`;
   return c.date > ctx.today
     ? html`<span class="note note-coming">${OPS[c.operation] ?? "Changes"} on ${showDate(c.date)}: ${link}. The regulator has not published the new text yet.</span>`
     : html`<span class="note note-coming">${OPS[c.operation] ?? "Changed"} from ${showDate(c.date)} by ${link}. The text here is the old one until the regulator publishes its updated version.</span>`;
@@ -399,7 +400,25 @@ function sideBySide(p: Q.ChangedParagraph): Html {
 ${tablesChanged ? tables(tbl) : ""}${hasNotes ? html`<div class="notes-diff"><span class="small">Footnotes</span><div class="text">${pieces(notes)}</div></div>` : ""}`
       : html`<p class="empty">${missing}</p>`}</div>`;
   return html`<div class="sbs">${col("Before", p.before_id !== null, "Not in the document before this change.", oldText, oldNotes, p.before_tables)}
-${col(p.after_from ? `After, from ${showDate(p.after_from)}` : "After", p.after_id !== null, "Removed by this change.", newText, newNotes, p.after_tables)}</div>`;
+${col(p.after_from ? `After, from ${showDate(p.after_from)}` : "After", p.after_id !== null, p.before_to ? `Removed by this change from ${showDate(p.before_to)}.` : "Removed by this change.", newText, newNotes, p.after_tables)}</div>`;
+}
+
+const OPEN_PARAS = 10;
+
+/** The paragraphs a change touched, before and after. Text read from the circular at issue is said to be so once, above
+ * them; a long list shows its first paragraphs and folds the rest away. */
+function oldAndNew(paras: Q.ChangedParagraph[], source: string): Html {
+  if (!paras.length) return html``;
+  const provisional = paras.filter((p) => p.provisional).length;
+  const all = provisional === paras.length;
+  const one = (p: Q.ChangedParagraph) => html`<div class="change-para"><h3><a class="cite" href="${`/paragraphs/${p.paragraph_id}`}">${p.para_id}</a> <span class="small">${opText(p)}</span></h3>
+${sideBySide(p)}${all ? "" : p.provisional ? verifyNote("provisional") : verifyNote(p.after_verify)}</div>`;
+  const shown = paras.length > OPEN_PARAS + 2 ? OPEN_PARAS : paras.length;
+  const rest = paras.slice(shown);
+  return html`<section><h2>Old and new text</h2><p class="label">The regulator's text, before and after. Removed words are struck through, added words are marked.</p>
+${all ? html`<p class="verify verify-provisional"><strong>Provisional.</strong> The new text is copied from the circular. ${regulator(source)} has not published its updated version of the rulebook yet; once it does, its text replaces this.</p>` : ""}
+${paras.slice(0, shown).map(one)}
+${rest.length ? html`<details class="more-paras"><summary>Show the other ${rest.length} paragraphs, ${rest[0].para_id} to ${rest[rest.length - 1].para_id}</summary>${rest.map(one)}</details>` : ""}</section>`;
 }
 
 /** Dates written the ISO way in an entry's text ("2027-02-25") read the way the site writes them ("25 Feb 2027"). */
@@ -508,7 +527,7 @@ export function changePage(ctx: Ctx, d: { c: Q.ChangeDetail; status: Status; tag
   const awaiting = d.awaiting ?? [];
   const baseline = d.paras[0] ?? awaiting[0];
   const pending = (a: Q.AwaitingRow) => `${opText(a)}, from ${showDate(a.effective)}`;
-  const op = (p: Q.ChangedParagraph) => opText(p);
+  const op = (p: Q.ChangedParagraph) => p.provisional ? `${opText(p)}, from ${showDate(p.after_from ?? p.before_to)}` : opText(p);
   // What changed and System impact: the plain-text shape (structure.ts), cited paragraphs linked, terms defined once.
   const seen = new Set<Term>();
   const citable = [...d.paras, ...awaiting.filter((a) => a.paragraph_id !== null) as { para_id: string; paragraph_id: number }[]];
@@ -533,9 +552,7 @@ ${c.system_impact ? html`<section class="interp"><h2>System impact</h2><p class=
 <div class="text summary">${render(si, plain, { checklist: true })}</div></section>` : ""}
 ${raw(termNotes(seen))}<template id="entry-md">${entryMarkdown(c, d.status, d.roles, wc, si)}</template>
 
-${d.paras.length ? html`<section><h2>Old and new text</h2><p class="label">The regulator's text, before and after. Removed words are struck through, added words are marked.</p>
-${d.paras.map((p) => html`<div class="change-para"><h3><a class="cite" href="${`/paragraphs/${p.paragraph_id}`}">${p.para_id}</a> <span class="small">${op(p)}</span></h3>
-${sideBySide(p)}${verifyNote(p.after_verify)}</div>`)}</section>` : ""}
+${oldAndNew(d.paras, c.source)}
 
 ${d.links.length ? html`<section><h2>Related circulars</h2><ul class="plain">${d.links.map((l) => {
     // A circular known only by its number is named once, not "OC-237 (OC-237)".
@@ -552,7 +569,9 @@ ${d.links.length ? html`<section><h2>Related circulars</h2><ul class="plain">${d
     ? html`<p>${baseline.baseline_title} (${baseline.baseline_number})${baseline.baseline_url ? html`, <a href="${baseline.baseline_url}" rel="noopener">original</a>` : ""}</p>
 ${amendsList([...d.paras.map((p) => ({ para_id: p.para_id, paragraph_id: p.paragraph_id, label: op(p) })),
       ...awaiting.map((a) => ({ para_id: a.para_id, paragraph_id: a.paragraph_id, label: pending(a) }))])}
-${awaiting.length ? html`<p class="verify verify-awaiting">Named by the circular. The regulator's updated text is not published yet; old and new text appear here once it is, checked against this entry.</p>` : ""}`
+${awaiting.length ? html`<p class="verify verify-awaiting">${d.paras.length
+      ? `${awaiting.map((a) => a.para_id).join(", ")}: the new text could not be read from the circular with certainty. It appears here once the regulator publishes its updated version.`
+      : "Named by the circular. The regulator's updated text is not published yet; old and new text appear here once it is, checked against this entry."}</p>` : ""}`
     : c.doc_type === "baseline" ? html`<p>No paragraph of another rulebook. Regex holds these Directions in full, by paragraph, under the products below.</p>`
     : html`<p>No paragraph of a baseline. ${c.doc_type === "standalone" ? "A standalone circular: the circular as a whole is the source." : ""}</p>`}</section>
 <section class="field"><h2>Products</h2><p>${d.tags.map((t) => html`<a class="chip product" href="${t.href ?? `/products/${productSlug(t.product)}`}">${productName(t.product)}${t.topic ? ` · ${t.topic}` : ""}</a>`)}</p></section>
@@ -576,7 +595,8 @@ ${uses.length ? html`<p class="meta uses">In Regex's map under ${uses.map((u, i)
 <div class="versions">${vs.map((v) => html`<article class="version${inForce(v) ? " current" : v.valid_from > ctx.today ? " later" : ""}"><p class="para-meta">
 <strong>${showDate(v.valid_from)}${v.valid_to ? ` to ${showDate(v.valid_to)}` : " onwards"}</strong>
 ${inForce(v) ? chip("in force", "in-force") : v.valid_from > ctx.today ? chip("not yet in force", "upcoming") : ""}
-<span>${v.slug ? html`Introduced by <a href="${`/changes/${v.slug}`}">${v.title}</a>` : `As issued in ${v.introduced_number}`}</span></p>
+<span>${v.slug ? html`Introduced by <a href="${`/changes/${v.slug}`}">${v.title}</a>` : `As issued in ${v.introduced_number}`}</span>
+${v.removed_slug ? html`<span>${v.valid_to! > ctx.today ? "To be removed" : "Removed"} by <a href="${`/changes/${v.removed_slug}`}">${v.removed_title}</a></span>` : ""}</p>
 ${text(v.text)}${tables(v.tables)}${footnotes(v.footnotes)}${verifyNote(v.verify_state)}</article>`)}</div></section>`;
   return layout(ctx, `Paragraph ${p.para_id}`, body);
 }
@@ -644,7 +664,7 @@ export function searchPage(ctx: Ctx, d: { query: string; words: string[]; change
   const paraList = html`${docs.map((g) => html`<div class="hit-doc"><h3>${regulator(g.head.source)}: ${g.head.doc_title} <span class="small">(${g.head.circular_number})</span></h3>
 <ul class="hits">${g.hits.map((p) => html`<li><a class="pid" href="${`/paragraphs/${p.row.id}`}" title="This paragraph and its history">${p.row.para_id}</a>
 <div>${p.products.length || p.row.heading ? html`<p class="hit-where">${p.row.heading ? html`<span>${p.row.heading}</span>` : ""}${where(p)}</p>` : ""}
-<p class="hit-text">${snippet(paraText(p.row), d.words)}</p></div></li>`)}</ul></div>`)}`;
+<p class="hit-text">${snippet(paraText(p.row), d.words)}</p>${verifyNote(p.row.verify_state)}</div></li>`)}</ul></div>`)}`;
   const found = changes.length + places.length + paragraphs.length;
   const counts = [changes.length ? plural(changes.length, "change entry", "change entries") : "",
     places.length ? plural(places.length, "product or topic", "products and topics") : "",

@@ -153,6 +153,69 @@ def in_force(con, document_id) -> dict:
     return out
 
 
+def withdraw(con, document_id, change_id=None) -> dict:
+    """Take out the provisional versions regex_job.provisional read from circulars at issue (of one change, or of
+    every change to the document), so the regulator's own version is compared with the regulator's own text.
+    A change's rows are provisional while it is still awaiting the paragraph. Rows of paragraphs an amendment
+    was to insert stay, with no version. Returns {(change id, paragraph id): (operation, text key)} taken out."""
+    if not _one(con, "SELECT 1 FROM sqlite_master WHERE name = 'change_awaiting'"):
+        return {}
+    out = {}
+    for cp, change, para, op, before, after, text, tables, notes in con.execute(
+            "SELECT cp.id, cp.change_id, p.para_id, cp.operation, cp.version_before, cp.version_after, v.text, v.tables, v.footnotes "
+            "FROM change_paragraph cp JOIN paragraph p ON p.id = cp.paragraph_id "
+            "JOIN change_awaiting a ON a.change_id = cp.change_id AND a.document_id = p.document_id AND a.para_id = p.para_id "
+            "LEFT JOIN paragraph_version v ON v.id = cp.version_after "
+            "WHERE p.document_id = ? AND cp.change_id = COALESCE(?, cp.change_id) ORDER BY cp.id DESC",
+            (document_id, change_id)).fetchall():
+        out[change, para] = (op, "" if after is None else normalise.unit_key(Unit(
+            id=para, parent=None, level=0, text=text, tables=json.loads(tables), footnotes=[Footnote(**f) for f in json.loads(notes)])))
+        con.execute("DELETE FROM change_paragraph WHERE id = ?", (cp,))
+        con.execute("DELETE FROM paragraph_version WHERE id = ?", (after,))
+        con.execute("UPDATE paragraph_version SET valid_to = NULL WHERE id = ?", (before,))
+    return out
+
+
+def _with_items(found, named, doc) -> dict:
+    """named, with the items of a paragraph an entry says is inserted or deleted: an entry that inserts 76A
+    inserts 76A(1) with it, and the published version shows each as a paragraph of its own."""
+    parents = {u.id: u.parent for u in doc.units}
+    out = dict(named)
+    for i, c in found.items():
+        up = i
+        while i not in named and up is not None:
+            up = parents[up] if up in parents else _above(up)
+            if up in named:
+                if named[up]["operation"] == c.operation and c.operation in ("insert", "delete"):
+                    out[i] = dict(named[up], id=i)
+                break
+    return out
+
+
+def _above(para_id):
+    m = re.match(r"^(.*)\([^()]+\)$", para_id)
+    return m.group(1) if m else para_id.rsplit(".", 1)[0] if "." in para_id else None
+
+
+def _provisional_report(taken, named, doc, found) -> dict:
+    """How the provisional text of the paragraphs now published compares with the regulator's: ids only."""
+    units = {u.id: u for u in doc.units}
+    out = {"same": [], "differs": []}
+    for i, p in named.items():
+        if (p["change"], i) not in taken:
+            continue
+        op, was = taken[p["change"], i]
+        whole = ""
+        if i in units:                      # an inserted paragraph was read in one piece, its items with it
+            parts = [normalise.unit_key(units[i]).split("|")]
+            under = [u for u in doc.units if u.id in found and u.id != i and u.id.startswith(i + "(")] if op == "insert" else []
+            parts += [[normalise.key(u.id[len(i):].rsplit("(", 1)[1]) + k if n == 0 else k
+                       for n, k in enumerate(normalise.unit_key(u).split("|"))] for u in under]
+            whole = "|".join("".join(x) for x in zip(*parts))
+        out["same" if was == whole else "differs"].append(i)
+    return out
+
+
 def _endnote_warnings(doc, named) -> list:
     """The regulator's amendment endnotes are a second check on what changed and from when."""
     notes = {}
@@ -180,7 +243,7 @@ def load_date(s):
     return None
 
 
-def apply_version(con, doc, entries, change_ids, *, version_url=None, r2_key=None) -> dict:
+def apply_version(con, doc, entries, change_ids, *, version_url=None, r2_key=None, taken=None) -> dict:
     """Apply one published version. The diff must equal what the entries name."""
     numbers = {e["baseline"] for e in entries if e["paragraphs"]}
     if len(numbers) != 1:
@@ -205,6 +268,7 @@ def apply_version(con, doc, entries, change_ids, *, version_url=None, r2_key=Non
                 raise AmendError("%s is named by two entries" % p["id"])
             named[p["id"]] = dict(p, change=change_ids[e["slug"]], document=_one(
                 con, "SELECT document_id FROM change WHERE id = ?", change_ids[e["slug"]]))
+    asked, named = named, _with_items(found, named, doc)
     problems = ["%s changed in the published version but no entry names it" % i for i in found if i not in named]
     problems += ["%s is named by an entry but did not change in the published version" % i for i in named if i not in found]
     for i in found.keys() & named.keys():
@@ -251,7 +315,8 @@ def apply_version(con, doc, entries, change_ids, *, version_url=None, r2_key=Non
         ops[c.operation] = ops.get(c.operation, 0) + 1
     return {"version": "applied", "label": doc.version_label, "paragraphs": sorted(found), "operations": ops,
             "footnote_only": sorted(i for i, c in found.items() if c.scope == "footnote"),
-            "warnings": _endnote_warnings(doc, named)}
+            "provisional": _provisional_report(taken or {}, asked, doc, found),
+            "warnings": _endnote_warnings(doc, asked)}
 
 
 def _close(con, version_id, effective, para_id):
@@ -273,11 +338,14 @@ def run(db, entries, doc=None, *, schema_sql=None, version_url=None, r2_key=None
         if schema_sql:
             con.executescript(schema_sql)
         con.execute("BEGIN")
+        base = _one(con, "SELECT d.id FROM document d JOIN source s ON s.id = d.source_id WHERE s.name = ? AND "
+                         "d.circular_number = ? AND d.type = 'baseline'", doc.source, doc.number) if doc is not None else None
+        taken = withdraw(con, base) if base else {}
         change_ids = {e["slug"]: write_entry(con, e) for e in entries}
         out = {"entries": [e["slug"] for e in entries],
                "listed_only": [e["slug"] for e in entries if e["listed_only"]]}
         if doc is not None:
-            out.update(apply_version(con, doc, entries, change_ids, version_url=version_url, r2_key=r2_key))
+            out.update(apply_version(con, doc, entries, change_ids, version_url=version_url, r2_key=r2_key, taken=taken))
         for e in entries:
             if e["paragraphs"] and not _one(con, "SELECT 1 FROM change_paragraph WHERE change_id = ?", change_ids[e["slug"]]):
                 raise AmendError("%s names paragraphs that no applied version carries; give the published version that carries them"

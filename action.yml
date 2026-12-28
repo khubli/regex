@@ -183,15 +183,16 @@ runs:
       run: |
         git config user.name "regex nightly reader"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-        git add seen.json entries originals.sha256 $( [ -f versions.toml ] && echo versions.toml ) $( [ -d summaries ] && echo summaries )
+        git add seen.json entries originals.sha256 $( [ -f versions.toml ] && echo versions.toml ) $( [ -d summaries ] && echo summaries ) $( [ -d provisional ] && echo provisional )
         if git diff --cached --quiet; then echo "nothing new"; echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0; fi
-        site=$(git diff --cached --name-only -- entries versions.toml summaries | head -1)
+        site=$(git diff --cached --name-only -- entries versions.toml summaries provisional | head -1)
         git commit -q -m "$( [ "$COMMAND" = setup ] && echo "Set up Regex" || echo "Nightly reader"), $(date -u +%Y-%m-%d)" -m "$(python3 - <<'PY'
         import json
         r = json.load(open("raw/nightly-report.json"))
         s = r.get("summaries") or {}
-        print("Drafted: %s\nListed only: %s\nRule summaries drafted: %s\nAlready entered: %d. Not relevant: %d. Alerts: %d." % (
+        print("Drafted: %s\nListed only: %s\nOld and new text read at issue: %s\nRule summaries drafted: %s\nAlready entered: %d. Not relevant: %d. Alerts: %d." % (
             ", ".join(d["number"] for d in r["drafted"]) or "none", ", ".join(d["number"] for d in r["listed_only"]) or "none",
+            ", ".join(d["entry"] for d in r.get("provisional") or []) or "none",
             ", ".join("%s / %s" % (d["product"], d["topic"]) for d in s.get("drafted", [])) or "none",
             len(r["entered_already"]), len(r["not_relevant"]), len(r["alerts"])))
         PY

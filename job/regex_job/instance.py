@@ -13,6 +13,8 @@ Every command takes --dir (the instance; defaults to the current folder). The in
     regex.toml          settings: baselines, the nightly reader, the site
     entries/rbi|npci|sebi|fiu-ind/*.toml   change entries, hand-written or AI-drafted (format: regex_job.entry)
     topics/*.toml       topic maps, one per baseline (format: regex_job.topics)
+    provisional/rbi/*.toml   an awaiting amendment's old and new text, read from the circular at issue
+                        (format: regex_job.provisional); private, since it holds the regulator's text
     summaries/*.toml    Regex's rule summary of each product, by topic (format: regex_job.summary)
     versions.toml       the baselines' published versions (RBI, FIU-IND), oldest first, with the entries each carries
     seen.json           every circular the nightly reader has listed, and what it did with it
@@ -73,6 +75,7 @@ class Instance:
         self.entries = self.root / "entries"
         self.topics = self.root / "topics"
         self.summaries = self.root / "summaries"
+        self.provisional = self.root / "provisional"
         self.versions = self.root / "versions.toml"
         self.seen = self.root / "seen.json"
         self.originals = self.root / "originals.sha256"
@@ -137,14 +140,14 @@ def read_entry(path, numbers):
 
 def build(inst):
     """Rebuild raw/regex.sqlite and raw/d1.sql from the originals in raw/, the entries and the maps."""
-    from . import amend, checks, export, freshness, load, reader, summary, topics
+    from . import amend, checks, export, freshness, load, provisional, reader, summary, topics
     if not inst.baselines():
         raise InstanceError("regex.toml names no [[baseline]]")
     inst.raw.mkdir(exist_ok=True)
     db = inst.db
     for p in (db, inst.raw / "d1.sql"):
         p.unlink(missing_ok=True)
-    report = {"baselines": [], "versions": [], "entries": 0, "maps": [], "summaries": []}
+    report = {"baselines": [], "versions": [], "entries": 0, "provisional": [], "maps": [], "summaries": []}
     con = sqlite3.connect(db)
     try:
         con.executescript(schema_sql())
@@ -180,6 +183,15 @@ def build(inst):
     if es:
         amend.run(db, es)
     report["entries"] = len(es) + len(in_chain)
+    # Last, over every published version: what an amendment still awaiting its version changes, read from the circular
+    early = [(e, provisional.read(f)) for p, e in zip(rest, es) if e["awaiting"]
+             and (f := inst.provisional / p.parent.name / p.name).exists()]
+    con = sqlite3.connect(db)
+    try:
+        for e, prov in provisional.order(early):
+            report["provisional"].append(dict(provisional.apply(con, e, prov), slug=e["slug"]))
+    finally:
+        con.close()
     for p in sorted(inst.topics.glob("*.toml")) if inst.topics.is_dir() else []:
         report["maps"].append(topics.write(db, topics.read(p)))
     today = reader.today_in_india()

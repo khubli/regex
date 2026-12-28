@@ -8,7 +8,7 @@ Run through regex_job.instance:
     python -m regex_job.instance --dir ../my-regex nightly --try rbi <notification URL>
                                     # draft one circular into raw/tries/ only, to compare with a hand entry
     python -m regex_job.instance --dir ../my-regex nightly --summaries
-                                    # only step 5, up to summaries_at_once topics: the first drafting of the summaries
+                                    # only step 6, up to summaries_at_once topics: the first drafting of the summaries
 
 Expects raw/regex.sqlite built first (regex_job.instance build). Settings are regex.toml's [reader].
 
@@ -34,12 +34,16 @@ Each night:
    Read each FIU-IND baseline's PDF, which FIU-IND replaces in place with no notice of what changed.
    When its paragraphs differ from the version loaded, keep the new file and alert, once, with the ids
    that differ: a person enters the gazette amendment behind it.
-5. Draft the rule summary (regex_job.summary) of each covered product's topics that has none, and
+5. For each RBI entry still awaiting RBI's version, have the model place its old and new text from the
+   circular (regex_job.provisional), into provisional/rbi/, so the site shows it from the day of issue,
+   marked provisional. Once each; one that fails three nights alerts once and stays awaiting. The file
+   goes when RBI's version is applied, and the report says which paragraphs RBI's text differs on.
+6. Draft the rule summary (regex_job.summary) of each covered product's topics that has none, and
    redraft an AI-drafted one that is out of date because a paragraph it cites has changed, a few a
    night, into summaries/<product>.toml; then, with what the night's limit leaves, an AI-drafted one
    written with an older prompt version. A hand-written or corrected topic that is out of date is
    reported, never overwritten.
-6. Write seen.json, raw/nightly-report.json and raw/nightly-new-files.txt (originals for R2).
+7. Write seen.json, raw/nightly-report.json and raw/nightly-new-files.txt (originals for R2).
    Exit 1 if anything needs a person: a list that changed shape, a draft that failed, a version that
    disagrees, a site that has not answered since an earlier day. What did work is still written, so
    the next run does not repeat it.
@@ -64,16 +68,20 @@ import tempfile
 import tomllib
 import traceback
 
-from . import amend, checks, diff, draft, entry, inbox, instance, llm, load, normalise, rbi_html, reader, sources, summary
+from . import amend, checks, diff, draft, entry, inbox, instance, llm, load, normalise, provisional, rbi_html, reader, sources, summary
 from .instance import add_original
 
-LIMITS = {"drafts_per_night": 6, "attempts": 3, "delay_seconds": 6, "summaries_per_night": 8, "summaries_at_once": 30}
+LIMITS = {"drafts_per_night": 6, "attempts": 3, "delay_seconds": 6, "provisional_per_night": 6, "summaries_per_night": 8, "summaries_at_once": 30}
 VERSIONS_HEADER = """# The RBI baselines' own published versions since the ones loaded, oldest first, each with the
 # entries (in entries/rbi/) whose paragraph changes it carries. The build applies them in this
 # order and refuses a version whose paragraph diff differs from what its entries name. The
 # nightly reader appends a version when RBI publishes one, after checking it against the entries
 # that were awaiting it. file is the path under raw/ (and the key in R2).
 """
+PROVISIONAL_HEADER = [
+    "The old and new text of an amendment, read from the circular before RBI publishes its updated version.",
+    "The model named the lines; code copied RBI's words from them. Regulator text: never copy it to the public engine.",
+    'To correct it, edit it and set review_state = "corrected". The reader deletes it when RBI\'s version is applied.']
 
 
 def now():
@@ -98,7 +106,7 @@ class Run:
         self.fetch = sources.Fetcher(delay=self.limits["delay_seconds"], log=log,
                                      user_agent=self.cfg.get("user_agent") or sources.USER_AGENT)
         self.report = {"started": now(), "listed": {}, "new": [], "drafted": [], "listed_only": [], "entered_already": [],
-                       "not_relevant": [], "waiting": [], "failed": [], "versions": [], "alerts": [],
+                       "not_relevant": [], "waiting": [], "failed": [], "versions": [], "provisional": [], "alerts": [],
                        "unreachable": [], "recovered": [],
                        "summaries": {"drafted": [], "failed": [], "by_hand_out_of_date": [], "waiting": 0}}
         self.new_files = []
@@ -122,7 +130,8 @@ class Run:
         if as_of:
             when, args = "v.valid_from <= ? AND (v.valid_to IS NULL OR v.valid_to > ?)", (as_of, as_of)
         else:
-            when, args = "v.valid_to IS NULL", ()
+            # a paragraph an amendment takes out later is still there to amend, and one it adds later is there too
+            when, args = "(v.valid_to IS NULL OR v.valid_to > ?)", (reader.today_in_india(),)
         con = sqlite3.connect(self.inst.db)
         try:
             baselines = []
@@ -301,6 +310,7 @@ class Run:
             self.watch_rbi_amendments()
             self.watch_sebi_pages()
             self.watch_fiu_rules()
+            self.provisional_text(self.limits["provisional_per_night"])
             self.answered()
             self.summaries(self.limits["summaries_per_night"])
         else:
@@ -523,11 +533,113 @@ class Run:
         with self.inst.versions.open("a", encoding="utf-8") as f:
             f.write('\n[[version]]\nfile = "%s"\nlabel = "%s"\nurl = "%s"\nentries = [%s]\n'
                     % (key, doc.version_label, page, ", ".join('"%s"' % n for n in names)))
-        for p, _ in waiting:
+        early = out.get("provisional") or {}
+        for p, e in waiting:
             text = p.read_text(encoding="utf-8").replace("[[awaiting]]", "[[paragraphs]]")
+            # what changed was written from the circular: say where RBI's published text turned out to differ from it
+            differs = [a["id"] for a in e["awaiting"] if a["id"] in early.get("differs", [])]
+            if differs:
+                text = "# RBI's updated version (%s) words these differently from the circular: %s. Check what_changed.\n%s" % (
+                    date, ", ".join(differs), text)
             p.write_text(text, encoding="utf-8")
+            (self.inst.provisional / "rbi" / p.name).unlink(missing_ok=True)      # RBI's text takes its place
+            (self.state.get("provisional") or {}).pop("rbi/" + p.name, None)
         report.update(label=doc.version_label, result="applied", entries=names,
-                      paragraphs=out.get("paragraphs"), warnings=out.get("warnings"))
+                      paragraphs=out.get("paragraphs"), warnings=out.get("warnings"), provisional=early)
+
+    # ---- 5. an awaiting amendment's old and new text, from the circular
+
+    def provisional_text(self, limit):
+        """Place the old and new text of each RBI entry still awaiting RBI's version that has none yet, or whose
+        file no longer fits because the text under it has moved on. Each is applied to this run's database, since
+        a later amendment can build on an earlier one's paragraphs."""
+        if self.provider is None:
+            return
+        numbers = instance.baseline_numbers(self.inst.db)
+        state = self.state.setdefault("provisional", {})
+        waiting = []
+        for src in provisional.SOURCES:
+            for p in sorted((self.inst.entries / src).glob("*.toml")):
+                e = instance.read_entry(p, numbers)
+                # an entry whose url is not a notification page has no circular the reader can read
+                if e["awaiting"] and RE_NOTIFICATION_ID.search(e["circular"]["url"] or ""):
+                    waiting.append((e, (src, p)))
+        con = sqlite3.connect(self.inst.db)
+        try:
+            for e, (src, p) in provisional.order(waiting):
+                key, path = "%s/%s" % (src, p.name), self.inst.provisional / src / p.name
+                if path.exists():
+                    try:
+                        old = provisional.read(path)
+                    except provisional.ProvisionalError as err:
+                        self.alert("provisional/%s: %s" % (key, err))
+                        continue
+                    done = {r[0] for r in con.execute(
+                        "SELECT p.para_id FROM change_paragraph cp JOIN paragraph p ON p.id = cp.paragraph_id "
+                        "JOIN change c ON c.id = cp.change_id WHERE c.slug = ?", (e["slug"],))}
+                    stale = [o["id"] for o in old["operations"] if o["id"] not in done]
+                    if not stale:
+                        state.pop(key, None)
+                        continue
+                    if old["review_state"] == "corrected":       # a person's: never rewritten
+                        if state.get(key) != {"stale": stale}:
+                            state[key] = {"stale": stale}
+                            self.alert("provisional/%s no longer fits the text it changes (%s); correct it by hand, or delete "
+                                       "it and the reader reads the circular again" % (key, ", ".join(stale)))
+                        continue
+                rec = state.get(key) or {}
+                if rec.get("attempts", 0) >= self.limits["attempts"]:
+                    continue
+                if limit <= 0:
+                    self.report["waiting"].append("provisional/" + key)
+                    continue
+                limit -= 1
+                try:
+                    text = self.circular_text(e)
+                    amend.run(con, [e])                           # an entry drafted tonight is not in the database yet
+                    con.execute("BEGIN")
+                    amend.withdraw(con, *con.execute(
+                        "SELECT d.id, c.id FROM document d JOIN source s ON s.id = d.source_id, change c WHERE s.name = ? "
+                        "AND d.circular_number = ? AND d.type = 'baseline' AND c.slug = ?", (src, e["baseline"], e["slug"])).fetchone())
+                    con.execute("COMMIT")
+                    got = dict(provisional.extract(self.provider, con, e, text), read=reader.today_in_india())
+                    # what is written must read back, and apply to the text as it stands
+                    body = provisional.to_toml(got, header=PROVISIONAL_HEADER)
+                    applied = provisional.apply(con, e, provisional.check(tomllib.loads(body)))
+                except sources.FetchError as err:
+                    self.unreachable("rbi", "%s: %s" % (key, err))
+                    break
+                except (llm.LLMError, provisional.ProvisionalError, amend.AmendError, ValueError) as err:
+                    if con.in_transaction:
+                        con.execute("ROLLBACK")
+                    rec = state[key] = {"attempts": rec.get("attempts", 0) + 1, "note": str(err)[:300]}
+                    self.report["failed"].append({"key": "provisional/" + key, "error": rec["note"]})
+                    if rec["attempts"] >= self.limits["attempts"]:
+                        self.alert("provisional/%s: %s (the last of %d nights; the entry stays awaiting RBI's version)"
+                                   % (key, rec["note"], rec["attempts"]))
+                    continue
+                state.pop(key, None)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(body, encoding="utf-8")
+                left = {x["id"]: x["why"] for x in got["left"]}
+                left.update(applied["skipped"])
+                self.report["provisional"].append({"entry": key, "paragraphs": applied["applied"], "left": left, "flags": got["flags"]})
+        finally:
+            con.close()
+        if not state:
+            self.state.pop("provisional")
+
+    def circular_text(self, e):
+        """The text of the circular an entry describes: the copy read tonight, else fetched once more."""
+        m = RE_NOTIFICATION_ID.search(e["circular"]["url"])
+        kept = self.inst.raw / "circulars" / "rbi" / ("rbi-%s.html" % m.group(1))
+        if not kept.exists() and "rbi" in self.down:
+            raise sources.FetchError("RBI did not answer this run")
+        body = kept.read_bytes() if kept.exists() else self.fetch.get(e["circular"]["url"], accept="text/html")
+        n = reader.rbi_notification(body)
+        if n["number"] and squash(n["number"]) != squash(e["circular"]["number"]):
+            raise ValueError("the page holds %s, the entry is on %s" % (n["number"], e["circular"]["number"]))
+        return n["text"]
 
     # ---- 4b. RBI's list of amendment Directions
 
@@ -772,7 +884,7 @@ class Run:
             (self.inst.summaries / (summary.slug(product) + ".toml")).write_text(
                 summary.to_toml(files[product], header=header), encoding="utf-8")
 
-    # ---- 6. write
+    # ---- 7. write
 
     def finish(self):
         self.state.pop("last_run", None)       # the run's own time is in the report, so a quiet night commits nothing
@@ -846,6 +958,14 @@ def markdown(r):
     for v in r.get("versions") or []:
         if v.get("result"):
             out.append("- Baseline page, %s: %s%s" % (v["baseline"], v["result"], " (%s)" % v["label"] if v.get("label") else ""))
+        pr = v.get("provisional") or {}
+        if pr.get("same") or pr.get("differs"):
+            out.append("  - Text read at issue: %d paragraph(s) as RBI published them%s" % (
+                len(pr["same"]), "; worded differently: " + ", ".join(pr["differs"]) if pr["differs"] else ""))
+    for d in r.get("provisional") or []:
+        out.append("- Old and new text read at issue, %s: %d paragraph(s)%s%s" % (
+            d["entry"], len(d["paragraphs"]), "; still awaiting: " + "; ".join("%s (%s)" % kv for kv in d["left"].items()) if d["left"] else "",
+            "; flags: " + "; ".join(d["flags"]) if d["flags"] else ""))
     sm = r.get("summaries") or {}
     for d in sm.get("drafted", []):
         out.append("- Rule summary %s / %s: %s, %d lines%s" % (d["product"], d["topic"], d["why"], d["lines"],
