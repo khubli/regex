@@ -83,7 +83,7 @@ SCHEMA = {
 
 RE_MARK = re.compile(r"\s*\[\^([^\]]+)\]")
 RE_FOOTNOTE = re.compile(r"^\[footnote\]\s*(?:\[\^([^\]]+)\]\s*)?")
-# A section heading printed between paragraphs: "DA.1 Policy", "L.2.3 Code of Conduct", “F. Advertising
+# A section heading printed between paragraphs: "C.1 Lost Jars", "D.2.3 Found Jars", “E. Harbour Rules
 RE_HEADING = re.compile(r"^[“\"]?\s*([A-Z]{1,2}\.(?:\d+(?:\.\d+)*\.?)?\s+[A-Z][^.]*)$")
 # The amendment's own words: what it does, when it starts, who signed it.
 RE_INSTRUCTION = re.compile(
