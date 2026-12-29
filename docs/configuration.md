@@ -118,7 +118,7 @@ Each source table present is read every night; leave one out to skip that regula
 | `cloudflare-access-token` | | For `deploy`, optional: set as the Worker's secret `ACCESS_API_TOKEN` (with the account id as `ACCESS_ACCOUNT_ID`), so approving an access request adds the email to the Access policy |
 | `claude-code-oauth-token`, `anthropic-api-key`, `openrouter-api-key` | | The key for the provider you chose. An Anthropic key is passed only to the `anthropic` provider, since the claude command line would bill it in preference to your subscription |
 
-Output: `changed` is `true` when a nightly run committed something the site shows, so the starter's nightly workflow deploys only then.
+Output: `changed` is `true` when a nightly run committed something the site shows, so the starter's nightly workflow deploys only then. That run also keeps the database it built in your repository's Actions cache (it holds regulator text, one more reason the repository is private), and the deploy uses it instead of building again when nothing has changed since.
 
 The `nightly` and `setup` commands commit to the branch they run on, so they need `permissions: contents: write`.
 

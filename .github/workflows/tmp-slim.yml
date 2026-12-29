@@ -36,78 +36,26 @@ jobs:
           from tests.util import npci_sample, sebi_sample
           with tempfile.TemporaryDirectory() as t:
               inst = make_instance(t)
+              import sqlite3, collections
+              for schema in ("autocommit", "one transaction"):
+                  sql = instance.schema_sql()
+                  if schema != "autocommit": sql = "BEGIN;" + sql + "COMMIT;"
+                  t0 = time.time()
+                  for i in range(4):
+                      con = sqlite3.connect("%s/x%s%d.sqlite" % (t, schema[0], i)); con.executescript(sql); con.close()
+                  print("BENCH schema %s x4 %.1fs" % (schema, time.time() - t0))
+              orig, commits = instance.schema_sql, 0
+              for name, f in (("as is", orig), ("schema in one transaction", lambda: "BEGIN;" + orig() + "COMMIT;")):
+                  instance.schema_sql = f
+                  t0 = time.time()
+                  for _ in range(6): instance.build(inst)
+                  print("BENCH build %s x6 %.1fs" % (name, time.time() - t0))
+              real = sqlite3.connect
+              def fast(*a, **k):
+                  c = real(*a, **k); c.execute("PRAGMA synchronous = OFF"); return c
+              sqlite3.connect = fast
               t0 = time.time()
-              for _ in range(12): instance.build(inst)
-              print("BENCH build x12 %.1fs" % (time.time() - t0))
-              t0 = time.time()
-              for _ in range(25):
-                  with pdfplumber.open(npci_sample()) as pdf:
-                      for p in pdf.pages: p.extract_words(); p.extract_tables(); p.flush_cache()
-              print("BENCH pdf x25 %.1fs" % (time.time() - t0))
+              for _ in range(6): instance.build(inst)
+              print("BENCH build no fsync x6 %.1fs" % (time.time() - t0))
           PY
           python3 /tmp/bench.py
-          s=$(date +%s.%N); for i in 1 2 3 4 5 6 7 8; do ../app/node_modules/.bin/wrangler r2 object get --help > /dev/null; done
-          echo "BENCH wrangler x8 $(echo "$(date +%s.%N) - $s" | bc)s"
-  read:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    outputs:
-      key: ${{ steps.b.outputs.key }}
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with: {python-version: "3.12"}
-      - run: pip install --quiet -r job/requirements.txt
-      - id: b
-        run: |
-          cd job && python3 - <<'PY'
-          import pathlib
-          from regex_job import instance
-          from tests.test_instance import make_instance
-          root = pathlib.Path("../site"); root.mkdir()
-          inst = make_instance(root)
-          for p in sorted(inst.raw.rglob("*.*")):
-              instance.add_original(inst, p.relative_to(inst.raw).as_posix(), p.read_bytes())
-          PY
-          cd .. && export PYTHONPATH=job
-          echo "key=$(python3 -m regex_job.instance --dir site fingerprint)" >> "$GITHUB_OUTPUT"
-          python3 -m regex_job.instance --dir site build > /dev/null
-          sha256sum site/raw/regex.sqlite
-          tar cf inst.tar --exclude=site/raw site
-      - uses: actions/cache/save@v5
-        with:
-          path: site/raw/regex.sqlite
-          key: regex-db-${{ steps.b.outputs.key }}
-      - uses: actions/cache/save@v5
-        with:
-          path: inst.tar
-          key: tmp-inst-${{ github.run_id }}
-  deploy:
-    needs: read
-    runs-on: ubuntu-slim
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/cache/restore@v5
-        with:
-          path: inst.tar
-          key: tmp-inst-${{ github.run_id }}
-          fail-on-cache-miss: true
-      - run: tar xf inst.tar
-      # no real token: it must reuse the database, skip the originals and the build, and stop at Cloudflare
-      - id: hit
-        continue-on-error: true
-        uses: ./
-        with: {command: deploy, dir: site, cloudflare-api-token: none, cloudflare-account-id: none}
-      - run: |
-          set -x
-          sha256sum site/raw/regex.sqlite; ls -R site/raw
-          [ ! -e site/raw/baselines ] && [ -s site/raw/wrangler.toml ]
-          "$WRANGLER" deploy --dry-run --config site/raw/wrangler.toml
-      - name: A changed entry must not reuse it
-        run: rm -rf site/raw && echo "# note" >> site/regex.toml
-      - id: miss
-        continue-on-error: true
-        uses: ./
-        with: {command: deploy, dir: site, cloudflare-api-token: none, cloudflare-account-id: none}
-      - run: '[ ! -e site/raw/regex.sqlite ]'
