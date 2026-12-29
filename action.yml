@@ -99,15 +99,31 @@ runs:
       run: |
         python3 -m regex_job.instance --dir "$INSTANCE" fetch-baselines
         python3 -m regex_job.instance --dir "$INSTANCE" originals put
+    # A deploy right after a nightly run takes the database that run built, when it was built from exactly the files
+    # checked out here (regex_job.instance fingerprint). On any difference, or no cache, it builds its own.
+    - name: Fingerprint what the database is built from
+      id: inputs
+      if: inputs.command == 'deploy'
+      shell: bash
+      run: |
+        key=$(python3 -m regex_job.instance --dir "$INSTANCE" fingerprint)
+        echo "key=$key" >> "$GITHUB_OUTPUT"
+    - name: Take the nightly run's database if it was built from the same
+      id: built
+      if: inputs.command == 'deploy' && steps.inputs.outputs.key != ''
+      uses: actions/cache/restore@v5
+      with:
+        path: ${{ inputs.dir }}/raw/regex.sqlite
+        key: regex-db-${{ steps.inputs.outputs.key }}
     - name: Get the originals from R2
-      if: inputs.command != 'setup'
+      if: inputs.command != 'setup' && steps.built.outputs.cache-hit != 'true'
       shell: bash
       env:
         CLOUDFLARE_API_TOKEN: ${{ inputs.cloudflare-api-token }}
         CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare-account-id }}
       run: python3 -m regex_job.instance --dir "$INSTANCE" originals get
     - name: Fetch a baseline or version added since setup
-      if: inputs.command != 'setup'
+      if: inputs.command != 'setup' && steps.built.outputs.cache-hit != 'true'
       shell: bash
       env:
         COMMAND: ${{ inputs.command }}
@@ -126,6 +142,7 @@ runs:
           python3 -m regex_job.instance --dir "$INSTANCE" fetch-originals --no-record
         fi
     - name: Build the database
+      if: steps.built.outputs.cache-hit != 'true'
       shell: bash
       run: python3 -m regex_job.instance --dir "$INSTANCE" build
 
@@ -170,9 +187,14 @@ runs:
           python3 -m regex_job.instance --dir "$INSTANCE" originals put-new "$INSTANCE/raw/nightly-new-files.txt"
         fi
     - name: Check the database still builds with what was found
+      id: rebuilt
       if: (inputs.command == 'nightly' || inputs.command == 'setup') && inputs.mode != 'try'
       shell: bash
-      run: python3 -m regex_job.instance --dir "$INSTANCE" build > /dev/null
+      # the fingerprint comes first, so a build that runs past midnight in India is never taken for the next day's
+      run: |
+        key=$(python3 -m regex_job.instance --dir "$INSTANCE" fingerprint)
+        python3 -m regex_job.instance --dir "$INSTANCE" build > /dev/null
+        echo "key=$key" >> "$GITHUB_OUTPUT"
     - name: Commit what was found
       id: commit
       if: (inputs.command == 'nightly' || inputs.command == 'setup') && inputs.mode != 'try'
@@ -199,6 +221,12 @@ runs:
         )"
         git push origin "HEAD:$GITHUB_REF_NAME"
         echo "changed=$([ -n "$site" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+    - name: Keep the database for the deploy that follows
+      if: steps.commit.outputs.changed == 'true' && steps.rebuilt.outputs.key != ''
+      uses: actions/cache/save@v5
+      with:
+        path: ${{ inputs.dir }}/raw/regex.sqlite
+        key: regex-db-${{ steps.rebuilt.outputs.key }}
     - name: Fail if anything needs a person
       if: (inputs.command == 'nightly' || inputs.command == 'setup') && steps.read.outputs.code != '0'
       shell: bash

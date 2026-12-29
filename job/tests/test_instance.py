@@ -971,6 +971,56 @@ class FetchMissingTest(unittest.TestCase):
         self.assertEqual(len(self.urls), 1)
 
 
+class FingerprintTest(unittest.TestCase):
+    """A deploy reuses the nightly run's database only when both folders have the same fingerprint."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = pathlib.Path(self.tmp.name) / "one"
+        self.root.mkdir()
+        self.inst = make_instance(self.root)
+        for p in sorted((self.inst.raw).rglob("*.*")):
+            instance.add_original(self.inst, p.relative_to(self.inst.raw).as_posix(), p.read_bytes())
+        self.key = instance.fingerprint(self.inst)
+
+    def test_a_checkout_of_the_same_files_has_the_same_one(self):
+        other = pathlib.Path(self.tmp.name) / "two"
+        shutil.copytree(self.root, other, ignore=shutil.ignore_patterns("raw"))     # raw/ is not in the checkout
+        self.assertRegex(self.key, "^[0-9a-f]{64}$")
+        self.assertEqual(instance.fingerprint(instance.Instance(other)), self.key)
+        instance.build(self.inst)                                                    # building changes nothing it covers
+        self.assertEqual(instance.fingerprint(self.inst), self.key)
+
+    def test_anything_the_build_reads_changes_it(self):
+        entry = next(self.inst.entries.rglob("*.toml"))
+        new = {"seen.json": "{}\n", "summaries/jars.toml": "x = 1\n", "provisional/rbi/a.toml": "x = 1\n",
+               "topics/new.toml": "x = 1\n", entry.relative_to(self.root).as_posix(): entry.read_text() + "\n# note\n",
+               "regex.toml": CONFIG + "\n# note\n"}
+        keys = {self.key}
+        for name, text in new.items():
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+            keys.add(instance.fingerprint(self.inst))
+        with mock.patch.object(reader, "today_in_india", lambda: "2031-01-01"):
+            keys.add(instance.fingerprint(self.inst))
+        engine = pathlib.Path(self.tmp.name) / "engine"
+        shutil.copytree(instance.ENGINE / "job", engine / "job")
+        shutil.copytree(instance.SCHEMA, engine / "schema")
+        for rel in ("job/regex_job/amend.py", "schema/0001_baselines.sql"):
+            with (engine / rel).open("a", encoding="utf-8") as f:
+                f.write("\n")
+            with mock.patch.object(instance, "ENGINE", engine), mock.patch.object(instance, "SCHEMA", engine / "schema"):
+                keys.add(instance.fingerprint(self.inst))
+        self.assertEqual(len(keys), 1 + len(new) + 3)
+
+    def test_none_while_an_original_is_not_recorded(self):
+        lines = self.inst.originals.read_text().splitlines()
+        self.inst.originals.write_text("\n".join(lines[:-1]) + "\n")
+        self.assertIsNone(instance.fingerprint(self.inst))
+
+
 class ByHandTest(unittest.TestCase):
     """A baseline the site serves to a person only (RBI's PDF host answers a program with a captcha page):
     never fetched; the owner puts it at raw/FILE and it is kept in R2 like any other original."""
