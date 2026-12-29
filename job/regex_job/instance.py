@@ -151,7 +151,8 @@ def build(inst):
     report = {"baselines": [], "versions": [], "entries": 0, "provisional": [], "maps": [], "summaries": []}
     con = sqlite3.connect(db)
     try:
-        con.executescript(schema_sql())
+        # one transaction: committing each statement alone took 4 seconds or more on ubuntu-slim's disk
+        con.executescript("BEGIN;\n%s\nCOMMIT;" % schema_sql())
     finally:
         con.close()
     for b in inst.baselines():
