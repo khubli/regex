@@ -248,9 +248,10 @@ class NightlyTest(unittest.TestCase):
         self.inst = make_instance(self.tmp.name)
         instance.build(self.inst)
         real = sources.Fetcher
-        patch = mock.patch.object(sources, "Fetcher", lambda **kw: real(**dict(kw, opener=fake_sites, sleep=lambda s: None)))
-        patch.start()
-        self.addCleanup(patch.stop)
+        for patch in (mock.patch.object(sources, "Fetcher", lambda **kw: real(**dict(kw, opener=fake_sites, sleep=lambda s: None))),
+                      mock.patch.object(reader, "today_in_india", lambda: "2031-08-01")):
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def run_reader(self, **kw):
         args = types.SimpleNamespace(**dict(dict(seed=False, no_draft=True, try_=None), **kw))
@@ -264,6 +265,12 @@ class NightlyTest(unittest.TestCase):
         self.assertEqual(report["listed"], {"rbi": 3, "npci": 4})
         self.assertEqual(items["rbi:9102"]["status"], "before reader")
         self.assertEqual(report["drafted"], [])
+
+    def test_the_first_week_of_january_reads_last_years_npci_list_too(self):
+        for day, listed in (("2032-01-07", 8), ("2032-01-08", 4)):
+            with mock.patch.object(reader, "today_in_india", lambda: day):
+                _, _, report = self.run_reader(seed=True)
+            self.assertEqual(report["listed"]["npci"], listed, day)
 
     def test_a_circular_already_entered(self):
         code, items, report = self.run_reader()
