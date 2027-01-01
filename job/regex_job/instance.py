@@ -5,6 +5,7 @@
     python -m regex_job.instance fetch-originals [--no-record] [--list FILE]
                                                    # fetch a baseline or version added since: named, not yet in originals.sha256
     python -m regex_job.instance nightly [--seed | --no-draft | --try SOURCE URL | --summaries]
+    python -m regex_job.instance fingerprint       # one hash over everything the build reads; a database built from the same can be reused
     python -m regex_job.instance originals get|put|put-new FILE   # raw/ <-> the private R2 bucket
     python -m regex_job.instance site-config       # check [site] and write raw/wrangler.toml for the deploy
 
@@ -150,7 +151,8 @@ def build(inst):
     report = {"baselines": [], "versions": [], "entries": 0, "provisional": [], "maps": [], "summaries": []}
     con = sqlite3.connect(db)
     try:
-        con.executescript(schema_sql())
+        # one transaction: committing each statement alone took 4 seconds or more on ubuntu-slim's disk
+        con.executescript("BEGIN;\n%s\nCOMMIT;" % schema_sql())
     finally:
         con.close()
     for b in inst.baselines():
@@ -215,6 +217,26 @@ def build(inst):
     (inst.raw / "d1.sql").write_text("\n".join(lines) + "\n", encoding="utf-8")
     report["statements"] = len(lines)
     return report
+
+
+def fingerprint(inst):
+    """One hash over everything build() reads: the instance's files, the originals by their recorded hashes, the
+    engine's Python and schema, and today's date in India (the build marks freshness and stale summaries by it).
+    Two folders with the same fingerprint build the same database, so a deploy can take the one the nightly run
+    just built. None when a baseline or version is not in originals.sha256 yet: nothing here says what it holds."""
+    from . import reader
+    listed = {n for _, n in originals(inst)}
+    if not {b["file"] for b in inst.baselines()} | {v["file"] for v in inst.version_chain()} <= listed:
+        return None
+    files = [("engine", ENGINE, p) for p in (ENGINE / "job" / "requirements.txt", *SCHEMA.glob("*.sql"),
+                                             *(ENGINE / "job" / "regex_job").rglob("*")) if "__pycache__" not in p.parts]
+    files += [("instance", inst.root, p) for p in (inst.config_path, inst.versions, inst.seen, inst.originals)]
+    files += [("instance", inst.root, p) for d in (inst.entries, inst.topics, inst.summaries, inst.provisional)
+              for p in d.rglob("*.toml")]
+    h = hashlib.sha256(("built on %s\n" % reader.today_in_india()).encode())
+    for side, name, path in sorted((side, p.relative_to(root).as_posix(), p) for side, root, p in files if p.is_file()):
+        h.update(("%s %s %s\n" % (side, name, hashlib.sha256(path.read_bytes()).hexdigest())).encode())
+    return h.hexdigest()
 
 
 # ---- baselines
@@ -473,6 +495,7 @@ def main(argv=None):
     ap.add_argument("--dir", default=".", help="the instance folder (default: the current folder)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("build", help="rebuild raw/regex.sqlite and raw/d1.sql; fetches nothing")
+    sub.add_parser("fingerprint", help="print one hash over everything the build reads (nothing when an original is not recorded yet)")
     sub.add_parser("fetch-baselines", help="fetch the baselines regex.toml names into raw/")
     f = sub.add_parser("fetch-originals", help="fetch the baselines and versions named but not yet in originals.sha256")
     f.add_argument("--no-record", action="store_true", help="fetch into raw/ for this build only; leave originals.sha256 alone")
@@ -491,6 +514,8 @@ def main(argv=None):
         inst = Instance(args.dir)
         if args.cmd == "build":
             print(json.dumps(build(inst), indent=1))
+        elif args.cmd == "fingerprint":
+            print(fingerprint(inst) or "")
         elif args.cmd == "fetch-baselines":
             print(json.dumps(fetch_baselines(inst), indent=1))
         elif args.cmd == "fetch-originals":
